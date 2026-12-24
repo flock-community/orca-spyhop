@@ -36,25 +36,25 @@ test('mr.load: focused workspace -> open MR -> model in chunks; cached by head S
     console.log('SKIP: no TypeScript found; set SPYHOP_TYPESCRIPT')
     return
   }
-  const fx = makeFixtureRepo()
+  const fixtureRepo = makeFixtureRepo()
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-wcache-'))
-  const g = fakeGlab(makeRun(), {
+  const glab = fakeGlab(makeRun(), {
     'merge_requests?state=opened': [{ iid: 7, title: 'Shop items', target_branch: 'master' }],
     'merge_requests/7': {
       iid: 7,
       title: 'Shop items',
       web_url: 'https://gitlab.example.invalid/shop/web/-/merge_requests/7',
-      source_branch: fx.branch,
+      source_branch: fixtureRepo.branch,
       target_branch: 'master',
       state: 'opened',
       draft: false,
       author: { username: 'dev' },
       project_id: 101,
-      sha: fx.head,
-      diff_refs: { base_sha: fx.base, head_sha: fx.head, start_sha: fx.base }
+      sha: fixtureRepo.head,
+      diff_refs: { base_sha: fixtureRepo.base, head_sha: fixtureRepo.head, start_sha: fixtureRepo.base }
     }
   })
-  main.deps.run = g.run
+  main.deps.run = glab.run
   main.deps.cacheDir = cacheDir
   main.deps.orcaCli = {
     exe: null,
@@ -62,30 +62,33 @@ test('mr.load: focused workspace -> open MR -> model in chunks; cached by head S
       throw new Error('no CLI in tests')
     }
   } // plugin API path only
-  const host = hostFor(fx.root, fx.branch)
+  const host = hostFor(fixtureRepo.root, fixtureRepo.branch)
   const worker = await mountWorker(main, { host })
   try {
-    const res = (await worker.request('mr.load', {})) as any
-    assert.equal(res.ok, true, JSON.stringify(res.error))
-    assert.equal(res.target.mode, 'mr')
-    assert.equal(res.target.mr, 7)
-    assert.equal(res.workspace.path, fx.root)
-    assert.equal(res.cached, false)
-    const model = await readModel(worker, res.key, res.chunks)
-    const stat = shortstat(fx.root, fx.base, fx.head)
+    const answer = (await worker.request('mr.load', {})) as any
+    assert.equal(answer.ok, true, JSON.stringify(answer.error))
+    assert.equal(answer.target.mode, 'mr')
+    assert.equal(answer.target.mr, 7)
+    assert.equal(answer.workspace.path, fixtureRepo.root)
+    assert.equal(answer.cached, false)
+    const model = await readModel(worker, answer.key, answer.chunks)
+    const stat = shortstat(fixtureRepo.root, fixtureRepo.base, fixtureRepo.head)
     assert.deepEqual(model.totals, { files: stat.files, add: stat.add, del: stat.del })
     assert.equal(model.mr.iid, 7)
-    assert.ok(worker.posts.some((p) => p.event === 'mr.progress'))
+    assert.ok(worker.posts.some((post) => post.event === 'mr.progress'))
     // it fetched the MR branches first (fetch only, into remote-tracking refs) and said so
-    assert.ok(g.fetches.length >= 1)
-    assert.ok(g.fetches[0].includes(`+refs/heads/${fx.branch}:refs/remotes/origin/${fx.branch}`) && g.fetches[0].includes('--no-tags'))
-    assert.ok(worker.posts.some((p) => p.event === 'mr.progress' && (p.payload as any).stage === 'Fetching the MR branches'))
-    assert.equal(res.fetch.ok, true)
+    assert.ok(glab.fetches.length >= 1)
+    assert.ok(
+      glab.fetches[0].includes(`+refs/heads/${fixtureRepo.branch}:refs/remotes/origin/${fixtureRepo.branch}`) &&
+        glab.fetches[0].includes('--no-tags')
+    )
+    assert.ok(worker.posts.some((post) => post.event === 'mr.progress' && (post.payload as any).stage === 'Fetching the MR branches'))
+    assert.equal(answer.fetch.ok, true)
 
     // same head SHA: served from the cache; force rebuilds
-    const again = (await worker.request('mr.load', { workspaceId: res.workspace.id })) as any
+    const again = (await worker.request('mr.load', { workspaceId: answer.workspace.id })) as any
     assert.equal(again.cached, true)
-    assert.equal(again.key, res.key)
+    assert.equal(again.key, answer.key)
     const forced = (await worker.request('mr.load', { force: true })) as any
     assert.equal(forced.cached, false)
 
@@ -93,16 +96,18 @@ test('mr.load: focused workspace -> open MR -> model in chunks; cached by head S
     const branch = (await worker.request('mr.load', { mode: 'branch' })) as any
     assert.equal(branch.target.mode, 'branch')
     assert.equal(branch.target.baseRef, 'origin/master')
-    assert.notEqual(branch.key, res.key)
+    assert.notEqual(branch.key, answer.key)
     const typed = (await worker.request('mr.load', { mode: 'mr', mr: 7 })) as any
-    assert.equal(typed.key, res.key)
+    assert.equal(typed.key, answer.key)
 
     // open in editor: a path relative to the workspace folder
     const opened = (await worker.request('mr.openFile', { path: 'libs/shop/models/src/lib/item.ts', line: 4 })) as any
     assert.equal(opened.opened, true, opened.message)
     assert.match(opened.message, /line 4/)
-    assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: `repo-1::${fx.root}` }], 'shows the workspace first')
-    assert.deepEqual(host.callsOf('editor.open'), [{ workspaceId: `repo-1::${fx.root}`, path: 'libs/shop/models/src/lib/item.ts' }])
+    assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: `repo-1::${fixtureRepo.root}` }], 'shows the workspace first')
+    assert.deepEqual(host.callsOf('editor.open'), [
+      { workspaceId: `repo-1::${fixtureRepo.root}`, path: 'libs/shop/models/src/lib/item.ts' }
+    ])
 
     // unknown chunk key after a cache wipe
     const gone = (await worker.request('mr.chunk', { key: 'nope', index: 0 })) as any
@@ -113,46 +118,46 @@ test('mr.load: focused workspace -> open MR -> model in chunks; cached by head S
     main.deps.run = null
     main.deps.cacheDir = undefined
     main.deps.orcaCli = undefined
-    fx.dispose()
+    fixtureRepo.dispose()
     fs.rmSync(cacheDir, { recursive: true, force: true })
   }
 })
 
 test('mr.load: no TypeScript gives a files-only model; installing it is picked up by the same worker', async () => {
   const tsDir = findTypescriptDir()
-  const fx = makeFixtureRepo({ typescript: false })
+  const fixtureRepo = makeFixtureRepo({ typescript: false })
   main.deps.run = fakeGlab(makeRun(), { 'merge_requests?state=opened': [] }).run
   main.deps.cacheDir = null
   main.deps.globalTsRoot = null // no global compiler in this test
-  const worker = await mountWorker(main, { host: hostFor(fx.root, fx.branch) })
+  const worker = await mountWorker(main, { host: hostFor(fixtureRepo.root, fixtureRepo.branch) })
   try {
     // 1) missing: not an error, a files-only model with a note on how to install
-    const res = (await worker.request('mr.load', {})) as any
-    assert.equal(res.ok, true, JSON.stringify(res.error))
-    assert.equal(res.typescript, null)
-    assert.match(res.notes.join(' '), /Files only: no TypeScript compiler found/)
-    assert.match(res.notes.join(' '), /npm ci/)
-    const model = await readModel(worker, res.key, res.chunks)
+    const answer = (await worker.request('mr.load', {})) as any
+    assert.equal(answer.ok, true, JSON.stringify(answer.error))
+    assert.equal(answer.typescript, null)
+    assert.match(answer.notes.join(' '), /Files only: no TypeScript compiler found/)
+    assert.match(answer.notes.join(' '), /npm ci/)
+    const model = await readModel(worker, answer.key, answer.chunks)
     assert.equal(model.symbols, false)
     assert.ok(model.files.length > 0)
-    assert.ok(model.files.every((f: any) => f.symbols.length === 0))
-    const stat = shortstat(fx.root, fx.base, fx.head)
+    assert.ok(model.files.every((file: any) => file.symbols.length === 0))
+    const stat = shortstat(fixtureRepo.root, fixtureRepo.base, fixtureRepo.head)
     assert.deepEqual(model.totals, { files: stat.files, add: stat.add, del: stat.del })
     if (!tsDir) {
       console.log('SKIP (install step): no TypeScript found; set SPYHOP_TYPESCRIPT')
       return
     }
     // 2) installed while the worker keeps running (pnpm-style symlink)
-    fs.mkdirSync(path.join(fx.root, 'node_modules'), { recursive: true })
-    fs.symlinkSync(tsDir, path.join(fx.root, 'node_modules', 'typescript'), 'dir')
+    fs.mkdirSync(path.join(fixtureRepo.root, 'node_modules'), { recursive: true })
+    fs.symlinkSync(tsDir, path.join(fixtureRepo.root, 'node_modules', 'typescript'), 'dir')
     // 3) found on the next load, without restarting the worker
     const after = (await worker.request('mr.load', {})) as any
     assert.equal(after.ok, true)
     assert.equal(after.typescript?.source, 'workspace')
-    assert.notEqual(after.key, res.key)
+    assert.notEqual(after.key, answer.key)
     const full = await readModel(worker, after.key, after.chunks)
     assert.equal(full.symbols, true)
-    assert.ok(full.files.some((f: any) => f.symbols.length > 0))
+    assert.ok(full.files.some((file: any) => file.symbols.length > 0))
   } finally {
     await worker.deactivate()
   }
@@ -160,30 +165,30 @@ test('mr.load: no TypeScript gives a files-only model; installing it is picked u
     host: mockHost({ results: { 'workspace.readContext': null, 'workspace.list': { workspaces: [], truncated: false } } })
   })
   try {
-    const res = (await none.request('mr.load', {})) as any
-    assert.equal(res.ok, false)
-    assert.equal(res.error.code, 'no_workspace')
+    const answer = (await none.request('mr.load', {})) as any
+    assert.equal(answer.ok, false)
+    assert.equal(answer.error.code, 'no_workspace')
   } finally {
     await none.deactivate()
     main.deps.run = null
     main.deps.cacheDir = undefined
     main.deps.globalTsRoot = undefined
-    fx.dispose()
+    fixtureRepo.dispose()
   }
 })
 
 test('mr.workspaces: only Git workspaces, grouped data with their open MR; a focused bot home is not one', async () => {
-  const fx = makeFixtureRepo({ typescript: false })
+  const fixtureRepo = makeFixtureRepo({ typescript: false })
   const bot = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-bot-'))
-  const g = fakeGlab(makeRun(), {
+  const glab = fakeGlab(makeRun(), {
     'merge_requests?state=opened&per_page=100&page=1': [
-      { iid: 7, title: 'Shop items', source_branch: fx.branch, target_branch: 'master' },
-      { iid: 3, title: 'Old', source_branch: fx.branch, target_branch: 'master' }
+      { iid: 7, title: 'Shop items', source_branch: fixtureRepo.branch, target_branch: 'master' },
+      { iid: 3, title: 'Old', source_branch: fixtureRepo.branch, target_branch: 'master' }
     ]
   })
-  main.deps.run = g.run
+  main.deps.run = glab.run
   main.deps.cacheDir = null
-  const id = `repo-1::${fx.root}`
+  const id = `repo-1::${fixtureRepo.root}`
   const host = mockHost({
     results: {
       'workspace.readContext': { workspaceId: `bot::${bot}`, branch: '', displayName: 'chat-home', terminals: [] },
@@ -194,14 +199,14 @@ test('mr.workspaces: only Git workspaces, grouped data with their open MR; a foc
             kind: 'worktree',
             name: 'fixture',
             project: 'shop',
-            path: fx.root,
-            branch: fx.branch,
+            path: fixtureRepo.root,
+            branch: fixtureRepo.branch,
             hostId: 'local',
             status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: 5 }
           },
           { id: `bot::${bot}`, kind: 'folder', name: 'chat-home', path: bot, branch: null, hostId: null },
           { id: 'gone::/nope', kind: 'folder', name: 'gone', path: '/nope/does-not-exist', branch: null, hostId: null },
-          { id: 'ssh::x', kind: 'worktree', name: 'remote', path: fx.root, branch: fx.branch, hostId: 'ssh:box' }
+          { id: 'ssh::x', kind: 'worktree', name: 'remote', path: fixtureRepo.root, branch: fixtureRepo.branch, hostId: 'ssh:box' }
         ],
         truncated: false
       }
@@ -211,7 +216,7 @@ test('mr.workspaces: only Git workspaces, grouped data with their open MR; a foc
   try {
     const quick = (await worker.request('mr.workspaces', {})) as any
     assert.deepEqual(
-      quick.workspaces.map((w: any) => w.id),
+      quick.workspaces.map((workspace: any) => workspace.id),
       [id]
     )
     assert.equal(quick.workspaces[0].mr, null)
@@ -222,20 +227,20 @@ test('mr.workspaces: only Git workspaces, grouped data with their open MR; a foc
       id,
       name: 'fixture',
       project: 'shop',
-      path: fx.root,
-      branch: fx.branch,
+      path: fixtureRepo.root,
+      branch: fixtureRepo.branch,
       lastActivityAt: 5,
       provider: 'gitlab',
       mr: { iid: 7, title: 'Shop items', target: 'master' }
     })
     assert.equal(full.mrsKnown, true)
-    assert.ok(g.calls.every((c) => c[0] === 'api' && !c.includes('-X')))
+    assert.ok(glab.calls.every((call) => call[0] === 'api' && !call.includes('-X')))
     assert.deepEqual(worker.refusals, [])
   } finally {
     await worker.deactivate()
     main.deps.run = null
     main.deps.cacheDir = undefined
-    fx.dispose()
+    fixtureRepo.dispose()
     fs.rmSync(bot, { recursive: true, force: true })
   }
 })

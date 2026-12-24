@@ -8,8 +8,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { findTypescriptDir } from './fixture.ts'
 
-const L = (...l: string[]) => l.join('\n') + '\n'
-const sh = (cwd: string, ...args: string[]) =>
+const lines = (...parts: string[]) => parts.join('\n') + '\n'
+const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -46,7 +46,7 @@ export const FLOW_BASE: Record<string, string> = {
   'apps/orders-api/tsconfig.app.json':
     JSON.stringify({ extends: '../../tsconfig.json', include: ['src/**/*.ts'], exclude: ['src/**/*.spec.ts'] }, null, 2) + '\n',
   'apps/orders-api/tsconfig.spec.json': JSON.stringify({ extends: '../../tsconfig.json', include: ['src/**/*.spec.ts'] }, null, 2) + '\n',
-  'apps/orders-api/src/di/inject.ts': L(
+  'apps/orders-api/src/di/inject.ts': lines(
     'type Ctor = new (...a: any[]) => any',
     'const registry = new Map<symbol, Ctor>()',
     'export const container = {',
@@ -55,23 +55,23 @@ export const FLOW_BASE: Record<string, string> = {
     '}',
     'export function inject(_token: symbol) { return (_t: object, _k: string | symbol | undefined, _i: number) => {} }'
   ),
-  'apps/orders-api/src/di/container.ts': L(
+  'apps/orders-api/src/di/container.ts': lines(
     "import { container } from './inject'",
     "import { ORDER_REPO } from '../repositories/order.repository'",
     "import { DynamoOrderRepository } from '../repositories/dynamo-order.repository'",
     'container.register(ORDER_REPO, { useClass: DynamoOrderRepository })',
     'export { container }'
   ),
-  'apps/orders-api/src/shared/logger.ts': L('export function log(message: string): void {', '  console.log(message)', '}'),
-  'apps/orders-api/src/models/order.ts': L('export interface Order {', '  id: string', '  total: number', '}'),
-  'apps/orders-api/src/repositories/order.repository.ts': L(
+  'apps/orders-api/src/shared/logger.ts': lines('export function log(message: string): void {', '  console.log(message)', '}'),
+  'apps/orders-api/src/models/order.ts': lines('export interface Order {', '  id: string', '  total: number', '}'),
+  'apps/orders-api/src/repositories/order.repository.ts': lines(
     "import type { Order } from '../models/order'",
     'export interface OrderRepository {',
     '  byId(id: string): Order',
     '}',
     "export const ORDER_REPO = Symbol('OrderRepository')"
   ),
-  'apps/orders-api/src/repositories/dynamo-order.repository.ts': L(
+  'apps/orders-api/src/repositories/dynamo-order.repository.ts': lines(
     "import type { Order } from '../models/order'",
     "import type { OrderRepository } from './order.repository'",
     "import { DocumentClient } from 'not-installed-db'",
@@ -83,7 +83,7 @@ export const FLOW_BASE: Record<string, string> = {
     '  }',
     '}'
   ),
-  'apps/orders-api/src/services/notifier.ts': L(
+  'apps/orders-api/src/services/notifier.ts': lines(
     'export interface Notifier {',
     '  send(text: string): void',
     '}',
@@ -91,7 +91,7 @@ export const FLOW_BASE: Record<string, string> = {
     '  send(text: string) { return text.length }',
     '}'
   ),
-  'apps/orders-api/src/services/order.service.ts': L(
+  'apps/orders-api/src/services/order.service.ts': lines(
     "import { inject } from '../di/inject'",
     "import { ORDER_REPO, type OrderRepository } from '../repositories/order.repository'",
     "import type { Order } from '../models/order'",
@@ -118,12 +118,12 @@ export const FLOW_BASE: Record<string, string> = {
     '  }',
     '}'
   ),
-  'apps/orders-api/src/handlers/http.ts': L(
+  'apps/orders-api/src/handlers/http.ts': lines(
     'export function createHandler(cls: new (...a: any[]) => { handle(id: string): unknown }) {',
     '  return async (id: string) => new cls().handle(id)',
     '}'
   ),
-  'apps/orders-api/src/handlers/get-order.handler.ts': L(
+  'apps/orders-api/src/handlers/get-order.handler.ts': lines(
     "import { createHandler } from './http'",
     "import { OrderService } from '../services/order.service'",
     "import { EmailNotifier } from '../services/notifier'",
@@ -135,20 +135,20 @@ export const FLOW_BASE: Record<string, string> = {
     '}',
     'export const handler = createHandler(GetOrderHandler)'
   ),
-  'apps/orders-api/src/handlers/list-orders.handler.ts': L(
+  'apps/orders-api/src/handlers/list-orders.handler.ts': lines(
     "import { log } from '../shared/logger'",
     'export async function listOrders() {',
     "  log('list')",
     '  return []',
     '}'
   ),
-  'apps/orders-api/src/infra/orders.stack.ts': L(
+  'apps/orders-api/src/infra/orders.stack.ts': lines(
     "import { handler } from '../handlers/get-order.handler'",
     'export function ordersStack() {',
     '  return { entry: handler }',
     '}'
   ),
-  'apps/orders-api/src/services/order.service.spec.ts': L(
+  'apps/orders-api/src/services/order.service.spec.ts': lines(
     "import { OrderService } from './order.service'",
     'declare const it: (name: string, fn: () => void) => void',
     "it('finds an order', () => {",
@@ -158,7 +158,7 @@ export const FLOW_BASE: Record<string, string> = {
 }
 
 export const FLOW_HEAD: Record<string, string | null> = {
-  'apps/orders-api/src/services/order.service.ts': L(
+  'apps/orders-api/src/services/order.service.ts': lines(
     "import { inject } from '../di/inject'",
     "import { ORDER_REPO, type OrderRepository } from '../repositories/order.repository'",
     "import type { Order } from '../models/order'",
@@ -188,14 +188,14 @@ export const FLOW_HEAD: Record<string, string | null> = {
   )
 }
 
-const PRICING_DTS = L('export declare class PricingClient {', '  quote(order: unknown): number', '}')
+const PRICING_DTS = lines('export declare class PricingClient {', '  quote(order: unknown): number', '}')
 
 /** The repository with typescript and the made-up `acme-pricing` package in node_modules (not in Git). */
 export function makeFlowRepo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-flow-'))
   const write = (files: Record<string, string | null>) => {
-    for (const [p, text] of Object.entries(files)) {
-      const abs = path.join(root, p)
+    for (const [filePath, text] of Object.entries(files)) {
+      const abs = path.join(root, filePath)
       if (text === null) fs.rmSync(abs, { force: true })
       else {
         fs.mkdirSync(path.dirname(abs), { recursive: true })
@@ -203,29 +203,32 @@ export function makeFlowRepo() {
       }
     }
   }
-  sh(root, 'init', '-q', '-b', 'master')
+  git(root, 'init', '-q', '-b', 'master')
   fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), 'node_modules/\n')
   write(FLOW_BASE)
-  sh(root, 'add', '-A')
-  sh(root, 'commit', '-q', '-m', 'base')
-  const base = sh(root, 'rev-parse', 'HEAD')
-  sh(root, 'checkout', '-q', '-b', 'feat/discount')
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'base')
+  const base = git(root, 'rev-parse', 'HEAD')
+  git(root, 'checkout', '-q', '-b', 'feat/discount')
   write(FLOW_HEAD)
-  sh(root, 'add', '-A')
-  sh(root, 'commit', '-q', '-m', 'discount')
-  const head = sh(root, 'rev-parse', 'HEAD')
-  const nm = path.join(root, 'node_modules')
-  fs.mkdirSync(path.join(nm, 'acme-pricing'), { recursive: true })
-  fs.writeFileSync(path.join(nm, 'acme-pricing', 'package.json'), '{ "name": "acme-pricing", "version": "1.0.0", "types": "index.d.ts" }\n')
-  fs.writeFileSync(path.join(nm, 'acme-pricing', 'index.d.ts'), PRICING_DTS)
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'discount')
+  const head = git(root, 'rev-parse', 'HEAD')
+  const nodeModules = path.join(root, 'node_modules')
+  fs.mkdirSync(path.join(nodeModules, 'acme-pricing'), { recursive: true })
+  fs.writeFileSync(
+    path.join(nodeModules, 'acme-pricing', 'package.json'),
+    '{ "name": "acme-pricing", "version": "1.0.0", "types": "index.d.ts" }\n'
+  )
+  fs.writeFileSync(path.join(nodeModules, 'acme-pricing', 'index.d.ts'), PRICING_DTS)
   const tsDir = findTypescriptDir()
-  if (tsDir) fs.symlinkSync(tsDir, path.join(nm, 'typescript'), 'dir')
+  if (tsDir) fs.symlinkSync(tsDir, path.join(nodeModules, 'typescript'), 'dir')
   return {
     root,
     base,
     head,
     branch: 'feat/discount',
-    git: (...a: string[]) => sh(root, ...a),
+    git: (...args: string[]) => git(root, ...args),
     dispose: () => fs.rmSync(root, { recursive: true, force: true })
   }
 }

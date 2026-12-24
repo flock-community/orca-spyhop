@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-const sh = (cwd: string, ...args: string[]) =>
+const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -22,8 +22,8 @@ const sh = (cwd: string, ...args: string[]) =>
   })
 
 function write(root: string, files: Record<string, string | null>) {
-  for (const [p, text] of Object.entries(files)) {
-    const abs = path.join(root, p)
+  for (const [filePath, text] of Object.entries(files)) {
+    const abs = path.join(root, filePath)
     if (text === null) fs.rmSync(abs, { force: true })
     else {
       fs.mkdirSync(path.dirname(abs), { recursive: true })
@@ -36,12 +36,13 @@ function write(root: string, files: Record<string, string | null>) {
  *  resolution from here, then the global npm root. */
 export function findTypescriptDir(): string | null {
   // TypeScript 5 / 6 only: 7 (the native compiler) has no lib/typescript.js and no compiler API
-  const ok = (c: string | null | undefined) => !!c && fs.existsSync(path.join(c, 'lib', 'typescript.js'))
+  const isTypescriptDir = (candidate: string | null | undefined) =>
+    !!candidate && fs.existsSync(path.join(candidate, 'lib', 'typescript.js'))
   const candidates = [process.env.SPYHOP_TYPESCRIPT, path.join(process.cwd(), 'node_modules', 'typescript')].filter(Boolean) as string[]
-  for (const c of candidates) if (ok(c)) return c
+  for (const candidate of candidates) if (isTypescriptDir(candidate)) return candidate
   try {
-    const d = path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
-    if (ok(d)) return d
+    const dir = path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
+    if (isTypescriptDir(dir)) return dir
   } catch {
     // not resolvable from here
   }
@@ -50,7 +51,7 @@ export function findTypescriptDir(): string | null {
       execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
       'typescript'
     )
-    if (ok(global)) return global
+    if (isTypescriptDir(global)) return global
   } catch {
     // no npm
   }
@@ -201,22 +202,22 @@ const HEAD: Record<string, string | null> = {
 export type Fixture = { root: string; base: string; head: string; branch: string; dispose(): void }
 
 /** master (base) and feat/shop-items (head), with origin pointing at a GitLab-style URL. */
-export function makeFixtureRepo(opts: { typescript?: boolean } = {}): Fixture {
+export function makeFixtureRepo(options: { typescript?: boolean } = {}): Fixture {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-fixture-')))
-  sh(root, 'init', '-q', '-b', 'master')
+  git(root, 'init', '-q', '-b', 'master')
   write(root, BASE)
-  sh(root, 'add', '-A')
-  sh(root, 'commit', '-q', '-m', 'base')
-  const base = sh(root, 'rev-parse', 'HEAD').trim()
-  sh(root, 'checkout', '-q', '-b', 'feat/shop-items')
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'base')
+  const base = git(root, 'rev-parse', 'HEAD').trim()
+  git(root, 'checkout', '-q', '-b', 'feat/shop-items')
   write(root, HEAD)
-  sh(root, 'add', '-A')
-  sh(root, 'commit', '-q', '-m', 'feature')
-  const head = sh(root, 'rev-parse', 'HEAD').trim()
+  git(root, 'add', '-A')
+  git(root, 'commit', '-q', '-m', 'feature')
+  const head = git(root, 'rev-parse', 'HEAD').trim()
   // origin/master as a remote-tracking ref, without any network
-  sh(root, 'remote', 'add', 'origin', 'git@gitlab.example.invalid:shop/web.git')
-  sh(root, 'update-ref', 'refs/remotes/origin/master', base)
-  if (opts.typescript !== false) {
+  git(root, 'remote', 'add', 'origin', 'git@gitlab.example.invalid:shop/web.git')
+  git(root, 'update-ref', 'refs/remotes/origin/master', base)
+  if (options.typescript !== false) {
     const tsDir = findTypescriptDir()
     if (tsDir) {
       fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true })
@@ -227,9 +228,9 @@ export function makeFixtureRepo(opts: { typescript?: boolean } = {}): Fixture {
 }
 
 export function shortstat(root: string, base: string, head: string) {
-  const out = sh(root, 'diff', '--shortstat', `${base}...${head}`).trim()
-  const m = /(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(out)
-  return { text: out, files: Number(m?.[1] ?? 0), add: Number(m?.[2] ?? 0), del: Number(m?.[3] ?? 0) }
+  const out = git(root, 'diff', '--shortstat', `${base}...${head}`).trim()
+  const match = /(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(out)
+  return { text: out, files: Number(match?.[1] ?? 0), add: Number(match?.[2] ?? 0), del: Number(match?.[3] ?? 0) }
 }
 
 /** A runner that answers `glab api` from a table and runs real git. */

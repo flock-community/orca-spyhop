@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { BACKEND, chooseLayout, classify, FRONTEND, layoutsFrom } from '../src/core/layout.ts'
 
 const APP = 'apps/parcel-tracker'
-const be = (path: string, content?: string) =>
+const backendColumn = (path: string, content?: string) =>
   classify({ path, project: 'parcel-tracker', root: APP, content: () => content ?? null }, BACKEND)
 
 test('backend layers on a handlers / services / repositories app', () => {
@@ -38,23 +38,25 @@ test('backend layers on a handlers / services / repositories app', () => {
     // Other
     [`${APP}/docs/architecture/tracking-architecture.drawio.svg`, 'other']
   ]
-  const wrong = cases.map(([p, want]) => [p, want, be(p).column, be(p).why]).filter(([, want, got]) => want !== got)
+  const wrong = cases
+    .map(([filePath, want]) => [filePath, want, backendColumn(filePath).column, backendColumn(filePath).why])
+    .filter(([, want, got]) => want !== got)
   assert.deepEqual(wrong, [])
   // the reason names the rule, and for a folder rule the folder that matched
-  assert.match(be(cases[1][0]).why, /folder handlers\/.*\(api\/\)/)
-  assert.match(be(`${APP}/src/tracking/dynamodb/ParcelStore.ts`).why, /\(dynamodb\/\)/)
+  assert.match(backendColumn(cases[1][0]).why, /folder handlers\/.*\(api\/\)/)
+  assert.match(backendColumn(`${APP}/src/tracking/dynamodb/ParcelStore.ts`).why, /\(dynamodb\/\)/)
 })
 
 test('backend: the deepest folder wins, then content decides', () => {
   // services/ above repositories/: the deeper folder decides
-  assert.equal(be('apps/x/src/services/repositories/Store.ts').column, 'repository')
-  assert.equal(be('apps/x/src/repositories/services/Store.ts').column, 'services')
-  assert.equal(be('apps/x/src/tracking/handlers/api/v1/Thing/utils.ts').column, 'api')
+  assert.equal(backendColumn('apps/x/src/services/repositories/Store.ts').column, 'repository')
+  assert.equal(backendColumn('apps/x/src/repositories/services/Store.ts').column, 'services')
+  assert.equal(backendColumn('apps/x/src/tracking/handlers/api/v1/Thing/utils.ts').column, 'api')
   // no path rule: imports and exports decide
-  assert.equal(be('apps/x/src/lib/store.ts', "import { DynamoDBClient } from '@aws-sdk/client-dynamodb'\n").column, 'repository')
-  assert.equal(be('apps/x/src/lib/entry.ts', 'export const handler = async (event) => ({ statusCode: 200 })\n').column, 'api')
-  assert.equal(be('apps/x/src/lib/call.ts', "import axios from 'axios'\n").column, 'services')
-  assert.deepEqual(be('apps/x/src/lib/thing.ts', 'export const x = 1\n'), { column: 'other', why: 'no rule matched' })
+  assert.equal(backendColumn('apps/x/src/lib/store.ts', "import { DynamoDBClient } from '@aws-sdk/client-dynamodb'\n").column, 'repository')
+  assert.equal(backendColumn('apps/x/src/lib/entry.ts', 'export const handler = async (event) => ({ statusCode: 200 })\n').column, 'api')
+  assert.equal(backendColumn('apps/x/src/lib/call.ts', "import axios from 'axios'\n").column, 'services')
+  assert.deepEqual(backendColumn('apps/x/src/lib/thing.ts', 'export const x = 1\n'), { column: 'other', why: 'no rule matched' })
   // content is read only when it is needed
   let reads = 0
   classify({ path: 'apps/x/src/services/A.ts', project: 'x', root: 'apps/x', content: () => (reads++, '') }, BACKEND)
@@ -62,14 +64,19 @@ test('backend: the deepest folder wins, then content decides', () => {
 })
 
 test('frontend columns on an Nx workspace', () => {
-  const fe = (path: string, project: string, root: string) => classify({ path, project, root }, FRONTEND).column
-  const L = 'libs/bookshelf/reading-list'
+  const frontendColumn = (path: string, project: string, root: string) => classify({ path, project, root }, FRONTEND).column
+  const libRoot = 'libs/bookshelf/reading-list'
   const cases: [string, string, string, string][] = [
     ['libs/core/translate/src/lib/i18n/en-GB.json', 'core-translate', 'libs/core/translate', 'translations'],
-    [`${L}/models/src/index.ts`, 'bookshelf-reading-list-models', `${L}/models`, 'models'],
-    [`${L}/store/src/index.ts`, 'bookshelf-reading-list-store', `${L}/store`, 'store'],
-    [`${L}/ui/src/lib/reading-list-card/reading-list-card.component.html`, 'bookshelf-reading-list-ui', `${L}/ui`, 'ui'],
-    [`${L}/lazy/src/lib/reading-list-page/reading-list-page.component.spec.ts`, 'bookshelf-reading-list-lazy', `${L}/lazy`, 'lazy'],
+    [`${libRoot}/models/src/index.ts`, 'bookshelf-reading-list-models', `${libRoot}/models`, 'models'],
+    [`${libRoot}/store/src/index.ts`, 'bookshelf-reading-list-store', `${libRoot}/store`, 'store'],
+    [`${libRoot}/ui/src/lib/reading-list-card/reading-list-card.component.html`, 'bookshelf-reading-list-ui', `${libRoot}/ui`, 'ui'],
+    [
+      `${libRoot}/lazy/src/lib/reading-list-page/reading-list-page.component.spec.ts`,
+      'bookshelf-reading-list-lazy',
+      `${libRoot}/lazy`,
+      'lazy'
+    ],
     [
       'tools/content-serialization/Modules/reading-list.module.json',
       'content-serialization',
@@ -81,7 +88,7 @@ test('frontend columns on an Nx workspace', () => {
     ['docs/adr/0001-signals-store.md', '(workspace root)', '', 'other']
   ]
   assert.deepEqual(
-    cases.filter(([p, n, r, want]) => fe(p, n, r) !== want),
+    cases.filter(([filePath, project, root, want]) => frontendColumn(filePath, project, root) !== want),
     []
   )
 })
@@ -118,7 +125,7 @@ test('layoutRules setting: prepend a rule, map a project, bad JSON and bad regex
   })
   const { layouts, warnings } = layoutsFrom(json)
   assert.deepEqual(warnings, [])
-  const backend = layouts.find((l) => l.id === 'backend')!
+  const backend = layouts.find((layout) => layout.id === 'backend')!
   assert.equal(backend.rules.length, BACKEND.rules.length + 1)
   assert.deepEqual(classify({ path: 'apps/x/warehouse/handlers/x.sql', project: 'x', root: 'apps/x' }, backend), {
     column: 'repository',
@@ -139,7 +146,7 @@ test('layoutRules setting: prepend a rule, map a project, bad JSON and bad regex
   assert.equal(
     classify(
       { path: 'a/b.ts', project: '', root: '' },
-      custom.find((l) => l.id === 'mono')!
+      custom.find((layout) => layout.id === 'mono')!
     ).column,
     'all'
   )

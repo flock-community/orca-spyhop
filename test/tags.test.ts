@@ -10,7 +10,7 @@ import { makeRun } from '../src/core/exec.ts'
 import { loadTypescript, makeModel, resolveRepo, resolveTarget } from '../src/core/load.ts'
 import { tagRulesFrom } from '../src/core/tags.ts'
 import { layoutsFrom } from '../src/core/layout.ts'
-import * as T from '../src/view/tags.js'
+import * as tagView from '../src/view/tags.js'
 import { findTypescriptDir } from './fixture.ts'
 
 const git = (cwd: string, ...args: string[]) =>
@@ -28,12 +28,12 @@ const git = (cwd: string, ...args: string[]) =>
     }
   })
 const write = (root: string, files: Record<string, string | null>) => {
-  for (const [p, t] of Object.entries(files)) {
-    const abs = path.join(root, p)
-    if (t === null) fs.rmSync(abs)
+  for (const [filePath, text] of Object.entries(files)) {
+    const abs = path.join(root, filePath)
+    if (text === null) fs.rmSync(abs)
     else {
       fs.mkdirSync(path.dirname(abs), { recursive: true })
-      fs.writeFileSync(abs, t)
+      fs.writeFileSync(abs, text)
     }
   }
 }
@@ -138,20 +138,20 @@ function build(layoutRules?: string) {
   fs.mkdirSync(path.join(root, 'node_modules'))
   fs.symlinkSync(findTypescriptDir()!, path.join(root, 'node_modules', 'typescript'), 'dir')
   const run = makeRun()
-  const r = resolveRepo(root, run)
-  const m = makeModel(r.root, resolveTarget({ mode: 'branch' }, r, null, run), loadTypescript(r.root).ts, run, {
+  const repo = resolveRepo(root, run)
+  const model = makeModel(repo.root, resolveTarget({ mode: 'branch' }, repo, null, run), loadTypescript(repo.root).ts, run, {
     layoutRules: layoutRules ?? null
   })
   fs.rmSync(root, { recursive: true, force: true })
-  return m
+  return model
 }
-const tagsOf = (m: any, p: string) => {
-  const f = m.files.find((x: any) => x.path === p)
-  assert.ok(f, p)
+const tagsOf = (model: any, filePath: string) => {
+  const file = model.files.find((candidate: any) => candidate.path === filePath)
+  assert.ok(file, filePath)
   return {
-    f,
-    all: [...new Set([...f.tags.fileTags, ...f.tags.blocks.flatMap((b: any) => b.tags)].map((t: any) => t.tag))].sort(),
-    list: [...f.tags.fileTags, ...f.tags.blocks.flatMap((b: any) => b.tags)]
+    f: file,
+    all: [...new Set([...file.tags.fileTags, ...file.tags.blocks.flatMap((block: any) => block.tags)].map((tag: any) => tag.tag))].sort(),
+    list: [...file.tags.fileTags, ...file.tags.blocks.flatMap((block: any) => block.tags)]
   }
 }
 
@@ -160,51 +160,57 @@ test('tags per kind on a fixture MR (formatting, comments, api, logic, rename, t
     console.log('SKIP: no TypeScript found; set SPYHOP_TYPESCRIPT')
     return
   }
-  const m = build()
+  const model = build()
   // formatting: quotes, trailing commas, line breaks and import order; nothing else
-  const fmt = tagsOf(m, 'libs/shop/src/lib/format.ts')
+  const fmt = tagsOf(model, 'libs/shop/src/lib/format.ts')
   assert.deepEqual(fmt.all, ['formatting'])
   assert.ok(
-    fmt.f.tags.blocks.every((b: any) => b.tags.length === 1 && b.tags[0].tag === 'formatting'),
+    fmt.f.tags.blocks.every((block: any) => block.tags.length === 1 && block.tags[0].tag === 'formatting'),
     'every block is formatting-only'
   )
-  assert.ok(fmt.list.some((t: any) => /import/.test(t.why)) || fmt.list.every((t: any) => /same tokens/.test(t.why)))
-  assert.deepEqual(tagsOf(m, 'data.json').all, ['formatting'], 'JSON compared by value')
+  assert.ok(fmt.list.some((tag: any) => /import/.test(tag.why)) || fmt.list.every((tag: any) => /same tokens/.test(tag.why)))
+  assert.deepEqual(tagsOf(model, 'data.json').all, ['formatting'], 'JSON compared by value')
   // comments / docs
-  assert.deepEqual(tagsOf(m, 'libs/shop/src/lib/doc.ts').all, ['comments'])
-  assert.deepEqual(tagsOf(m, 'README.md').all, ['comments'])
+  assert.deepEqual(tagsOf(model, 'libs/shop/src/lib/doc.ts').all, ['comments'])
+  assert.deepEqual(tagsOf(model, 'README.md').all, ['comments'])
   // api contract: interface of a library entry: a field removed (breaking), an optional one added (additive)
-  const api = tagsOf(m, 'libs/shop/src/index.ts').list.filter((t: any) => t.tag === 'api')
+  const api = tagsOf(model, 'libs/shop/src/index.ts').list.filter((tag: any) => tag.tag === 'api')
   assert.ok(
-    api.some((t: any) => t.symbol === 'Item' && t.breaking === true && /removed name/.test(t.why)),
+    api.some((tag: any) => tag.symbol === 'Item' && tag.breaking === true && /removed name/.test(tag.why)),
     JSON.stringify(api)
   )
-  assert.ok(api.some((t: any) => t.symbol === 'Cart' && t.breaking === false && /added coupon/.test(t.why)))
-  const schema = tagsOf(m, 'libs/shop/src/lib/item.schema.ts').list.find((t: any) => t.tag === 'api')
+  assert.ok(api.some((tag: any) => tag.symbol === 'Cart' && tag.breaking === false && /added coupon/.test(tag.why)))
+  const schema = tagsOf(model, 'libs/shop/src/lib/item.schema.ts').list.find((tag: any) => tag.tag === 'api')
   assert.ok(schema && schema.breaking === false && /optional/.test(schema.why), JSON.stringify(schema))
   // the mapper: inserted positional parameter = api (breaking); changed condition = logic
-  const mapper = tagsOf(m, 'apps/shop/src/mappers/PriceMapper.ts')
+  const mapper = tagsOf(model, 'apps/shop/src/mappers/PriceMapper.ts')
   assert.deepEqual(mapper.all, ['api', 'logic'])
   assert.ok(
-    mapper.list.some((t: any) => t.tag === 'api' && t.breaking === true && /vat inserted at position 2/.test(t.why)),
+    mapper.list.some((tag: any) => tag.tag === 'api' && tag.breaking === true && /vat inserted at position 2/.test(tag.why)),
     JSON.stringify(mapper.list)
   )
-  assert.ok(mapper.list.some((t: any) => t.tag === 'logic' && />=/.test(t.why)))
+  assert.ok(mapper.list.some((tag: any) => tag.tag === 'logic' && />=/.test(tag.why)))
   // a rename of a local is wiring, not logic
-  assert.deepEqual(tagsOf(m, 'apps/shop/src/services/wiring.ts').all, [])
+  assert.deepEqual(tagsOf(model, 'apps/shop/src/services/wiring.ts').all, [])
   // routes: a new path is an additive contract
-  assert.ok(tagsOf(m, 'apps/shop/src/routes.ts').list.some((t: any) => t.tag === 'api' && t.breaking === false && /checkout/.test(t.why)))
-  assert.ok(tagsOf(m, 'apps/shop/openapi.yaml').all.includes('api'))
-  assert.deepEqual(tagsOf(m, 'apps/shop/src/new/moved.ts').all, ['rename'])
-  assert.deepEqual(tagsOf(m, 'apps/shop/src/cart.spec.ts').all, ['tests'])
-  assert.ok(tagsOf(m, 'apps/shop/src/generated/client.ts').all.includes('generated'))
-  assert.deepEqual(tagsOf(m, 'tsconfig.json').all, ['config'])
-  const pkg = tagsOf(m, 'package.json')
+  assert.ok(
+    tagsOf(model, 'apps/shop/src/routes.ts').list.some(
+      (tag: any) => tag.tag === 'api' && tag.breaking === false && /checkout/.test(tag.why)
+    )
+  )
+  assert.ok(tagsOf(model, 'apps/shop/openapi.yaml').all.includes('api'))
+  assert.deepEqual(tagsOf(model, 'apps/shop/src/new/moved.ts').all, ['rename'])
+  assert.deepEqual(tagsOf(model, 'apps/shop/src/cart.spec.ts').all, ['tests'])
+  assert.ok(tagsOf(model, 'apps/shop/src/generated/client.ts').all.includes('generated'))
+  assert.deepEqual(tagsOf(model, 'tsconfig.json').all, ['config'])
+  const pkg = tagsOf(model, 'package.json')
   assert.deepEqual(pkg.all, ['config', 'deps'], 'rxjs bump = deps, the new script = config')
-  assert.ok(pkg.list.some((t: any) => t.tag === 'deps' && /rxjs/.test(t.why)))
+  assert.ok(pkg.list.some((tag: any) => tag.tag === 'deps' && /rxjs/.test(tag.why)))
   // every tag here is deterministic
   assert.ok(
-    m.files.every((f: any) => [...f.tags.fileTags, ...f.tags.blocks.flatMap((b: any) => b.tags)].every((t: any) => t.source === 'rule'))
+    model.files.every((file: any) =>
+      [...file.tags.fileTags, ...file.tags.blocks.flatMap((block: any) => block.tags)].every((tag: any) => tag.source === 'rule')
+    )
   )
 
   // rules from the layoutRules setting: disable a tag, add a path rule; the layout ignores the entry
@@ -212,7 +218,7 @@ test('tags per kind on a fixture MR (formatting, comments, api, logic, rename, t
     JSON.stringify([{ tags: { disable: ['formatting'], rules: [{ tag: 'generated', path: '^data\\.json$', why: 'fixture data' }] } }])
   )
   assert.deepEqual(tagsOf(custom, 'libs/shop/src/lib/format.ts').all, [])
-  assert.ok(tagsOf(custom, 'data.json').list.some((t: any) => t.tag === 'generated' && t.why === 'fixture data'))
+  assert.ok(tagsOf(custom, 'data.json').list.some((tag: any) => tag.tag === 'generated' && tag.why === 'fixture data'))
   assert.deepEqual(custom.layout.warnings, [])
 })
 
@@ -253,88 +259,92 @@ const fileWith = (blocks: any[], fileTags: any[] = []) => ({
 })
 
 test('panel: AI logic tags join the deterministic ones; lines, collapsed hunks, filter, counts, chips', () => {
-  const f = fileWith([
+  const file = fileWith([
     { h: 0, from: 1, to: 2, tags: [{ tag: 'formatting', why: 'same tokens', source: 'rule' }] },
     { h: 1, from: 0, to: 1, tags: [] }
   ])
-  const e = T.effectiveTags(f, {
+  const fileTags = tagView.effectiveTags(file, {
     reasons: [
       { text: 'threshold changed', lines: [10], side: 'new', kind: 'logic' },
       { text: 'not logic', lines: [10], side: 'new', kind: 'api' }
     ]
   })
-  assert.deepEqual(e.blocks[1].tags, [{ tag: 'logic', source: 'ai', why: 'threshold changed' }])
-  assert.equal(f.tags.blocks[1].tags.length, 0, 'the model is not changed')
-  const lt = T.lineTags(e)
-  assert.deepEqual([lt.get('0:1')?.first, lt.get('0:2')?.first, lt.get('0:1')?.primary], [true, false, 'formatting'])
-  assert.equal(lt.get('1:0')?.primary, 'logic')
-  assert.equal(lt.has('0:0'), false, 'context lines are not tagged')
+  assert.deepEqual(fileTags.blocks[1].tags, [{ tag: 'logic', source: 'ai', why: 'threshold changed' }])
+  assert.equal(file.tags.blocks[1].tags.length, 0, 'the model is not changed')
+  const lineTags = tagView.lineTags(fileTags)
+  assert.deepEqual([lineTags.get('0:1')?.first, lineTags.get('0:2')?.first, lineTags.get('0:1')?.primary], [true, false, 'formatting'])
+  assert.equal(lineTags.get('1:0')?.primary, 'logic')
+  assert.equal(lineTags.has('0:0'), false, 'context lines are not tagged')
   // hide formatting: hunk 0 folds, hunk 1 (logic) stays
-  assert.deepEqual([...T.collapsedHunks(e, new Set(['formatting'])).entries()], [[0, ['formatting']]])
-  assert.equal(T.collapsedHunks(e, new Set()).size, 0)
+  assert.deepEqual([...tagView.collapsedHunks(fileTags, new Set(['formatting'])).entries()], [[0, ['formatting']]])
+  assert.equal(tagView.collapsedHunks(fileTags, new Set()).size, 0)
   // filter: hide keeps a file with other changes; only keeps files with the tag
-  const fmtOnly = T.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [{ tag: 'formatting', why: '', source: 'rule' }] }]), null)
-  assert.equal(T.fileVisibleByTags(fmtOnly, { only: new Set(), hide: new Set(['formatting']) }), false)
-  assert.equal(T.fileVisibleByTags(e, { only: new Set(), hide: new Set(['formatting']) }), true)
-  assert.equal(T.fileVisibleByTags(e, { only: new Set(['api']), hide: new Set() }), false)
-  assert.equal(T.fileVisibleByTags(e, { only: new Set(['logic']), hide: new Set() }), true)
-  const untagged = T.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [] }]), null)
-  assert.equal(T.fileVisibleByTags(untagged, { only: new Set(), hide: new Set(['formatting']) }), true, 'untagged changes are never hidden')
-  const moved = T.effectiveTags({ tags: { blocks: [], fileTags: [{ tag: 'rename', why: 'moved', source: 'rule' }] } }, null)
-  assert.equal(T.fileVisibleByTags(moved, { only: new Set(), hide: new Set(['rename']) }), false)
-  const c = T.tagCounts([e, fmtOnly, untagged, moved])
-  assert.deepEqual([c.formatting, c.logic, c.rename, c.untagged], [2, 1, 1, 1])
+  const fmtOnly = tagView.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [{ tag: 'formatting', why: '', source: 'rule' }] }]), null)
+  assert.equal(tagView.fileVisibleByTags(fmtOnly, { only: new Set(), hide: new Set(['formatting']) }), false)
+  assert.equal(tagView.fileVisibleByTags(fileTags, { only: new Set(), hide: new Set(['formatting']) }), true)
+  assert.equal(tagView.fileVisibleByTags(fileTags, { only: new Set(['api']), hide: new Set() }), false)
+  assert.equal(tagView.fileVisibleByTags(fileTags, { only: new Set(['logic']), hide: new Set() }), true)
+  const untagged = tagView.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [] }]), null)
+  assert.equal(
+    tagView.fileVisibleByTags(untagged, { only: new Set(), hide: new Set(['formatting']) }),
+    true,
+    'untagged changes are never hidden'
+  )
+  const moved = tagView.effectiveTags({ tags: { blocks: [], fileTags: [{ tag: 'rename', why: 'moved', source: 'rule' }] } }, null)
+  assert.equal(tagView.fileVisibleByTags(moved, { only: new Set(), hide: new Set(['rename']) }), false)
+  const counts = tagView.tagCounts([fileTags, fmtOnly, untagged, moved])
+  assert.deepEqual([counts.formatting, counts.logic, counts.rename, counts.untagged], [2, 1, 1, 1])
   // chips: AI marked, breaking / additive marks, escaped tooltips
-  assert.match(T.chipHtml('logic', e.blocks[1].tags), /class="tchip t-logic ai"[\s\S]*LOGIC<sup>AI<\/sup>/)
-  assert.match(T.chipHtml('api', [{ tag: 'api', why: 'x <removed>', source: 'rule', breaking: true }]), /API!<\/span>$/)
-  assert.match(T.chipHtml('api', [{ tag: 'api', why: 'x <removed>', source: 'rule', breaking: true }]), /&lt;removed&gt;/)
-  assert.match(T.chipHtml('api', [{ tag: 'api', why: 'y', source: 'rule', breaking: false }]), /API\+/)
+  assert.match(tagView.chipHtml('logic', fileTags.blocks[1].tags), /class="tchip t-logic ai"[\s\S]*LOGIC<sup>AI<\/sup>/)
+  assert.match(tagView.chipHtml('api', [{ tag: 'api', why: 'x <removed>', source: 'rule', breaking: true }]), /API!<\/span>$/)
+  assert.match(tagView.chipHtml('api', [{ tag: 'api', why: 'x <removed>', source: 'rule', breaking: true }]), /&lt;removed&gt;/)
+  assert.match(tagView.chipHtml('api', [{ tag: 'api', why: 'y', source: 'rule', breaking: false }]), /API\+/)
   assert.match(
-    T.tagFilterHtml(c, { only: new Set(['logic']), hide: new Set() }),
+    tagView.tagFilterHtml(counts, { only: new Set(['logic']), hide: new Set() }),
     /data-tagmode="only" data-tagid="logic" aria-pressed="true"/
   )
 })
 
 test('bulk filter: All resets, Hide all hides everything (untagged too), one kind back from Hide all, mixed state', () => {
-  const tg = (tag: string) => ({ tag, why: '', source: 'rule' })
-  const f1 = T.effectiveTags(
+  const tagOf = (tag: string) => ({ tag, why: '', source: 'rule' })
+  const apiFile = tagView.effectiveTags(
     fileWith([
-      { h: 0, from: 1, to: 2, tags: [tg('api'), tg('logic')] },
+      { h: 0, from: 1, to: 2, tags: [tagOf('api'), tagOf('logic')] },
       { h: 1, from: 0, to: 1, tags: [] }
     ]),
     null
   )
-  const f2 = T.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [tg('formatting')] }]), null)
-  const f3 = T.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [] }]), null)
+  const formattingFile = tagView.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [tagOf('formatting')] }]), null)
+  const untaggedFile = tagView.effectiveTags(fileWith([{ h: 0, from: 1, to: 2, tags: [] }]), null)
   const all = { only: new Set<string>(), hide: new Set<string>() }
-  assert.equal(T.bulkState(all), 'all')
-  const none = { only: new Set<string>(), hide: new Set(T.FILTER_IDS) }
-  assert.equal(T.bulkState(none), 'none')
+  assert.equal(tagView.bulkState(all), 'all')
+  const none = { only: new Set<string>(), hide: new Set(tagView.FILTER_IDS) }
+  assert.equal(tagView.bulkState(none), 'none')
   assert.deepEqual(
-    [f1, f2, f3].map((e) => T.fileVisibleByTags(e, none)),
+    [apiFile, formattingFile, untaggedFile].map((fileTags) => tagView.fileVisibleByTags(fileTags, none)),
     [false, false, false],
     'Hide all hides untagged changes too'
   )
-  assert.deepEqual([...T.collapsedHunks(f1, none.hide).keys()], [0, 1])
+  assert.deepEqual([...tagView.collapsedHunks(apiFile, none.hide).keys()], [0, 1])
   // from Hide all, set one kind back to All: files with that kind come back, its hunks open
-  const apiBack = { only: new Set<string>(), hide: new Set(T.FILTER_IDS.filter((t) => t !== 'api')) }
-  assert.equal(T.bulkState(apiBack), 'mixed')
+  const apiBack = { only: new Set<string>(), hide: new Set(tagView.FILTER_IDS.filter((tagId) => tagId !== 'api')) }
+  assert.equal(tagView.bulkState(apiBack), 'mixed')
   assert.deepEqual(
-    [f1, f2, f3].map((e) => T.fileVisibleByTags(e, apiBack)),
+    [apiFile, formattingFile, untaggedFile].map((fileTags) => tagView.fileVisibleByTags(fileTags, apiBack)),
     [true, false, false]
   )
   assert.deepEqual(
-    [...T.collapsedHunks(f1, apiBack.hide).entries()],
+    [...tagView.collapsedHunks(apiFile, apiBack.hide).entries()],
     [[1, ['untagged']]],
     'the API + LOGIC hunk stays open, the untagged one folds'
   )
   // "untagged" as a kind of its own
-  assert.ok(T.filterSet(f1).has('untagged') && !T.filterSet(f2).has('untagged'))
-  assert.equal(T.fileVisibleByTags(f3, { only: new Set(['untagged']), hide: new Set() }), true)
-  assert.equal(T.tagCounts([f1, f2, f3]).untagged, 2)
-  const html = T.tagFilterHtml(T.tagCounts([f1, f2, f3]), apiBack)
+  assert.ok(tagView.filterSet(apiFile).has('untagged') && !tagView.filterSet(formattingFile).has('untagged'))
+  assert.equal(tagView.fileVisibleByTags(untaggedFile, { only: new Set(['untagged']), hide: new Set() }), true)
+  assert.equal(tagView.tagCounts([apiFile, formattingFile, untaggedFile]).untagged, 2)
+  const html = tagView.tagFilterHtml(tagView.tagCounts([apiFile, formattingFile, untaggedFile]), apiBack)
   assert.match(html, /data-bulk="all" aria-pressed="false"/)
   assert.match(html, /bulk-mixed on[^>]*>mixed</)
   assert.match(html, /data-tagid="untagged"/)
-  assert.match(T.bulkHtml('none', 'status'), /data-bulk="none" aria-pressed="true"/)
+  assert.match(tagView.bulkHtml('none', 'status'), /data-bulk="none" aria-pressed="true"/)
 })

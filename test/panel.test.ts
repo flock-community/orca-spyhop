@@ -4,24 +4,24 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert, test } from 'orca/testing'
-import * as V from '../src/view/logic.js'
+import * as viewLogic from '../src/view/logic.js'
 import { makeRun } from '../src/core/exec.ts'
 import { loadTypescript, makeModel, resolveRepo, resolveTarget } from '../src/core/load.ts'
 import { findTypescriptDir, makeFixtureRepo } from './fixture.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const noMatch = (text: string, re: RegExp, message?: string) => assert.ok(!re.test(text), message ?? `unexpected ${re}`)
-const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
+const noMatch = (text: string, pattern: RegExp, message?: string) => assert.ok(!pattern.test(text), message ?? `unexpected ${pattern}`)
+const read = (relativePath: string) => fs.readFileSync(path.join(root, relativePath), 'utf8')
 
 function fixtureModel() {
-  const fx = makeFixtureRepo()
+  const fixtureRepo = makeFixtureRepo()
   try {
     const run = makeRun()
-    const repo = resolveRepo(fx.root, run)
-    const t = resolveTarget({ mode: 'branch' }, repo, null, run)
-    return JSON.parse(JSON.stringify(makeModel(repo.root, t, loadTypescript(repo.root).ts, run)))
+    const repo = resolveRepo(fixtureRepo.root, run)
+    const target = resolveTarget({ mode: 'branch' }, repo, null, run)
+    return JSON.parse(JSON.stringify(makeModel(repo.root, target, loadTypescript(repo.root).ts, run)))
   } finally {
-    fx.dispose()
+    fixtureRepo.dispose()
   }
 }
 
@@ -30,95 +30,95 @@ test('layout, filters, collapse and edges on the fixture model', () => {
     console.log('SKIP: no TypeScript found; set SPYHOP_TYPESCRIPT')
     return
   }
-  const m = V.prepare(fixtureModel())
-  const filt = V.defaultFilters()
-  const all = V.computeLayout(m, filt, new Set())
+  const model = viewLogic.prepare(fixtureModel())
+  const filt = viewLogic.defaultFilters()
+  const all = viewLogic.computeLayout(model, filt, new Set())
   // every changed file and every imported unchanged file gets a node
-  assert.equal(all.pos.size, m.all.length)
-  const groups = all.boxes.filter((b: any) => b.kind === 'g').map((b: any) => b.cat)
+  assert.equal(all.pos.size, model.all.length)
+  const groups = all.boxes.filter((box: any) => box.kind === 'g').map((box: any) => box.cat)
   assert.deepEqual(groups, ['models', 'store', 'ui', 'translations', 'e2e'])
   // columns go left to right in COLS order
-  const x = (cat: string) => all.boxes.find((b: any) => b.id === `g:${cat}`).x
-  assert.ok(x('models') < x('store') && x('store') < x('ui'))
+  const groupX = (cat: string) => all.boxes.find((box: any) => box.id === `g:${cat}`).x
+  assert.ok(groupX('models') < groupX('store') && groupX('store') < groupX('ui'))
 
   // filters
-  const noTests = { ...V.defaultFilters(), hideTests: true }
-  assert.equal(V.computeLayout(m, noTests, new Set()).pos.size, all.pos.size - 2)
-  const onlyAdded = { ...V.defaultFilters(), st: new Set(['added']) }
-  assert.ok([...V.computeLayout(m, onlyAdded, new Set()).pos.keys()].every((id) => m.byId.get(id).status === 'added'))
-  const noI18n = { ...V.defaultFilters(), hideI18n: true }
-  assert.ok(![...V.computeLayout(m, noI18n, new Set()).pos.keys()].some((id) => m.byId.get(id).category === 'translations'))
+  const noTests = { ...viewLogic.defaultFilters(), hideTests: true }
+  assert.equal(viewLogic.computeLayout(model, noTests, new Set()).pos.size, all.pos.size - 2)
+  const onlyAdded = { ...viewLogic.defaultFilters(), st: new Set(['added']) }
+  assert.ok([...viewLogic.computeLayout(model, onlyAdded, new Set()).pos.keys()].every((id) => model.byId.get(id).status === 'added'))
+  const noI18n = { ...viewLogic.defaultFilters(), hideI18n: true }
+  assert.ok(![...viewLogic.computeLayout(model, noI18n, new Set()).pos.keys()].some((id) => model.byId.get(id).category === 'translations'))
 
   // collapse a group: its nodes disappear but stay anchored for edges
-  const collapsed = V.computeLayout(m, filt, new Set(['g:models']))
-  const item = m.files.find((f: any) => f.path.endsWith('models/src/lib/item.ts'))
+  const collapsed = viewLogic.computeLayout(model, filt, new Set(['g:models']))
+  const item = model.files.find((file: any) => file.path.endsWith('models/src/lib/item.ts'))
   assert.equal(collapsed.pos.has(item.id), false)
   assert.equal(collapsed.anchors.get(item.id)?.id, 'g:models')
-  const edges = V.edgePaths(m, collapsed, filt)
+  const edges = viewLogic.edgePaths(model, collapsed, filt)
   assert.ok(
-    edges.some((e: any) => e.ends.includes(item.id)),
+    edges.some((edge: any) => edge.ends.includes(item.id)),
     'edges reach the collapsed group'
   )
-  assert.ok(V.edgePaths(m, all, filt).every((e: any) => /^M[\d.-]+,[\d.-]+ C/.test(e.d)))
+  assert.ok(viewLogic.edgePaths(model, all, filt).every((edge: any) => /^M[\d.-]+,[\d.-]+ C/.test(edge.d)))
 
   // search highlights by path or symbol name
-  assert.equal(V.matches(item, { ...filt, q: 'item' }), true)
-  assert.equal(V.matches(item, { ...filt, q: 'zzz' }), false)
+  assert.equal(viewLogic.matches(item, { ...filt, q: 'item' }), true)
+  assert.equal(viewLogic.matches(item, { ...filt, q: 'zzz' }), false)
 })
 
 test('drawer HTML: symbols, member diffs, escaping and the changed line to open', () => {
   if (!findTypescriptDir()) return
-  const m = V.prepare(fixtureModel())
-  const item = m.files.find((f: any) => f.path.endsWith('models/src/lib/item.ts'))
-  const body = V.fileBodyHtml(m, item)
+  const model = viewLogic.prepare(fixtureModel())
+  const item = model.files.find((file: any) => file.path.endsWith('models/src/lib/item.ts'))
+  const body = viewLogic.fileBodyHtml(model, item)
   assert.match(body, /Symbols \(1 changed, 1 unchanged\)/)
   assert.match(body, /data-sym="Item"/)
   assert.match(body, /<h3>Diff<\/h3><table class="diff">/)
   assert.match(body, /Used by \(3\)/)
   // the first added line is where "Open in editor" goes; for a symbol, its first added line
-  assert.equal(V.changedLine(item), 3)
-  const iface = item.symbols.find((s: any) => s.name === 'Item')
-  assert.equal(V.changedLine(item, iface), 3)
-  const sym = V.symbolBodyHtml(item, iface)
-  assert.match(sym, /data-mh="4,4"/) // the added price field links to its own lines
-  const priceOnly = V.diffTable(item, V.keepInRanges([4, 4], null))
+  assert.equal(viewLogic.changedLine(item), 3)
+  const iface = item.symbols.find((symbol: any) => symbol.name === 'Item')
+  assert.equal(viewLogic.changedLine(item, iface), 3)
+  const symbolHtml = viewLogic.symbolBodyHtml(item, iface)
+  assert.match(symbolHtml, /data-mh="4,4"/) // the added price field links to its own lines
+  const priceOnly = viewLogic.diffTable(item, viewLogic.keepInRanges([4, 4], null))
   assert.match(priceOnly, /price/)
   noMatch(priceOnly, /name: string/)
 
   // HTML in code is escaped, never injected
   const evil = { lang: 'ts', hunks: [{ header: '@@ -1 +1 @@', lines: [['+', null, 1, '<img src=x onerror=alert(1)>']] }] }
-  noMatch(V.diffTable(evil, null), /<img/)
-  assert.equal(V.escapeHtml('<a href="x">&\''), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;')
+  noMatch(viewLogic.diffTable(evil, null), /<img/)
+  assert.equal(viewLogic.escapeHtml('<a href="x">&\''), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;')
 
   // lists: review order, symbol list search, totals badge
-  const order = V.orderHtml(m, V.defaultFilters())
-  const ids = [...order.matchAll(/data-id="(f\d+)"/g)].map((x) => x[1])
+  const order = viewLogic.orderHtml(model, viewLogic.defaultFilters())
+  const ids = [...order.matchAll(/data-id="(f\d+)"/g)].map((match) => match[1])
   assert.deepEqual(
     ids,
-    [...m.files].sort((a: any, b: any) => a.order - b.order).map((f: any) => f.id)
+    [...model.files].sort((left: any, right: any) => left.order - right.order).map((file: any) => file.id)
   )
-  const syms = V.symbolListHtml(m, { ...V.defaultFilters(), q: 'select' })
+  const syms = viewLogic.symbolListHtml(model, { ...viewLogic.defaultFilters(), q: 'select' })
   assert.match(syms, /selectItems/)
   noMatch(syms, /ItemCardComponent/)
-  assert.match(V.totalsHtml(m.data), /✓ matches git diff --stat/)
-  assert.match(V.statsHtml(m), /Models \/ types/)
+  assert.match(viewLogic.totalsHtml(model.data), /✓ matches git diff --stat/)
+  assert.match(viewLogic.statsHtml(model), /Models \/ types/)
 })
 
 test('panel page: own files only, plugin storage only, no network', () => {
   const html = read('src/panel.html')
-  const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((x) => x[1])
+  const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((match) => match[1])
   assert.deepEqual(
-    refs.filter((r) => !r.startsWith('./') && r !== 'data:,'),
+    refs.filter((ref) => !ref.startsWith('./') && ref !== 'data:,'),
     []
   )
-  for (const r of refs.filter((x) => x.startsWith('./'))) assert.ok(fs.existsSync(path.join(root, 'src', r)), r)
-  for (const f of ['src/view/main.js', 'src/view/logic.js', 'src/view/review.js', 'src/view/resize.js', 'src/view/panel.css']) {
-    const src = read(f)
-    noMatch(src, /\blocalStorage\b|\bsessionStorage\b|indexedDB|document\.cookie/, `${f}: sandboxed frames block browser storage`)
-    noMatch(src, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\/(?!www\.w3\.org)/, `${f}: no network`)
+  for (const ref of refs.filter((candidate) => candidate.startsWith('./'))) assert.ok(fs.existsSync(path.join(root, 'src', ref)), ref)
+  for (const filePath of ['src/view/main.js', 'src/view/logic.js', 'src/view/review.js', 'src/view/resize.js', 'src/view/panel.css']) {
+    const src = read(filePath)
+    noMatch(src, /\blocalStorage\b|\bsessionStorage\b|indexedDB|document\.cookie/, `${filePath}: sandboxed frames block browser storage`)
+    noMatch(src, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\/(?!www\.w3\.org)/, `${filePath}: no network`)
   }
   // the worker talks to GitLab only through `glab api` (no HTTP client of its own)
-  for (const f of [
+  for (const filePath of [
     'src/worker.ts',
     'src/extras.ts',
     'src/core/load.ts',
@@ -128,58 +128,64 @@ test('panel page: own files only, plugin storage only, no network', () => {
     'src/core/risk.ts',
     'src/core/open.ts'
   ]) {
-    const src = read(f)
-    noMatch(src, /from 'node:(https?|net|tls|dgram)'|\bfetch\(|XMLHttpRequest/, `${f}: no network of its own`)
+    const src = read(filePath)
+    noMatch(src, /from 'node:(https?|net|tls|dgram)'|\bfetch\(|XMLHttpRequest/, `${filePath}: no network of its own`)
   }
   noMatch(read('src/core/load.ts'), /'(-X|--method)'|'(POST|PUT|PATCH|DELETE)'/, 'glab api is only used for GETs')
   // GitLab writes exist only in core/gitlab.ts, behind its endpoint allowlist; the rest only reads
-  for (const f of ['src/worker.ts', 'src/extras.ts', 'src/core/workspaces.ts', 'src/core/risk.ts', 'src/core/open.ts'])
-    noMatch(read(f), /'-X'|'--method'|\.send\('(POST|PUT|DELETE)'/, `${f}: no direct glab writes`)
+  for (const filePath of ['src/worker.ts', 'src/extras.ts', 'src/core/workspaces.ts', 'src/core/risk.ts', 'src/core/open.ts'])
+    noMatch(read(filePath), /'-X'|'--method'|\.send\('(POST|PUT|DELETE)'/, `${filePath}: no direct glab writes`)
   assert.match(read('src/core/gitlab.ts'), /WRITE_ENDPOINT\.test\(endpoint\)/)
   // the risk analysis runs claude without tools
   assert.match(read('src/core/risk.ts'), /'--tools',\s*''/)
 })
 
 test('workspace picker: default choice, grouping, search, labels', () => {
-  const ws = (id: string, project: string, lastActivityAt: number, mr: number | null, path = `/w/${id}`) => ({
+  const workspaceRow = (id: string, project: string, lastActivityAt: number, requestNumber: number | null, path = `/w/${id}`) => ({
     id,
     name: `ws ${id}`,
     project,
     path,
     branch: `feat/${id}`,
     lastActivityAt,
-    mr: mr ? { iid: mr, title: `MR ${mr}`, target: 'master' } : null
+    mr: requestNumber ? { iid: requestNumber, title: `MR ${requestNumber}`, target: 'master' } : null
   })
-  const list = [ws('a', 'Webshop', 30, null), ws('b', 'Webshop', 20, 42), ws('c', 'webshop-api', 25, 108), ws('d', 'dashboard', 40, null)]
+  const list = [
+    workspaceRow('a', 'Webshop', 30, null),
+    workspaceRow('b', 'Webshop', 20, 42),
+    workspaceRow('c', 'webshop-api', 25, 108),
+    workspaceRow('d', 'dashboard', 40, null)
+  ]
   // last picked wins (by id, or by folder when the id changed)
-  assert.equal(V.chooseWorkspace(list, { picked: { id: 'b', path: '/w/b' }, focusedId: 'a' }), 'b')
-  assert.equal(V.chooseWorkspace(list, { picked: { id: 'old-id', path: '/w/d' }, focusedId: null }), 'd')
+  assert.equal(viewLogic.chooseWorkspace(list, { picked: { id: 'b', path: '/w/b' }, focusedId: 'a' }), 'b')
+  assert.equal(viewLogic.chooseWorkspace(list, { picked: { id: 'old-id', path: '/w/d' }, focusedId: null }), 'd')
   // else the most recently active one with an open MR (not merely the most recent)
-  assert.equal(V.chooseWorkspace(list, { picked: null, focusedId: 'a' }), 'c')
+  assert.equal(viewLogic.chooseWorkspace(list, { picked: null, focusedId: 'a' }), 'c')
   // else the focused one, else the most recent
-  const noMr = list.map((w) => ({ ...w, mr: null }))
-  assert.equal(V.chooseWorkspace(noMr, { picked: { id: 'gone' }, focusedId: 'a' }), 'a')
-  assert.equal(V.chooseWorkspace(noMr, { picked: null, focusedId: 'bot' }), 'd')
-  assert.equal(V.chooseWorkspace([], { picked: null, focusedId: null }), null)
+  const noMr = list.map((workspace) => ({ ...workspace, mr: null }))
+  assert.equal(viewLogic.chooseWorkspace(noMr, { picked: { id: 'gone' }, focusedId: 'a' }), 'a')
+  assert.equal(viewLogic.chooseWorkspace(noMr, { picked: null, focusedId: 'bot' }), 'd')
+  assert.equal(viewLogic.chooseWorkspace([], { picked: null, focusedId: null }), null)
 
-  const html = V.workspaceMenuHtml(list, '', 'b', 'a')
-  const projects = [...html.matchAll(/class="ws-proj">([^<]+)</g)].map((x) => x[1].trim())
+  const html = viewLogic.workspaceMenuHtml(list, '', 'b', 'a')
+  const projects = [...html.matchAll(/class="ws-proj">([^<]+)</g)].map((match) => match[1].trim())
   assert.deepEqual(projects, ['dashboard', 'Webshop', 'webshop-api'])
-  const order = [...html.matchAll(/data-ws="([^"]+)"/g)].map((x) => x[1])
+  const order = [...html.matchAll(/data-ws="([^"]+)"/g)].map((match) => match[1])
   assert.deepEqual(order, ['d', 'a', 'b', 'c'], 'newest activity first within a project')
   assert.match(html, /data-ws="b"[^>]*>.*?!42/)
   assert.match(html, /class="ws-item sel" data-ws="b"/)
   assert.match(html, /data-ws="a".*?focused/)
-  const q = (text: string) => [...V.workspaceMenuHtml(list, text, null, null).matchAll(/data-ws="([^"]+)"/g)].map((x) => x[1])
-  assert.deepEqual(q('!108'), ['c'])
-  assert.deepEqual(q('api'), ['c'])
-  assert.deepEqual(q('feat/b'), ['b'])
-  assert.deepEqual(q('zzz'), [])
-  assert.match(V.workspaceMenuHtml([], '', null, null), /No Git workspaces/)
-  assert.equal(V.workspaceLabel(list[1]), 'ws b · feat/b · !42')
-  assert.equal(V.tsSourceText(null), 'files only (no TypeScript found)')
+  const search = (text: string) =>
+    [...viewLogic.workspaceMenuHtml(list, text, null, null).matchAll(/data-ws="([^"]+)"/g)].map((match) => match[1])
+  assert.deepEqual(search('!108'), ['c'])
+  assert.deepEqual(search('api'), ['c'])
+  assert.deepEqual(search('feat/b'), ['b'])
+  assert.deepEqual(search('zzz'), [])
+  assert.match(viewLogic.workspaceMenuHtml([], '', null, null), /No Git workspaces/)
+  assert.equal(viewLogic.workspaceLabel(list[1]), 'ws b · feat/b · !42')
+  assert.equal(viewLogic.tsSourceText(null), 'files only (no TypeScript found)')
   assert.equal(
-    V.tsSourceText({ version: '5.9.3', source: 'main checkout', from: '/x/webshop-api' }),
+    viewLogic.tsSourceText({ version: '5.9.3', source: 'main checkout', from: '/x/webshop-api' }),
     'TS 5.9.3 from main checkout webshop-api'
   )
 })
@@ -206,19 +212,19 @@ test('editor tab page: the panel page plus only the surface marker (Orca gives t
   const main = read('src/view/main.js')
   assert.match(main, /tabPage && orcaApi\.document \? 'tab' : 'panel'/, 'orca.document alone does not make a tab')
   assert.match(main, /Promise\.race\(\[\s*orcaApi\.document\.get\(\)/, 'a missing document never stalls the page')
-  const m = JSON.parse(read('orca-plugin.json'))
-  assert.ok((m.contributes.customEditors ?? []).length > 0)
-  for (const e of m.contributes.customEditors ?? []) assert.equal(e.entry, 'src/tab.html')
+  const manifest = JSON.parse(read('orca-plugin.json'))
+  assert.ok((manifest.contributes.customEditors ?? []).length > 0)
+  for (const editor of manifest.contributes.customEditors ?? []) assert.equal(editor.entry, 'src/tab.html')
 })
 
 test('panel: a failed or timed-out workspace list / load shows the real error, a hint and Retry (not "0 workspaces")', async () => {
-  const V = await import('../src/view/logic.js')
+  const viewModule = await import('../src/view/logic.js')
   assert.match(
-    V.channelHint({ code: 'timeout', message: 'x' }),
+    viewModule.channelHint({ code: 'timeout', message: 'x' }),
     /reopen the panel, or run `orca plugin dev load <plugin folder> --json` and approve/
   )
-  assert.match(V.channelHint({ code: 'x', message: 'local.spyhop needs approval before it can run' }), /approve/)
-  assert.equal(V.channelHint({ code: 'mr_not_found', message: 'MR !9 was not found' }), '', 'review errors keep their own hint')
+  assert.match(viewModule.channelHint({ code: 'x', message: 'local.spyhop needs approval before it can run' }), /approve/)
+  assert.equal(viewModule.channelHint({ code: 'mr_not_found', message: 'MR !9 was not found' }), '', 'review errors keep their own hint')
   const main = read('src/view/main.js')
   assert.match(main, /wsError = \{ code: err\?\.code \?\? 'failed', message: `Could not read the workspace list: /)
   assert.match(main, /if \(wsError\) showError\(wsError, retryStart\)/, 'no "Pick a workspace" when the list failed')

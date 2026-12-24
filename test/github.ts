@@ -21,74 +21,77 @@ const ghErr = (status: number, message: string) =>
     stderr: `gh: ${message} (HTTP ${status})`
   })
 
-export function mockGithub(real: (cmd: string, args: string[], cwd: string) => string, pr: any, opts: Opts = {}) {
-  const viewer = opts.viewer ?? 'me'
+export function mockGithub(real: (cmd: string, args: string[], cwd: string) => string, pull: any, options: Opts = {}) {
+  const viewer = options.viewer ?? 'me'
   const state = {
-    pr,
-    pulls: [pr] as any[],
-    reviews: (opts.reviews ?? []) as any[],
+    pr: pull,
+    pulls: [pull] as any[],
+    reviews: (options.reviews ?? []) as any[],
     comments: [] as any[],
-    threads: (opts.threads ?? []) as any[],
-    issueComments: opts.issueComments ?? [],
+    threads: (options.threads ?? []) as any[],
+    issueComments: options.issueComments ?? [],
     nextId: 5000,
     resolved: [] as [string, boolean][],
     submitted: [] as { id: number; event: string; body: string | null; comments: number }[]
   }
   const calls: GhCall[] = []
   const fetches: string[][] = []
-  const pending = () => state.reviews.find((r) => r.state === 'PENDING' && r.user.login === viewer)
-  const answer = (x: unknown) => (x === undefined ? '' : JSON.stringify(x))
+  const pending = () => state.reviews.find((review) => review.state === 'PENDING' && review.user.login === viewer)
+  const answer = (value: unknown) => (value === undefined ? '' : JSON.stringify(value))
   const page = <T>(rows: T[], endpoint: string) => {
-    const p = Number(/[?&]page=(\d+)/.exec(endpoint)?.[1] ?? 1)
-    return rows.slice((p - 1) * 100, p * 100)
+    const page = Number(/[?&]page=(\d+)/.exec(endpoint)?.[1] ?? 1)
+    return rows.slice((page - 1) * 100, page * 100)
   }
 
-  function graphql(op: string, query: string, vars: any) {
+  function graphql(operation: string, query: string, vars: any) {
     const input = vars.input ?? {}
     if (query.includes('reviewThreads(')) {
-      if (opts.legacyThreads && query.includes('subjectType'))
+      if (options.legacyThreads && query.includes('subjectType'))
         return { errors: [{ message: "Field 'subjectType' doesn't exist on type 'PullRequestReviewThread'" }] }
       // as on github.com: the viewer's pending comments are in the threads (state PENDING, with their
       // review): new ones as threads of their own, replies inside the thread they answer
-      const pend = (c: any) => ({
-        id: c.node_id,
-        databaseId: c.id,
-        body: c.body,
+      const pendingNode = (comment: any) => ({
+        id: comment.node_id,
+        databaseId: comment.id,
+        body: comment.body,
         createdAt: '',
         state: 'PENDING',
-        pullRequestReview: { databaseId: c.review_id },
+        pullRequestReview: { databaseId: comment.review_id },
         author: { login: viewer }
       })
-      const strip = (t: any) => (opts.legacyThreads ? (({ subjectType, ...x }: any) => x)(t) : t)
-      const old = state.threads.map((t) =>
+      const strip = (thread: any) => (options.legacyThreads ? (({ subjectType, ...rest }: any) => rest)(thread) : thread)
+      const old = state.threads.map((thread) =>
         strip({
-          ...t,
+          ...thread,
           comments: {
             nodes: [
-              ...t.comments.nodes,
+              ...thread.comments.nodes,
               ...state.comments
-                .filter((c) => c.in_reply_to_id && t.comments.nodes.some((y: any) => y.databaseId === c.in_reply_to_id))
-                .map(pend)
+                .filter(
+                  (comment) =>
+                    comment.in_reply_to_id && thread.comments.nodes.some((node: any) => node.databaseId === comment.in_reply_to_id)
+                )
+                .map(pendingNode)
             ]
           }
         })
       )
       const mine = state.comments
-        .filter((c) => !c.in_reply_to_id)
-        .map((c) =>
+        .filter((comment) => !comment.in_reply_to_id)
+        .map((comment) =>
           strip({
-            id: `PRRT_pending${c.id}`,
+            id: `PRRT_pending${comment.id}`,
             isResolved: false,
             isOutdated: false,
-            path: c.path,
-            line: c.subject_type === 'file' ? 1 : c.line,
-            startLine: c.start_line,
-            originalLine: c.line,
-            originalStartLine: c.start_line,
-            diffSide: c.side ?? 'RIGHT',
-            startDiffSide: c.start_side,
-            subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE',
-            comments: { nodes: [pend(c)] }
+            path: comment.path,
+            line: comment.subject_type === 'file' ? 1 : comment.line,
+            startLine: comment.start_line,
+            originalLine: comment.line,
+            originalStartLine: comment.start_line,
+            diffSide: comment.side ?? 'RIGHT',
+            startDiffSide: comment.start_side,
+            subjectType: comment.subject_type === 'file' ? 'FILE' : 'LINE',
+            comments: { nodes: [pendingNode(comment)] }
           })
         )
       return {
@@ -101,10 +104,10 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     if (query.includes('addPullRequestReviewThread(')) {
       if (!review || input.pullRequestReviewId !== review.node_id)
         return { errors: [{ message: 'Could not resolve to a node with the global id' }] }
-      if (opts.noFileComments && input.subjectType)
+      if (options.noFileComments && input.subjectType)
         return { errors: [{ message: "InputObject 'AddPullRequestReviewThreadInput' doesn't accept argument 'subjectType'" }] }
       const id = state.nextId++
-      const c = {
+      const comment = {
         id,
         node_id: `PRRC_${id}`,
         body: input.body,
@@ -118,39 +121,45 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
         review_id: review.id,
         in_reply_to_id: null
       }
-      state.comments.push(c)
+      state.comments.push(comment)
       return {
-        data: { addPullRequestReviewThread: { thread: { id: `PRRT_new${id}`, comments: { nodes: [{ id: c.node_id, databaseId: id }] } } } }
+        data: {
+          addPullRequestReviewThread: { thread: { id: `PRRT_new${id}`, comments: { nodes: [{ id: comment.node_id, databaseId: id }] } } }
+        }
       }
     }
     if (query.includes('addPullRequestReviewThreadReply(')) {
-      const t = state.threads.find((x) => x.id === input.pullRequestReviewThreadId)
-      if (!review || input.pullRequestReviewId !== review.node_id || !t)
+      const thread = state.threads.find((candidate) => candidate.id === input.pullRequestReviewThreadId)
+      if (!review || input.pullRequestReviewId !== review.node_id || !thread)
         return { errors: [{ message: 'Could not resolve to a node with the global id' }] }
       const id = state.nextId++
       state.comments.push({
         id,
         node_id: `PRRC_${id}`,
         body: input.body,
-        path: t.path,
-        line: t.line,
-        side: t.diffSide,
+        path: thread.path,
+        line: thread.line,
+        side: thread.diffSide,
         subject_type: 'line',
         commit_id: review.commit_id,
         review_id: review.id,
-        in_reply_to_id: t.comments.nodes[0].databaseId
+        in_reply_to_id: thread.comments.nodes[0].databaseId
       })
       return { data: { addPullRequestReviewThreadReply: { comment: { id: `PRRC_${id}`, databaseId: id } } } }
     }
     if (query.includes('updatePullRequestReviewComment(')) {
-      const c = state.comments.find((x) => x.node_id === input.pullRequestReviewCommentId)
-      if (!c) return { errors: [{ message: 'Could not resolve to a node' }] }
-      c.body = input.body
-      return { data: { updatePullRequestReviewComment: { pullRequestReviewComment: { id: c.node_id, databaseId: c.id, body: c.body } } } }
+      const comment = state.comments.find((candidate) => candidate.node_id === input.pullRequestReviewCommentId)
+      if (!comment) return { errors: [{ message: 'Could not resolve to a node' }] }
+      comment.body = input.body
+      return {
+        data: {
+          updatePullRequestReviewComment: { pullRequestReviewComment: { id: comment.node_id, databaseId: comment.id, body: comment.body } }
+        }
+      }
     }
     if (query.includes('deletePullRequestReviewComment(')) {
       const before = state.comments.length
-      state.comments = state.comments.filter((x) => x.node_id !== input.id)
+      state.comments = state.comments.filter((comment) => comment.node_id !== input.id)
       if (state.comments.length === before) return { errors: [{ message: 'Could not resolve to a node' }] }
       return { data: { deletePullRequestReviewComment: { clientMutationId: null } } }
     }
@@ -161,111 +170,122 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
         data: { [resolved ? 'resolveReviewThread' : 'unresolveReviewThread']: { thread: { id: input.threadId, isResolved: resolved } } }
       }
     }
-    return { errors: [{ message: `mock: unknown operation ${op}` }] }
+    return { errors: [{ message: `mock: unknown operation ${operation}` }] }
   }
 
   function rest(method: string, endpoint: string, body: any): unknown {
     if (endpoint === 'user') return { login: viewer }
-    const m = /^repos\/([^/]+)\/([^/]+)\/(.*)$/.exec(endpoint)
-    if (!m) throw ghErr(404, 'Not Found')
-    const rest = m[3]
+    const match = /^repos\/([^/]+)\/([^/]+)\/(.*)$/.exec(endpoint)
+    if (!match) throw ghErr(404, 'Not Found')
+    const rest = match[3]
     if (method === 'GET' && rest.startsWith('pulls?')) {
       const head = /[?&]head=([^&]+)/.exec(rest)
       const want = head ? decodeURIComponent(head[1]) : null
       return page(
-        state.pulls.filter((p) => p.state === 'open' && (!want || p.head.label === want)),
+        state.pulls.filter((openPull) => openPull.state === 'open' && (!want || openPull.head.label === want)),
         rest
       )
     }
     if (method === 'GET' && rest.startsWith('compare/')) {
-      const k = rest.slice('compare/'.length).split('?')[0]
-      if (!opts.compare?.[k]) throw ghErr(404, 'Not Found')
-      return { merge_base_commit: { sha: opts.compare[k] } }
+      const range = rest.slice('compare/'.length).split('?')[0]
+      if (!options.compare?.[range]) throw ghErr(404, 'Not Found')
+      return { merge_base_commit: { sha: options.compare[range] } }
     }
-    if (method === 'GET' && rest.startsWith(`issues/${pr.number}/comments`)) return page(state.issueComments, rest)
-    const pm = /^pulls\/(\d+)(.*)$/.exec(rest)
-    if (!pm || Number(pm[1]) !== state.pr.number) throw ghErr(404, 'Not Found')
-    const sub = pm[2].split('?')[0]
+    if (method === 'GET' && rest.startsWith(`issues/${pull.number}/comments`)) return page(state.issueComments, rest)
+    const pullMatch = /^pulls\/(\d+)(.*)$/.exec(rest)
+    if (!pullMatch || Number(pullMatch[1]) !== state.pr.number) throw ghErr(404, 'Not Found')
+    const sub = pullMatch[2].split('?')[0]
     if (method === 'GET' && sub === '') return state.pr
     if (method === 'GET' && sub === '/reviews')
       return page(
-        state.reviews.filter((r) => r.state !== 'PENDING' || r.user.login === viewer),
-        pm[2]
+        state.reviews.filter((review) => review.state !== 'PENDING' || review.user.login === viewer),
+        pullMatch[2]
       )
     if (method === 'POST' && sub === '/reviews') {
       if (pending()) throw ghErr(422, 'User can only have one pending review per pull request')
       if (body.event) throw new Error('mock: the plugin must not create a review with an event')
       const id = state.nextId++
-      const r = { id, node_id: `PRR_${id}`, state: 'PENDING', body: body.body ?? '', commit_id: body.commit_id, user: { login: viewer } }
-      state.reviews.push(r)
-      return r
+      const review = {
+        id,
+        node_id: `PRR_${id}`,
+        state: 'PENDING',
+        body: body.body ?? '',
+        commit_id: body.commit_id,
+        user: { login: viewer }
+      }
+      state.reviews.push(review)
+      return review
     }
-    const rm = /^\/reviews\/(\d+)(\/comments|\/events)?$/.exec(sub)
-    const r = rm ? state.reviews.find((x) => x.id === Number(rm[1])) : null
-    if (!rm || !r) throw ghErr(404, 'Not Found')
+    const reviewMatch = /^\/reviews\/(\d+)(\/comments|\/events)?$/.exec(sub)
+    const existingReview = reviewMatch ? state.reviews.find((candidate) => candidate.id === Number(reviewMatch[1])) : null
+    if (!reviewMatch || !existingReview) throw ghErr(404, 'Not Found')
     // as on github.com: the legacy comment shape, without line / side / start_line / subject_type
-    if (method === 'GET' && rm[2] === '/comments')
+    if (method === 'GET' && reviewMatch[2] === '/comments')
       return page(
         state.comments
-          .filter((c) => c.review_id === r.id)
-          .map((c) => ({
-            id: c.id,
-            node_id: c.node_id,
-            body: c.body,
-            path: c.path,
+          .filter((comment) => comment.review_id === existingReview.id)
+          .map((comment) => ({
+            id: comment.id,
+            node_id: comment.node_id,
+            body: comment.body,
+            path: comment.path,
             position: 6,
             original_position: 6,
-            commit_id: c.commit_id,
-            pull_request_review_id: c.review_id
+            commit_id: comment.commit_id,
+            pull_request_review_id: comment.review_id
           })),
-        pm[2]
+        pullMatch[2]
       )
-    if (method === 'PUT' && !rm[2]) {
+    if (method === 'PUT' && !reviewMatch[2]) {
       // as on github.com: a review without a body cannot get one before it is submitted
-      if (!r.body) throw ghErr(422, 'Could not edit a review with a missing body.')
-      r.body = body.body
-      return r
+      if (!existingReview.body) throw ghErr(422, 'Could not edit a review with a missing body.')
+      existingReview.body = body.body
+      return existingReview
     }
-    if (method === 'DELETE' && !rm[2]) {
-      if (r.state !== 'PENDING') throw ghErr(422, 'Can not delete a non-pending review')
-      state.reviews = state.reviews.filter((x) => x !== r)
-      return r
+    if (method === 'DELETE' && !reviewMatch[2]) {
+      if (existingReview.state !== 'PENDING') throw ghErr(422, 'Can not delete a non-pending review')
+      state.reviews = state.reviews.filter((review) => review !== existingReview)
+      return existingReview
     }
-    if (method === 'POST' && rm[2] === '/events') {
-      const mine = state.comments.filter((c) => c.review_id === r.id)
-      if (body.event === 'REQUEST_CHANGES' && !(body.body ?? r.body)) throw ghErr(422, 'Body is required for REQUEST_CHANGES')
-      r.state = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' }[body.event as string]
-      if (body.body) r.body = body.body
-      r.submitted_at = '2026-12-24T12:00:00Z'
-      state.submitted.push({ id: r.id, event: body.event, body: body.body ?? null, comments: mine.length })
-      state.comments = state.comments.filter((c) => c.review_id !== r.id)
+    if (method === 'POST' && reviewMatch[2] === '/events') {
+      const mine = state.comments.filter((comment) => comment.review_id === existingReview.id)
+      if (body.event === 'REQUEST_CHANGES' && !(body.body ?? existingReview.body)) throw ghErr(422, 'Body is required for REQUEST_CHANGES')
+      existingReview.state = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' }[body.event as string]
+      if (body.body) existingReview.body = body.body
+      existingReview.submitted_at = '2026-12-24T12:00:00Z'
+      state.submitted.push({ id: existingReview.id, event: body.event, body: body.body ?? null, comments: mine.length })
+      state.comments = state.comments.filter((comment) => comment.review_id !== existingReview.id)
       // what was pending is now on the PR: new threads, and replies in their threads
-      for (const c of mine) {
-        const n = {
-          id: c.node_id,
-          databaseId: c.id,
-          body: c.body,
-          createdAt: r.submitted_at,
+      for (const comment of mine) {
+        const node = {
+          id: comment.node_id,
+          databaseId: comment.id,
+          body: comment.body,
+          createdAt: existingReview.submitted_at,
           state: 'SUBMITTED',
           author: { login: viewer }
         }
-        const t = c.in_reply_to_id ? state.threads.find((x) => x.comments.nodes.some((y: any) => y.databaseId === c.in_reply_to_id)) : null
-        if (t) t.comments.nodes.push(n)
+        const thread = comment.in_reply_to_id
+          ? state.threads.find((candidate) =>
+              candidate.comments.nodes.some((replyNode: any) => replyNode.databaseId === comment.in_reply_to_id)
+            )
+          : null
+        if (thread) thread.comments.nodes.push(node)
         else
           state.threads.push({
-            id: `PRRT_sub${c.id}`,
+            id: `PRRT_sub${comment.id}`,
             isResolved: false,
             isOutdated: false,
-            path: c.path,
-            line: c.line,
-            startLine: c.start_line,
-            diffSide: c.side ?? 'RIGHT',
-            startDiffSide: c.start_side,
-            subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE',
-            comments: { nodes: [n] }
+            path: comment.path,
+            line: comment.line,
+            startLine: comment.start_line,
+            diffSide: comment.side ?? 'RIGHT',
+            startDiffSide: comment.start_side,
+            subjectType: comment.subject_type === 'file' ? 'FILE' : 'LINE',
+            comments: { nodes: [node] }
           })
       }
-      return r
+      return existingReview
     }
     throw ghErr(404, 'Not Found')
   }
@@ -277,27 +297,30 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     }
     if (cmd !== 'gh') return real(cmd, args, cwd)
     const host = args[args.indexOf('--hostname') + 1]
-    const ii = args.indexOf('--input')
-    const body = ii >= 0 ? JSON.parse(fs.readFileSync(args[ii + 1], 'utf8')) : undefined
+    const inputIndex = args.indexOf('--input')
+    const body = inputIndex >= 0 ? JSON.parse(fs.readFileSync(args[inputIndex + 1], 'utf8')) : undefined
     if (args[1] === 'graphql') {
-      const op = /^(query|mutation)\([^)]*\)\{(\w+)/.exec(body.query)?.[2] ?? '?'
-      calls.push({ kind: 'graphql', method: 'POST', endpoint: 'graphql', host, body, op, vars: body.variables })
-      const res = graphql(op, body.query, body.variables)
-      return JSON.stringify(res)
+      const operation = /^(query|mutation)\([^)]*\)\{(\w+)/.exec(body.query)?.[2] ?? '?'
+      calls.push({ kind: 'graphql', method: 'POST', endpoint: 'graphql', host, body, op: operation, vars: body.variables })
+      const answer = graphql(operation, body.query, body.variables)
+      return JSON.stringify(answer)
     }
-    const xi = args.indexOf('-X')
-    const method = xi >= 0 ? args[xi + 1] : 'GET'
+    const methodIndex = args.indexOf('-X')
+    const method = methodIndex >= 0 ? args[methodIndex + 1] : 'GET'
     const endpoint = args[args.length - 1]
     calls.push({ kind: 'rest', method, endpoint, host, body: body ?? null })
     return answer(rest(method, endpoint, body))
   }
-  const ops = (name: string) => calls.filter((c) => c.kind === 'graphql' && c.op === name)
+  const ops = (name: string) => calls.filter((call) => call.kind === 'graphql' && call.op === name)
   return {
     run,
     calls,
     fetches,
     state,
     ops,
-    writes: () => calls.filter((c) => (c.kind === 'rest' && c.method !== 'GET') || (c.kind === 'graphql' && /^mutation/.test(c.body.query)))
+    writes: () =>
+      calls.filter(
+        (call) => (call.kind === 'rest' && call.method !== 'GET') || (call.kind === 'graphql' && /^mutation/.test(call.body.query))
+      )
   }
 }

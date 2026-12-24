@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from '../src/worker.ts'
-import * as GL from '../src/core/gitlab.ts'
+import * as gitlab from '../src/core/gitlab.ts'
 import { makeRun } from '../src/core/exec.ts'
 import { makeFixtureRepo } from './fixture.ts'
 import { mockGitlab } from './gitlab.ts'
@@ -23,9 +23,9 @@ const hunk = {
 }
 
 test('positions: GitLab counters, added / removed / context lines, ranges and line codes', () => {
-  const r = GL.hunkLineRefs(hunk)
+  const lineRefs = gitlab.hunkLineRefs(hunk)
   assert.deepEqual(
-    r.map((x) => x && [x.type, x.oldLine, x.newLine, x.oldPos, x.newPos]),
+    lineRefs.map((lineRef) => lineRef && [lineRef.type, lineRef.oldLine, lineRef.newLine, lineRef.oldPos, lineRef.newPos]),
     [
       ['context', 10, 10, 10, 10],
       ['old', 11, null, 11, 11],
@@ -36,49 +36,49 @@ test('positions: GitLab counters, added / removed / context lines, ranges and li
     ]
   )
   const paths = { old_path: 'src/a.ts', new_path: 'src/a.ts' }
-  const added = GL.textPosition(refs, paths, r[2]!)
+  const added = gitlab.textPosition(refs, paths, lineRefs[2]!)
   assert.deepEqual(added, { ...refs, position_type: 'text', old_path: 'src/a.ts', new_path: 'src/a.ts', new_line: 11 })
-  const removed = GL.textPosition(refs, paths, r[1]!)
+  const removed = gitlab.textPosition(refs, paths, lineRefs[1]!)
   assert.equal(removed.old_line, 11)
   assert.equal('new_line' in removed, false)
-  const ctx = GL.textPosition(refs, paths, r[0]!)
-  assert.equal(ctx.old_line, 10)
-  assert.equal(ctx.new_line, 10)
+  const contextPosition = gitlab.textPosition(refs, paths, lineRefs[0]!)
+  assert.equal(contextPosition.old_line, 10)
+  assert.equal(contextPosition.new_line, 10)
   // a range is anchored on its last line and carries line codes sha1(path)_old_new
-  const range = GL.textPosition(refs, paths, r[1]!, r[3]!) as any
+  const range = gitlab.textPosition(refs, paths, lineRefs[1]!, lineRefs[3]!) as any
   assert.equal(range.new_line, 12)
   assert.equal(range.old_line, undefined)
   assert.match(range.line_range.start.line_code, /^[0-9a-f]{40}_11_11$/)
   assert.deepEqual({ ...range.line_range.start, line_code: 'x' }, { line_code: 'x', type: 'old', old_line: 11, new_line: null })
   assert.deepEqual({ ...range.line_range.end, line_code: 'x' }, { line_code: 'x', type: 'new', old_line: null, new_line: 12 })
-  assert.equal(GL.lineCode('src/a.ts', r[4]!).split('_').slice(1).join('_'), '12_13')
+  assert.equal(gitlab.lineCode('src/a.ts', lineRefs[4]!).split('_').slice(1).join('_'), '12_13')
   // renamed file: old_path stays the old name
-  assert.deepEqual(GL.pathsOf({ path: 'lib/money.util.ts', oldPath: 'lib/price.util.ts' }), {
+  assert.deepEqual(gitlab.pathsOf({ path: 'lib/money.util.ts', oldPath: 'lib/price.util.ts' }), {
     old_path: 'lib/price.util.ts',
     new_path: 'lib/money.util.ts'
   })
-  assert.deepEqual(GL.pathsOf({ path: 'lib/new.ts', oldPath: null }), { old_path: 'lib/new.ts', new_path: 'lib/new.ts' })
-  assert.deepEqual(GL.filePosition(refs, paths), { ...refs, position_type: 'file', ...paths })
+  assert.deepEqual(gitlab.pathsOf({ path: 'lib/new.ts', oldPath: null }), { old_path: 'lib/new.ts', new_path: 'lib/new.ts' })
+  assert.deepEqual(gitlab.filePosition(refs, paths), { ...refs, position_type: 'file', ...paths })
   // the confirmation text
-  assert.equal(GL.whereText(range), 'src/a.ts:11-12')
-  assert.equal(GL.whereText(removed), 'src/a.ts:11 (old)')
-  assert.equal(GL.whereText(null), 'general comment')
-  assert.equal(GL.whereText(null, 'abc'), 'reply to a thread')
+  assert.equal(gitlab.whereText(range), 'src/a.ts:11-12')
+  assert.equal(gitlab.whereText(removed), 'src/a.ts:11 (old)')
+  assert.equal(gitlab.whereText(null), 'general comment')
+  assert.equal(gitlab.whereText(null, 'abc'), 'reply to a thread')
 })
 
 test('head moved: a line keeps its place only when the same text is there in the new refs', () => {
-  const r = GL.hunkLineRefs(hunk)
+  const lineRefs = gitlab.hunkLineRefs(hunk)
   const paths = { old_path: 'a.ts', new_path: 'a.ts' }
   const files: Record<string, string> = {
     [`${refs.head_sha}:a.ts`]: Array.from({ length: 12 }, (_, i) => (i === 10 ? 'new line' : `l${i + 1}`)).join('\n'),
     [`${refs.base_sha}:a.ts`]: Array.from({ length: 12 }, (_, i) => (i === 10 ? 'old line' : `l${i + 1}`)).join('\n')
   }
-  const show = (rev: string, f: string) => files[`${rev}:${f}`] ?? null
-  assert.equal(GL.lineStillThere(show, refs, paths, r[2]!), true)
-  assert.equal(GL.lineStillThere(show, refs, paths, r[3]!), false, 'line 12 now says l12')
-  assert.equal(GL.lineStillThere(show, refs, paths, r[1]!), true, 'old side is read at the base')
+  const show = (rev: string, filePath: string) => files[`${rev}:${filePath}`] ?? null
+  assert.equal(gitlab.lineStillThere(show, refs, paths, lineRefs[2]!), true)
+  assert.equal(gitlab.lineStillThere(show, refs, paths, lineRefs[3]!), false, 'line 12 now says l12')
+  assert.equal(gitlab.lineStillThere(show, refs, paths, lineRefs[1]!), true, 'old side is read at the base')
   assert.equal(
-    GL.lineStillThere(() => null, refs, paths, r[2]!),
+    gitlab.lineStillThere(() => null, refs, paths, lineRefs[2]!),
     false,
     'missing commit'
   )
@@ -86,23 +86,23 @@ test('head moved: a line keeps its place only when the same text is there in the
 
 test("glab writes: body through a private temp file, only this MR's review endpoints", () => {
   const seen: { args: string[]; body: string | null; mode: number | null }[] = []
-  const g = GL.makeGlab(
+  const glab = gitlab.makeGlab(
     (cmd, args) => {
       const i = args.indexOf('--input')
-      const st = i >= 0 ? fs.statSync(args[i + 1]) : null
-      seen.push({ args, body: i >= 0 ? fs.readFileSync(args[i + 1], 'utf8') : null, mode: st ? st.mode & 0o777 : null })
+      const inputStat = i >= 0 ? fs.statSync(args[i + 1]) : null
+      seen.push({ args, body: i >= 0 ? fs.readFileSync(args[i + 1], 'utf8') : null, mode: inputStat ? inputStat.mode & 0o777 : null })
       return '{"id":1}'
     },
     '/tmp',
     'gitlab.example.invalid'
   )
-  g.send('POST', 'projects/a%2Fb/merge_requests/7/draft_notes', { note: 'hi "there"' })
+  glab.send('POST', 'projects/a%2Fb/merge_requests/7/draft_notes', { note: 'hi "there"' })
   assert.deepEqual(seen[0].args.slice(0, 5), ['api', '--hostname', 'gitlab.example.invalid', '-X', 'POST'])
   assert.equal(seen[0].args[seen[0].args.length - 1], 'projects/a%2Fb/merge_requests/7/draft_notes')
   assert.equal(seen[0].body, '{"note":"hi \\"there\\""}')
   assert.equal(seen[0].mode, 0o600)
   assert.ok(!fs.existsSync(seen[0].args[seen[0].args.indexOf('--input') + 1]), 'temp body removed')
-  assert.ok(!seen[0].args.some((a) => a.includes('there')), 'the text never goes on the command line')
+  assert.ok(!seen[0].args.some((arg) => arg.includes('there')), 'the text never goes on the command line')
   for (const bad of [
     'projects/a%2Fb/merge_requests/7/notes',
     'projects/a%2Fb/merge_requests/7',
@@ -110,35 +110,35 @@ test("glab writes: body through a private temp file, only this MR's review endpo
     'projects/a%2Fb/merge_requests/7/approve',
     'projects/a%2Fb/merge_requests/7/discussions/xyz!'
   ]) {
-    assert.throws(() => g.send('POST', bad, {}), /Refusing/)
+    assert.throws(() => glab.send('POST', bad, {}), /Refusing/)
   }
-  g.send('PUT', 'projects/a%2Fb/merge_requests/7/discussions/0123abcd', { resolved: true })
-  g.send('DELETE', 'projects/a%2Fb/merge_requests/7/draft_notes/9')
-  g.send('POST', 'projects/a%2Fb/merge_requests/7/draft_notes/bulk_publish')
+  glab.send('PUT', 'projects/a%2Fb/merge_requests/7/discussions/0123abcd', { resolved: true })
+  glab.send('DELETE', 'projects/a%2Fb/merge_requests/7/draft_notes/9')
+  glab.send('POST', 'projects/a%2Fb/merge_requests/7/draft_notes/bulk_publish')
   assert.equal(seen.length, 4)
 })
 
 // ---------- the worker's handlers on the fixture repo ----------
-function setup(opts: { discussions?: unknown[]; rejectFilePositions?: boolean } = {}) {
-  const fx = makeFixtureRepo({ typescript: false })
-  const mr = {
+function setup(options: { discussions?: unknown[]; rejectFilePositions?: boolean } = {}) {
+  const fixtureRepo = makeFixtureRepo({ typescript: false })
+  const mergeRequest = {
     iid: 7,
     title: 'Shop items',
     description: 'Adds items.',
     web_url: 'https://gitlab.example.invalid/shop/web/-/merge_requests/7',
-    source_branch: fx.branch,
+    source_branch: fixtureRepo.branch,
     target_branch: 'master',
     state: 'opened',
     draft: false,
     author: { username: 'dev' },
     project_id: 101,
-    sha: fx.head,
-    diff_refs: { base_sha: fx.base, head_sha: fx.head, start_sha: fx.base }
+    sha: fixtureRepo.head,
+    diff_refs: { base_sha: fixtureRepo.base, head_sha: fixtureRepo.head, start_sha: fixtureRepo.base }
   }
-  const gl = mockGitlab(makeRun(), mr, opts)
-  const real = gl.run
+  const mockedGitlab = mockGitlab(makeRun(), mergeRequest, options)
+  const real = mockedGitlab.run
   // the panel's branch lookup goes through the same fake
-  gl.state.mr = mr
+  mockedGitlab.state.mr = mergeRequest
   const run = (cmd: string, args: string[], cwd: string) =>
     cmd === 'glab' && args[args.length - 1].includes('merge_requests?state=opened')
       ? JSON.stringify([{ iid: 7, title: 'Shop items', target_branch: 'master' }])
@@ -146,43 +146,43 @@ function setup(opts: { discussions?: unknown[]; rejectFilePositions?: boolean } 
   main.deps.run = run
   main.deps.cacheDir = null
   main.deps.globalTsRoot = null
-  const id = `repo-1::${fx.root}`
+  const id = `repo-1::${fixtureRepo.root}`
   const host = mockHost({
     results: {
-      'workspace.readContext': { workspaceId: id, branch: fx.branch, displayName: 'fixture', terminals: [] },
+      'workspace.readContext': { workspaceId: id, branch: fixtureRepo.branch, displayName: 'fixture', terminals: [] },
       'workspace.list': {
-        workspaces: [{ id, kind: 'worktree', name: 'fixture', path: fx.root, branch: fx.branch, hostId: 'local' }],
+        workspaces: [{ id, kind: 'worktree', name: 'fixture', path: fixtureRepo.root, branch: fixtureRepo.branch, hostId: 'local' }],
         truncated: false
       }
     }
   })
   return {
-    fx,
-    gl,
+    fx: fixtureRepo,
+    gl: mockedGitlab,
     host,
-    mr,
+    mr: mergeRequest,
     done: () => {
       main.deps.run = null
       main.deps.cacheDir = undefined
       main.deps.globalTsRoot = undefined
-      fx.dispose()
+      fixtureRepo.dispose()
     }
   }
 }
 
 async function loadModel(worker: Awaited<ReturnType<typeof mountWorker>>) {
-  const res = (await worker.request('mr.load', {})) as any
-  assert.equal(res.ok, true, JSON.stringify(res.error))
+  const answer = (await worker.request('mr.load', {})) as any
+  assert.equal(answer.ok, true, JSON.stringify(answer.error))
   let text = ''
-  for (let i = 0; i < res.chunks; i++) text += ((await worker.request('mr.chunk', { key: res.key, index: i })) as any).data
-  return { key: res.key, model: JSON.parse(text) }
+  for (let i = 0; i < answer.chunks; i++) text += ((await worker.request('mr.chunk', { key: answer.key, index: i })) as any).data
+  return { key: answer.key, model: JSON.parse(text) }
 }
-const at = (f: any, sign: string) => {
-  for (let h = 0; h < f.hunks.length; h++) {
-    const i = f.hunks[h].lines.findIndex((l: any) => l[0] === sign)
-    if (i >= 0) return { h, i }
+const at = (file: any, sign: string) => {
+  for (let hunkIndex = 0; hunkIndex < file.hunks.length; hunkIndex++) {
+    const i = file.hunks[hunkIndex].lines.findIndex((line: any) => line[0] === sign)
+    if (i >= 0) return { h: hunkIndex, i }
   }
-  throw new Error(`no ${sign} line in ${f.path}`)
+  throw new Error(`no ${sign} line in ${file.path}`)
 }
 
 test('drafts: added, removed, context lines and a renamed file get the right positions; file, general, reply, edit, delete', async () => {
@@ -209,17 +209,17 @@ test('drafts: added, removed, context lines and a renamed file get the right pos
   try {
     const { key, model } = await loadModel(worker)
     const ref = { mr: 7, key }
-    const st = (await worker.request('mr.review.state', { mr: 7 })) as any
-    assert.equal(st.ok, true, JSON.stringify(st.error))
-    assert.equal(st.discussions.length, 1, 'system-only discussions are left out')
-    assert.equal(st.discussions[0].notes.length, 1, 'system notes are left out')
-    assert.equal(st.discussions[0].resolved, false)
+    const reviewState = (await worker.request('mr.review.state', { mr: 7 })) as any
+    assert.equal(reviewState.ok, true, JSON.stringify(reviewState.error))
+    assert.equal(reviewState.discussions.length, 1, 'system-only discussions are left out')
+    assert.equal(reviewState.discussions[0].notes.length, 1, 'system notes are left out')
+    assert.equal(reviewState.discussions[0].resolved, false)
     assert.ok(
-      env.gl.calls.some((c) => c.endpoint.includes('/discussions') && c.paginate),
+      env.gl.calls.some((call) => call.endpoint.includes('/discussions') && call.paginate),
       'discussions are paginated'
     )
 
-    const item = model.files.find((f: any) => f.path.endsWith('models/src/lib/item.ts'))
+    const item = model.files.find((file: any) => file.path.endsWith('models/src/lib/item.ts'))
     const add = (await worker.request('mr.draft.save', {
       ...ref,
       kind: 'line',
@@ -229,31 +229,41 @@ test('drafts: added, removed, context lines and a renamed file get the right pos
     })) as any
     assert.equal(add.ok, true, JSON.stringify(add.error))
     assert.equal(add.warning, null)
-    const p1 = env.gl.writes()[0].body.position
-    assert.deepEqual([p1.position_type, p1.base_sha, p1.head_sha, p1.start_sha], ['text', env.fx.base, env.fx.head, env.fx.base])
-    assert.equal(typeof p1.new_line, 'number')
-    assert.equal(p1.old_line, undefined)
+    const position1 = env.gl.writes()[0].body.position
+    assert.deepEqual(
+      [position1.position_type, position1.base_sha, position1.head_sha, position1.start_sha],
+      ['text', env.fx.base, env.fx.head, env.fx.base]
+    )
+    assert.equal(typeof position1.new_line, 'number')
+    assert.equal(position1.old_line, undefined)
 
     await worker.request('mr.draft.save', { ...ref, kind: 'line', fileId: item.id, start: at(item, '-'), note: 'On a removed line' })
-    const p2 = env.gl.writes()[1].body.position
-    assert.equal(typeof p2.old_line, 'number')
-    assert.equal(p2.new_line, undefined)
+    const position2 = env.gl.writes()[1].body.position
+    assert.equal(typeof position2.old_line, 'number')
+    assert.equal(position2.new_line, undefined)
 
     await worker.request('mr.draft.save', { ...ref, kind: 'line', fileId: item.id, start: at(item, ' '), note: 'On context' })
-    const p3 = env.gl.writes()[2].body.position
-    assert.ok(typeof p3.old_line === 'number' && typeof p3.new_line === 'number', 'context lines carry both')
+    const position3 = env.gl.writes()[2].body.position
+    assert.ok(typeof position3.old_line === 'number' && typeof position3.new_line === 'number', 'context lines carry both')
 
-    const money = model.files.find((f: any) => f.status === 'renamed')
+    const money = model.files.find((file: any) => file.status === 'renamed')
     assert.ok(money, 'the fixture has a renamed file')
     await worker.request('mr.draft.save', { ...ref, kind: 'line', fileId: money.id, start: at(money, '+'), note: 'Renamed file' })
-    const p4 = env.gl.writes()[3].body.position
-    assert.equal(p4.old_path, money.oldPath)
-    assert.equal(p4.new_path, money.path)
-    assert.notEqual(p4.old_path, p4.new_path)
+    const position4 = env.gl.writes()[3].body.position
+    assert.equal(position4.old_path, money.oldPath)
+    assert.equal(position4.new_path, money.path)
+    assert.notEqual(position4.old_path, position4.new_path)
 
     // a range inside one hunk: anchored on its end, with line_range
-    const s = at(item, '-')
-    await worker.request('mr.draft.save', { ...ref, kind: 'line', fileId: item.id, start: s, end: { h: s.h, i: s.i + 1 }, note: 'Range' })
+    const removedLine = at(item, '-')
+    await worker.request('mr.draft.save', {
+      ...ref,
+      kind: 'line',
+      fileId: item.id,
+      start: removedLine,
+      end: { h: removedLine.h, i: removedLine.i + 1 },
+      note: 'Range'
+    })
     assert.ok(env.gl.writes()[4].body.position.line_range)
 
     const file = (await worker.request('mr.draft.save', { ...ref, kind: 'file', fileId: item.id, note: 'Whole file' })) as any
@@ -274,7 +284,7 @@ test('drafts: added, removed, context lines and a renamed file get the right pos
     const edit = (await worker.request('mr.draft.save', { ...ref, kind: 'general', draftId: add.draft.id, note: 'Edited' })) as any
     assert.equal(edit.ok, true)
     assert.equal(env.gl.writes()[8].method, 'PUT')
-    assert.equal(env.gl.state.drafts.find((d) => d.id === add.draft.id).note, 'Edited')
+    assert.equal(env.gl.state.drafts.find((draft) => draft.id === add.draft.id).note, 'Edited')
     const del = (await worker.request('mr.draft.delete', { mr: 7, id: general.draft.id })) as any
     assert.equal(del.ok, true)
     assert.equal(env.gl.state.drafts.length, 7)
@@ -286,7 +296,7 @@ test('drafts: added, removed, context lines and a renamed file get the right pos
     )
     assert.equal(((await worker.request('mr.draft.save', { mr: 0, key, kind: 'general', note: 'x' })) as any).error.code, 'no_mr')
     // only draft_notes were written; nothing was published
-    assert.ok(env.gl.writes().every((c) => c.endpoint.includes('/draft_notes')))
+    assert.ok(env.gl.writes().every((call) => call.endpoint.includes('/draft_notes')))
     assert.equal(env.gl.state.published, 0)
   } finally {
     await worker.deactivate()
@@ -299,13 +309,13 @@ test('drafts: GitLab without file positions falls back to a general comment nami
   const worker = await mountWorker(main, { host: env.host })
   try {
     const { key, model } = await loadModel(worker)
-    const f = model.files[0]
-    const res = (await worker.request('mr.draft.save', { mr: 7, key, kind: 'file', fileId: f.id, note: 'About this file' })) as any
-    assert.equal(res.ok, true, JSON.stringify(res.error))
-    assert.match(res.warning, /general comment/)
+    const file = model.files[0]
+    const answer = (await worker.request('mr.draft.save', { mr: 7, key, kind: 'file', fileId: file.id, note: 'About this file' })) as any
+    assert.equal(answer.ok, true, JSON.stringify(answer.error))
+    assert.match(answer.warning, /general comment/)
     const last = env.gl.writes().pop()!
     assert.equal(last.body.position, undefined)
-    assert.match(last.body.note, new RegExp(f.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    assert.match(last.body.note, new RegExp(file.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   } finally {
     await worker.deactivate()
     env.done()
@@ -317,9 +327,9 @@ test('head moved: refetched diff_refs; same line text → new refs with a warnin
   const worker = await mountWorker(main, { host: env.host })
   try {
     const { key, model } = await loadModel(worker)
-    const item = model.files.find((f: any) => f.path.endsWith('models/src/lib/item.ts'))
+    const item = model.files.find((file: any) => file.path.endsWith('models/src/lib/item.ts'))
     // a new head commit where item.ts is unchanged but another file changed
-    const git = (...a: string[]) => makeRun()('git', a, env.fx.root).trim()
+    const git = (...args: string[]) => makeRun()('git', args, env.fx.root).trim()
     fs.appendFileSync(`${env.fx.root}/libs/shop/store/src/lib/item.selectors.ts`, '// more\n')
     git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'more')
     const head2 = git('rev-parse', 'HEAD')
@@ -336,12 +346,12 @@ test('head moved: refetched diff_refs; same line text → new refs with a warnin
     assert.match(ok.warning, /MR changed since the panel loaded/)
     assert.equal(env.gl.writes()[0].body.position.head_sha, head2, 'the current diff_refs are used')
     // now change the commented line itself
-    const p = `${env.fx.root}/${item.path}`
+    const filePath = `${env.fx.root}/${item.path}`
     const plus = at(item, '+')
     const newLine = item.hunks[plus.h].lines[plus.i][2]
-    const lines = fs.readFileSync(p, 'utf8').split('\n')
+    const lines = fs.readFileSync(filePath, 'utf8').split('\n')
     lines[newLine - 1] = `${lines[newLine - 1]} // edited`
-    fs.writeFileSync(p, lines.join('\n'))
+    fs.writeFileSync(filePath, lines.join('\n'))
     git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'edit')
     const head3 = git('rev-parse', 'HEAD')
     env.gl.state.mr = { ...env.mr, sha: head3, diff_refs: { base_sha: env.fx.base, head_sha: head3, start_sha: env.fx.base } }
@@ -353,9 +363,9 @@ test('head moved: refetched diff_refs; same line text → new refs with a warnin
     // the preview warns before publishing
     const pre = (await worker.request('mr.review.preview', { mr: 7, key })) as any
     assert.equal(pre.ok, true)
-    assert.ok(pre.warnings.some((w: string) => /changed since the panel loaded/.test(w)))
+    assert.ok(pre.warnings.some((warning: string) => /changed since the panel loaded/.test(warning)))
     assert.ok(
-      pre.warnings.some((w: string) => /older version/.test(w)),
+      pre.warnings.some((warning: string) => /older version/.test(warning)),
       'the draft made on head2 is outdated at head3'
     )
     assert.equal(pre.items[0].outdated, true)
@@ -392,10 +402,10 @@ test('publish: only exactly the confirmed drafts; resolve and reopen threads', a
     assert.equal(pub.ok, true, JSON.stringify(pub.error))
     assert.equal(pub.published, 3)
     assert.equal(env.gl.state.published, 3)
-    assert.equal(env.gl.writes().filter((c) => c.endpoint.endsWith('/bulk_publish')).length, 1)
-    const r1 = (await worker.request('mr.discussion.resolve', { mr: 7, discussionId: 'abc123', resolved: true })) as any
-    const r2 = (await worker.request('mr.discussion.resolve', { mr: 7, discussionId: 'abc123', resolved: false })) as any
-    assert.ok(r1.ok && r2.ok)
+    assert.equal(env.gl.writes().filter((call) => call.endpoint.endsWith('/bulk_publish')).length, 1)
+    const resolved = (await worker.request('mr.discussion.resolve', { mr: 7, discussionId: 'abc123', resolved: true })) as any
+    const reopened = (await worker.request('mr.discussion.resolve', { mr: 7, discussionId: 'abc123', resolved: false })) as any
+    assert.ok(resolved.ok && reopened.ok)
     assert.deepEqual(env.gl.state.resolved, [
       ['abc123', true],
       ['abc123', false]

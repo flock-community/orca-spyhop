@@ -25,9 +25,9 @@ const git = (cwd: string, ...args: string[]) =>
     }
   })
 const write = (root: string, files: Record<string, string>) => {
-  for (const [p, t] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true })
-    fs.writeFileSync(path.join(root, p), t)
+  for (const [filePath, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(root, filePath)), { recursive: true })
+    fs.writeFileSync(path.join(root, filePath), text)
   }
 }
 
@@ -103,9 +103,9 @@ function build(root: string, showBarrels = false) {
   if (!fs.existsSync(path.join(root, 'node_modules', 'typescript')))
     fs.symlinkSync(tsDir, path.join(root, 'node_modules', 'typescript'), 'dir')
   const run = makeRun()
-  const r = resolveRepo(root, run)
-  const t = resolveTarget({ mode: 'branch' }, r, null, run)
-  return makeModel(r.root, t, loadTypescript(r.root).ts, run, { showBarrels })
+  const repo = resolveRepo(root, run)
+  const target = resolveTarget({ mode: 'branch' }, repo, null, run)
+  return makeModel(repo.root, target, loadTypescript(repo.root).ts, run, { showBarrels })
 }
 
 test('workspace package import: edge to the declaring file through the barrel; subpath export; nested tsconfig paths; unresolved listed', () => {
@@ -115,35 +115,37 @@ test('workspace package import: edge to the declaring file through the barrel; s
   }
   const root = repo()
   try {
-    const m = build(root)
-    const svc = m.files.find((f) => f.path === SERVICE)!
+    const model = build(root)
+    const svc = model.files.find((file) => file.path === SERVICE)!
     assert.ok(svc)
-    const targets = m.edges
-      .filter((e) => e.from === svc.id)
-      .map((e) => {
-        const n = m.external.find((x) => x.id === e.to) ?? m.files.find((x) => x.id === e.to)
-        return [n?.path, e.kind]
+    const targets = model.edges
+      .filter((edge) => edge.from === svc.id)
+      .map((edge) => {
+        const target = model.external.find((node) => node.id === edge.to) ?? model.files.find((file) => file.id === edge.to)
+        return [target?.path, edge.kind]
       })
     assert.deepEqual(targets.sort(), [
       ['apps/parcel-tracker/src/tracking/models.ts', 'type-import'],
       [`${PKG}/src/CarrierQueueClient.ts`, 'import'],
       [`${PKG}/src/di.ts`, 'import']
     ])
-    const lambda = m.edges.find((e) => m.external.find((x) => x.id === e.to)?.path.endsWith('CarrierQueueClient.ts'))!
+    const lambda = model.edges.find((edge) => model.external.find((node) => node.id === edge.to)?.path.endsWith('CarrierQueueClient.ts'))!
     assert.deepEqual(lambda.names, ['CarrierQueueClient (via @acme/carrier-client)'])
     // npm packages and node builtins are not "unresolved"; internal-looking misses are
-    assert.deepEqual(m.unresolved.map((u) => u.spec).sort(), [
+    assert.deepEqual(model.unresolved.map((entry) => entry.spec).sort(), [
       './does-not-exist',
       '@acme/not-a-package',
       '@parcel-tracker/tracking/missing'
     ])
-    assert.match(m.unresolved.find((u) => u.spec === '@acme/not-a-package')!.why, /no workspace package/)
+    assert.match(model.unresolved.find((entry) => entry.spec === '@acme/not-a-package')!.why, /no workspace package/)
     // showBarrels: through the package's index.ts instead
     const viaIndex = build(root, true)
-    const s2 = viaIndex.files.find((f) => f.path === SERVICE)!
-    const p2 = viaIndex.edges.filter((e) => e.from === s2.id).map((e) => viaIndex.external.find((x) => x.id === e.to)?.path)
-    assert.ok(p2.includes(`${PKG}/src/index.ts`))
-    assert.ok(!p2.includes(`${PKG}/src/CarrierQueueClient.ts`))
+    const service = viaIndex.files.find((file) => file.path === SERVICE)!
+    const viaIndexTargets = viaIndex.edges
+      .filter((edge) => edge.from === service.id)
+      .map((edge) => viaIndex.external.find((node) => node.id === edge.to)?.path)
+    assert.ok(viaIndexTargets.includes(`${PKG}/src/index.ts`))
+    assert.ok(!viaIndexTargets.includes(`${PKG}/src/CarrierQueueClient.ts`))
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

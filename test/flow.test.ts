@@ -20,7 +20,7 @@ import {
 } from '../src/core/flow.ts'
 import { makeRun } from '../src/core/exec.ts'
 import { makeModel, resolveRepo, resolveTarget } from '../src/core/load.ts'
-import * as FL from '../src/view/flowlogic.js'
+import * as flowLogic from '../src/view/flowlogic.js'
 import * as main from '../src/worker.ts'
 import { findTypescriptDir } from './fixture.ts'
 import { makeFlowRepo } from './flowfixture.ts'
@@ -36,25 +36,28 @@ const skip = () => {
   return true
 }
 const API = 'apps/orders-api'
-const nameOf = (g: any, i: number) => (g.nodes[i].c ? `${g.nodes[i].c}.` : '') + g.nodes[i].n
-const edgeList = (g: any) =>
-  g.edges.map((e: number[]) => `${nameOf(g, e[0])} -> ${nameOf(g, e[1])} [${['direct', 'di', 'interface', 'callback', 'external'][e[2]]}]`)
-const idOf = (g: any, full: string) => g.nodes.findIndex((_: unknown, i: number) => nameOf(g, i) === full)
+const nameOf = (graph: any, i: number) => (graph.nodes[i].c ? `${graph.nodes[i].c}.` : '') + graph.nodes[i].n
+const edgeList = (graph: any) =>
+  graph.edges.map(
+    (edge: number[]) =>
+      `${nameOf(graph, edge[0])} -> ${nameOf(graph, edge[1])} [${['direct', 'di', 'interface', 'callback', 'external'][edge[2]]}]`
+  )
+const idOf = (graph: any, full: string) => graph.nodes.findIndex((_: unknown, i: number) => nameOf(graph, i) === full)
 
-function modelOf(fx: ReturnType<typeof makeFlowRepo>) {
+function modelOf(flowRepo: ReturnType<typeof makeFlowRepo>) {
   const run = makeRun()
-  const repo = resolveRepo(fx.root, run)
-  const t = resolveTarget({ mode: 'branch', baseRef: 'master' }, repo, null, run)
-  return JSON.parse(JSON.stringify(makeModel(repo.root, t, ts, run, { layout: 'backend' })))
+  const repo = resolveRepo(flowRepo.root, run)
+  const target = resolveTarget({ mode: 'branch', baseRef: 'master' }, repo, null, run)
+  return JSON.parse(JSON.stringify(makeModel(repo.root, target, ts, run, { layout: 'backend' })))
 }
 
 test('call resolution: direct, via DI, via interface, callback and external calls', () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   try {
-    const g = buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true })
-    const edges = edgeList(g)
-    const has = (e: string) => assert.ok(edges.includes(e), `missing ${e}\n${edges.join('\n')}`)
+    const flowGraph = buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: true })
+    const edges = edgeList(flowGraph)
+    const has = (expected: string) => assert.ok(edges.includes(expected), `missing ${expected}\n${edges.join('\n')}`)
     // direct: a plain function call, and the handler const's factory
     has('OrderService.find -> withDiscount [direct]')
     has('handler -> createHandler [direct]')
@@ -73,56 +76,60 @@ test('call resolution: direct, via DI, via interface, callback and external call
     has('(module) -> container.register [direct]')
     // tests: the spec's it() block calls the service
     has('finds an order -> OrderService.find [direct]')
-    const h = g.nodes[idOf(g, 'handler')]
-    assert.equal(h.en, 'http', 'the exported handler const is an entry point')
-    assert.deepEqual(h.cdk, [`${API}/src/infra/orders.stack.ts`], 'the stack that imports the handler')
-    assert.deepEqual(g.meta.tsconfigs, [`${API}/tsconfig.app.json`, `${API}/tsconfig.spec.json`])
-    assert.ok(g.meta.counts.edgesPerKind.interface >= 2 && g.meta.counts.edgesPerKind.external >= 2)
+    const handlerNode = flowGraph.nodes[idOf(flowGraph, 'handler')]
+    assert.equal(handlerNode.en, 'http', 'the exported handler const is an entry point')
+    assert.deepEqual(handlerNode.cdk, [`${API}/src/infra/orders.stack.ts`], 'the stack that imports the handler')
+    assert.deepEqual(flowGraph.meta.tsconfigs, [`${API}/tsconfig.app.json`, `${API}/tsconfig.spec.json`])
+    assert.ok(flowGraph.meta.counts.edgesPerKind.interface >= 2 && flowGraph.meta.counts.edgesPerKind.external >= 2)
     // without tests: the spec is not in the graph
-    const noTests = buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: false })
+    const noTests = buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: false })
     assert.equal(idOf(noTests, 'finds an order'), -1)
   } finally {
-    fx.dispose()
+    flowRepo.dispose()
   }
 })
 
 test('the head, not the checkout: files that differ from the head SHA come from Git', () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   try {
-    fx.git('checkout', '-q', 'master') // the checkout is at the base: no withDiscount on disk
+    flowRepo.git('checkout', '-q', 'master') // the checkout is at the base: no withDiscount on disk
     const run = makeRun()
-    const overlay = headOverlay(run, fx.root, fx.head)
+    const overlay = headOverlay(run, flowRepo.root, flowRepo.head)
     assert.deepEqual(overlay.changed, [`${API}/src/services/order.service.ts`])
-    const git = path.join(path.dirname(run('git', ['--exec-path'], fx.root).trim()), 'git')
+    const git = path.join(path.dirname(run('git', ['--exec-path'], flowRepo.root).trim()), 'git')
     const gitBin = fs.existsSync(git) ? git : 'git'
-    const files = readAtHead(gitBin, fx.root, fx.head, [`${API}/src/services/order.service.ts`, 'no/such/file.ts'])
+    const files = readAtHead(gitBin, flowRepo.root, flowRepo.head, [`${API}/src/services/order.service.ts`, 'no/such/file.ts'])
     assert.match(files.get(`${API}/src/services/order.service.ts`) ?? '', /withDiscount/)
     assert.equal(files.has('no/such/file.ts'), false)
-    const g = buildFlowGraph(ts, {
-      root: fx.root,
+    const flowGraph = buildFlowGraph(ts, {
+      root: flowRepo.root,
       projectRoots: [API],
       tests: false,
       overlay,
-      readHead: (p: string[]) => readAtHead(gitBin, fx.root, fx.head, p)
+      readHead: (paths: string[]) => readAtHead(gitBin, flowRepo.root, flowRepo.head, paths)
     })
-    assert.ok(idOf(g, 'withDiscount') >= 0, 'the head version is analysed')
-    assert.equal(idOf(g, 'oldHelper'), -1)
-    assert.equal(g.meta.headFromGit, 1)
-    const atBase = buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: false })
+    assert.ok(idOf(flowGraph, 'withDiscount') >= 0, 'the head version is analysed')
+    assert.equal(idOf(flowGraph, 'oldHelper'), -1)
+    assert.equal(flowGraph.meta.headFromGit, 1)
+    const atBase = buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: false })
     assert.ok(idOf(atBase, 'oldHelper') >= 0 && idOf(atBase, 'withDiscount') === -1, 'without the overlay: the checkout')
   } finally {
-    fx.dispose()
+    flowRepo.dispose()
   }
 })
 
 test('scope, tsconfig discovery, globs and limits', () => {
-  const ex = (set: string[]) => (abs: string) => set.some((s) => abs.endsWith(s))
-  assert.deepEqual(tsconfigsFor('/r', 'apps/a', ex(['apps/a/tsconfig.app.json', 'apps/a/tsconfig.spec.json']), true), [
+  const existsAmong = (set: string[]) => (abs: string) => set.some((suffix) => abs.endsWith(suffix))
+  assert.deepEqual(tsconfigsFor('/r', 'apps/a', existsAmong(['apps/a/tsconfig.app.json', 'apps/a/tsconfig.spec.json']), true), [
     'apps/a/tsconfig.app.json',
     'apps/a/tsconfig.spec.json'
   ])
-  assert.deepEqual(tsconfigsFor('/r', 'apps/a/src', ex(['/r/tsconfig.json']), false), ['tsconfig.json'], 'the nearest one up the tree')
+  assert.deepEqual(
+    tsconfigsFor('/r', 'apps/a/src', existsAmong(['/r/tsconfig.json']), false),
+    ['tsconfig.json'],
+    'the nearest one up the tree'
+  )
   assert.ok(globToRegExp('apps/api').test('apps/api/src/x.ts') && !globToRegExp('apps/api').test('apps/apix/y.ts'))
   assert.ok(globToRegExp('libs/**/src/*.ts').test('libs/a/b/src/x.ts') && !globToRegExp('libs/**/src/*.ts').test('libs/a/src/d/x.ts'))
   const model = {
@@ -133,49 +140,49 @@ test('scope, tsconfig discovery, globs and limits', () => {
     ]
   } as any
   const exists = (abs: string) => /\/(apps\/api|libs\/core)\/project\.json$/.test(abs)
-  const s = flowScope('/r', model, '', exists)
-  assert.deepEqual(s.projectRoots, ['apps/api', 'libs/core'])
-  assert.match(s.why, /projects the changes touch/)
+  const scope = flowScope('/r', model, '', exists)
+  assert.deepEqual(scope.projectRoots, ['apps/api', 'libs/core'])
+  assert.match(scope.why, /projects the changes touch/)
   const set = flowScope('/r', model, 'apps/api/**\n!**/generated/**\n# a comment', exists)
   assert.deepEqual(set.projectRoots, ['apps/api'])
   assert.deepEqual(set.include, ['apps/api/**'])
   assert.deepEqual(set.exclude, ['**/generated/**'])
   // the raw cache key changes with the head and the scope, not with anything else
-  const k = flowRawKey('h/p', 'abc', '5.9.3', s)
-  assert.equal(k, flowRawKey('h/p', 'abc', '5.9.3', flowScope('/r', model, '', exists)))
-  assert.notEqual(k, flowRawKey('h/p', 'abd', '5.9.3', s))
-  assert.notEqual(k, flowRawKey('h/p', 'abc', '5.9.3', set))
+  const rawKey = flowRawKey('h/p', 'abc', '5.9.3', scope)
+  assert.equal(rawKey, flowRawKey('h/p', 'abc', '5.9.3', flowScope('/r', model, '', exists)))
+  assert.notEqual(rawKey, flowRawKey('h/p', 'abd', '5.9.3', scope))
+  assert.notEqual(rawKey, flowRawKey('h/p', 'abc', '5.9.3', set))
 })
 
 test('a build stops at its time limit and at the size limit', () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   try {
     assert.throws(
-      () => buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true, deadline: Date.now() - 1 }),
-      (e: any) => e.code === 'timeout'
+      () => buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: true, deadline: Date.now() - 1 }),
+      (error: any) => error.code === 'timeout'
     )
     assert.throws(
-      () => buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true, maxFiles: 3 }),
-      (e: any) => e.code === 'too_big' && /limit 3/.test(e.message)
+      () => buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: true, maxFiles: 3 }),
+      (error: any) => error.code === 'too_big' && /limit 3/.test(error.message)
     )
     assert.throws(
-      () => buildFlowGraph(ts, { root: fx.root, projectRoots: ['nowhere'], tests: true }),
-      (e: any) => e.code === 'no_tsconfig' || e.code === 'empty_scope'
+      () => buildFlowGraph(ts, { root: flowRepo.root, projectRoots: ['nowhere'], tests: true }),
+      (error: any) => error.code === 'no_tsconfig' || error.code === 'empty_scope'
     )
   } finally {
-    fx.dispose()
+    flowRepo.dispose()
   }
 })
 
 test('worker thread: builds off the main thread, reports progress, can be cancelled', async () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   try {
     const params = {
       tsPath: tsMain!,
-      root: fx.root,
-      head: fx.head,
+      root: flowRepo.root,
+      head: flowRepo.head,
       git: null,
       projectRoots: [API],
       include: [],
@@ -186,42 +193,43 @@ test('worker thread: builds off the main thread, reports progress, can be cancel
       maxFiles: 5000
     }
     const stages: string[] = []
-    const r = await startFlowJob(params, (s) => stages.push(s)).promise
-    assert.equal(r.ranIn, 'thread')
-    assert.ok(r.graph.nodes.length > 10)
+    const result = await startFlowJob(params, (stage) => stages.push(stage)).promise
+    assert.equal(result.ranIn, 'thread')
+    assert.ok(result.graph.nodes.length > 10)
     assert.ok(stages.includes('Building the TypeScript program') && stages.includes('Resolving calls'), stages.join(', '))
     const job = startFlowJob(params, () => {})
     job.cancel()
-    await assert.rejects(job.promise, (e: any) => e.code === 'cancelled')
+    await assert.rejects(job.promise, (error: any) => error.code === 'cancelled')
     const inline = await startFlowJob(params, () => {}, { threads: false, ts }).promise
     assert.equal(inline.ranIn, 'inline')
-    assert.equal(inline.graph.edges.length, r.graph.edges.length, 'the same graph in or out of the thread')
+    assert.equal(inline.graph.edges.length, result.graph.edges.length, 'the same graph in or out of the thread')
   } finally {
-    fx.dispose()
+    flowRepo.dispose()
   }
 })
 
 test('flow rules: infra transparent by default, overridable in layoutRules', () => {
-  const d = flowRulesFrom('')
+  const defaults = flowRulesFrom('')
   assert.deepEqual(
-    d.transparent.map((r) => r.id),
-    DEFAULT_FLOW_RULES.map((r) => r.id)
+    defaults.transparent.map((rule) => rule.id),
+    DEFAULT_FLOW_RULES.map((rule) => rule.id)
   )
-  const t = (rules: ReturnType<typeof flowRulesFrom>, what: { path?: string; fn?: string; pkg?: string }) =>
+  const transparentFor = (rules: ReturnType<typeof flowRulesFrom>, what: { path?: string; fn?: string; pkg?: string }) =>
     rules.transparent.find(
-      (r) => (what.path && r.re.path?.test(what.path)) || (what.fn && r.re.fn?.test(what.fn)) || (what.pkg && r.re.pkg?.test(what.pkg))
+      (rule) =>
+        (what.path && rule.re.path?.test(what.path)) || (what.fn && rule.re.fn?.test(what.fn)) || (what.pkg && rule.re.pkg?.test(what.pkg))
     )?.id
-  assert.equal(t(d, { path: 'libs/shared/src/logger.ts' }), 'logging')
-  assert.equal(t(d, { path: 'apps/api/src/shared/LoggerService.ts' }), 'logging')
-  assert.equal(t(d, { pkg: '@aws-lambda-powertools/logger' }), 'logging')
-  assert.equal(t(d, { path: 'apps/api/src/middleware/auth.ts' }), 'middleware')
-  assert.equal(t(d, { pkg: '@middy/core' }), 'middleware')
-  assert.equal(t(d, { pkg: '@opentelemetry/api' }), 'metrics')
-  assert.equal(t(d, { path: 'apps/api/src/di/container.ts' }), 'di')
-  assert.equal(t(d, { pkg: 'tsyringe' }), 'di')
-  assert.equal(t(d, { path: 'apps/api/infra/api.stack.ts' }), 'infra')
-  assert.equal(t(d, { pkg: 'aws-cdk-lib' }), 'infra')
-  assert.equal(t(d, { path: 'apps/api/src/services/order.service.ts' }), undefined)
+  assert.equal(transparentFor(defaults, { path: 'libs/shared/src/logger.ts' }), 'logging')
+  assert.equal(transparentFor(defaults, { path: 'apps/api/src/shared/LoggerService.ts' }), 'logging')
+  assert.equal(transparentFor(defaults, { pkg: '@aws-lambda-powertools/logger' }), 'logging')
+  assert.equal(transparentFor(defaults, { path: 'apps/api/src/middleware/auth.ts' }), 'middleware')
+  assert.equal(transparentFor(defaults, { pkg: '@middy/core' }), 'middleware')
+  assert.equal(transparentFor(defaults, { pkg: '@opentelemetry/api' }), 'metrics')
+  assert.equal(transparentFor(defaults, { path: 'apps/api/src/di/container.ts' }), 'di')
+  assert.equal(transparentFor(defaults, { pkg: 'tsyringe' }), 'di')
+  assert.equal(transparentFor(defaults, { path: 'apps/api/infra/api.stack.ts' }), 'infra')
+  assert.equal(transparentFor(defaults, { pkg: 'aws-cdk-lib' }), 'infra')
+  assert.equal(transparentFor(defaults, { path: 'apps/api/src/services/order.service.ts' }), undefined)
   const custom = flowRulesFrom(
     JSON.stringify([
       { id: 'backend', prependRules: [] },
@@ -234,8 +242,8 @@ test('flow rules: infra transparent by default, overridable in layoutRules', () 
       }
     ])
   )
-  assert.equal(t(custom, { path: 'apps/api/src/mappers/x.ts' }), 'mappers')
-  assert.equal(t(custom, { pkg: 'tsyringe' }), undefined, 'a disabled rule')
+  assert.equal(transparentFor(custom, { path: 'apps/api/src/mappers/x.ts' }), 'mappers')
+  assert.equal(transparentFor(custom, { pkg: 'tsyringe' }), undefined, 'a disabled rule')
   assert.equal(custom.layers.length, 1)
   assert.match(flowRulesFrom('{ "flow": { "transparent": [{ "path": "(" }] } }').warnings.join(' '), /bad regex/)
   assert.match(flowRulesFrom('{ nope').warnings.join(' '), /not JSON/)
@@ -243,40 +251,43 @@ test('flow rules: infra transparent by default, overridable in layoutRules', () 
 
 test('finished graph: changed, added and deleted functions with their diff, tags, layers, infra, comment range', () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   try {
-    const model = modelOf(fx)
-    const raw = buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true })
+    const model = modelOf(flowRepo)
+    const raw = buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: true })
     const run = makeRun()
-    const scope = flowScope(fx.root, model, '')
+    const scope = flowScope(flowRepo.root, model, '')
     assert.deepEqual(scope.projectRoots, [API])
-    const g = finishGraph(raw as any, { root: fx.root, model, ts, git: (a) => run('git', a, fx.root), scope })
-    const n = (full: string) => g.nodes[idOf(g, full)]
-    assert.equal(n('OrderService.find').d, 'changed')
-    assert.ok(n('OrderService.find').tg.includes('logic'), JSON.stringify(n('OrderService.find').tg))
-    assert.match(g.diffs[idOf(g, 'OrderService.find')], /^\+ +order\.total = withDiscount/m)
-    assert.equal(n('withDiscount').d, 'added')
-    assert.equal(n('toDto').d, undefined, 'unchanged')
-    const del = g.nodes.find((x: any) => x.k === 'deleted')
+    const graph = finishGraph(raw as any, { root: flowRepo.root, model, ts, git: (args) => run('git', args, flowRepo.root), scope })
+    const nodeNamed = (full: string) => graph.nodes[idOf(graph, full)]
+    assert.equal(nodeNamed('OrderService.find').d, 'changed')
+    assert.ok(nodeNamed('OrderService.find').tg.includes('logic'), JSON.stringify(nodeNamed('OrderService.find').tg))
+    assert.match(graph.diffs[idOf(graph, 'OrderService.find')], /^\+ +order\.total = withDiscount/m)
+    assert.equal(nodeNamed('withDiscount').d, 'added')
+    assert.equal(nodeNamed('toDto').d, undefined, 'unchanged')
+    const del = graph.nodes.find((node: any) => node.k === 'deleted')
     assert.equal(del?.n, 'oldHelper')
-    assert.match(g.diffs[g.nodes.indexOf(del)], /^-export function oldHelper/m)
+    assert.match(graph.diffs[graph.nodes.indexOf(del)], /^-export function oldHelper/m)
     // the comment range: hunk and line indices into the model file's hunks, on changed lines
-    const mf = model.files.find((f: any) => f.path.endsWith('order.service.ts'))
-    const cm = n('OrderService.find').cm
-    assert.ok(['+', '-'].includes(mf.hunks[cm.h].lines[cm.a][0]) && ['+', '-'].includes(mf.hunks[cm.h].lines[cm.b][0]))
+    const modelFile = model.files.find((file: any) => file.path.endsWith('order.service.ts'))
+    const commentAt = nodeNamed('OrderService.find').cm
+    assert.ok(
+      ['+', '-'].includes(modelFile.hunks[commentAt.h].lines[commentAt.a][0]) &&
+        ['+', '-'].includes(modelFile.hunks[commentAt.h].lines[commentAt.b][0])
+    )
     // layers from the layout rules
-    const layer = (p: string) => (g.files as any[]).find((f) => f.p.endsWith(p))?.layer
+    const layer = (suffix: string) => (graph.files as any[]).find((file) => file.p.endsWith(suffix))?.layer
     assert.equal(layer('get-order.handler.ts'), 'api')
     assert.equal(layer('order.service.ts'), 'services')
     assert.equal(layer('dynamo-order.repository.ts'), 'repository')
     assert.equal(layer('order.service.spec.ts'), 'tests')
-    assert.equal((g.files as any[]).find((f) => f.p.endsWith('order.service.ts')).proj, 'orders-api')
+    assert.equal((graph.files as any[]).find((file) => file.p.endsWith('order.service.ts')).proj, 'orders-api')
     // infrastructure, transparent by default
-    assert.equal(n('log').t, 'logging')
-    assert.equal(n('container.register').t, 'di')
-    assert.equal(n('ordersStack').t, 'infra')
-    assert.equal(n('OrderService.find').t, undefined)
-    assert.ok(g.rules.some((r) => r.id === 'logging' && r.n >= 1))
+    assert.equal(nodeNamed('log').t, 'logging')
+    assert.equal(nodeNamed('container.register').t, 'di')
+    assert.equal(nodeNamed('ordersStack').t, 'infra')
+    assert.equal(nodeNamed('OrderService.find').t, undefined)
+    assert.ok(graph.rules.some((rule) => rule.id === 'logging' && rule.n >= 1))
     // linesIn: a deletion between new lines sits inside the function
     const del2 = linesIn(
       {
@@ -296,27 +307,27 @@ test('finished graph: changed, added and deleted functions with their diff, tags
     )
     assert.equal(del2.length, 3)
   } finally {
-    fx.dispose()
+    flowRepo.dispose()
   }
 })
 
 test('diff chain: entry point -> changed -> externals; stops at infrastructure; depth, tests, hidden, fade', () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   try {
-    const model = modelOf(fx)
+    const model = modelOf(flowRepo)
     const run = makeRun()
-    const g = finishGraph(buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true }) as any, {
-      root: fx.root,
+    const graph = finishGraph(buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: true }) as any, {
+      root: flowRepo.root,
       model,
       ts,
-      git: (a) => run('git', a, fx.root),
-      scope: flowScope(fx.root, model, '')
+      git: (args) => run('git', args, flowRepo.root),
+      scope: flowScope(flowRepo.root, model, '')
     })
-    const M = FL.prepareFlow(JSON.parse(JSON.stringify(g)))
-    const st = FL.defaultFlowState()
-    const names = (set: Set<number>) => [...set].map((i) => FL.fullName(M, i)).sort()
-    const chain = FL.diffChain(M, st)
+    const flow = flowLogic.prepareFlow(JSON.parse(JSON.stringify(graph)))
+    const flowState = flowLogic.defaultFlowState()
+    const names = (set: Set<number>) => [...set].map((i) => flowLogic.fullName(flow, i)).sort()
+    const chain = flowLogic.diffChain(flow, flowState)
     for (const want of [
       'handler',
       'GetOrderHandler.handle',
@@ -332,140 +343,149 @@ test('diff chain: entry point -> changed -> externals; stops at infrastructure; 
       assert.ok(names(chain).includes(want), `${want} in ${names(chain).join(', ')}`)
     assert.ok(!names(chain).includes('listOrders'), 'another caller of the logger is not on the chain: it stops at infrastructure')
     assert.ok(!names(chain).includes('finds an order'), 'tests are off by default')
-    assert.ok(!names(chain).includes('oldHelper') || M.nodes[M.changed.find((i) => M.nodes[i].n === 'oldHelper')!].d === 'deleted')
-    st.depth = 1
-    const near = names(FL.diffChain(M, st))
+    assert.ok(!names(chain).includes('oldHelper') || flow.nodes[flow.changed.find((i) => flow.nodes[i].n === 'oldHelper')!].d === 'deleted')
+    flowState.depth = 1
+    const near = names(flowLogic.diffChain(flow, flowState))
     assert.ok(near.includes('GetOrderHandler.handle') && !near.includes('handler'), 'depth 1: direct callers only')
-    st.depth = Infinity
-    st.tests = true
-    assert.ok(names(FL.diffChain(M, st)).includes('finds an order'))
-    st.tests = false
-    st.hidden.add(`n:${M.nodes.findIndex((_, i) => FL.fullName(M, i) === 'GetOrderHandler.handle')}`)
-    assert.ok(!names(FL.diffChain(M, st)).includes('handler'), 'a hidden function cuts the chain')
-    st.hidden.clear()
+    flowState.depth = Infinity
+    flowState.tests = true
+    assert.ok(names(flowLogic.diffChain(flow, flowState)).includes('finds an order'))
+    flowState.tests = false
+    flowState.hidden.add(`n:${flow.nodes.findIndex((_, i) => flowLogic.fullName(flow, i) === 'GetOrderHandler.handle')}`)
+    assert.ok(!names(flowLogic.diffChain(flow, flowState)).includes('handler'), 'a hidden function cuts the chain')
+    flowState.hidden.clear()
     // hide (default) draws only the chain; fade draws all and flags the chain
-    const hide = FL.buildScene(M, st)
-    assert.ok(![...hide.vis].some((i) => FL.fullName(M, i) === 'listOrders'))
-    st.fade = true
-    const fade = FL.buildScene(M, st)
-    assert.ok([...fade.vis].some((i) => FL.fullName(M, i) === 'listOrders'))
-    assert.ok(fade.edges.some((e) => e.chain) && fade.edges.some((e) => !e.chain))
+    const hide = flowLogic.buildScene(flow, flowState)
+    assert.ok(![...hide.vis].some((i) => flowLogic.fullName(flow, i) === 'listOrders'))
+    flowState.fade = true
+    const fade = flowLogic.buildScene(flow, flowState)
+    assert.ok([...fade.vis].some((i) => flowLogic.fullName(flow, i) === 'listOrders'))
+    assert.ok(fade.edges.some((edge) => edge.chain) && fade.edges.some((edge) => !edge.chain))
     // whole app
-    st.fade = false
-    st.view = 'all'
-    assert.ok(FL.buildScene(M, st).vis.size > hide.vis.size)
+    flowState.fade = false
+    flowState.view = 'all'
+    assert.ok(flowLogic.buildScene(flow, flowState).vis.size > hide.vis.size)
     // isolate: one function's neighbourhood
-    const hnd = M.nodes.findIndex((_, i) => FL.fullName(M, i) === 'GetOrderHandler.handle')
-    assert.deepEqual(names(FL.neighbourhood(M, [hnd], 1, st)), [
+    const hnd = flow.nodes.findIndex((_, i) => flowLogic.fullName(flow, i) === 'GetOrderHandler.handle')
+    assert.deepEqual(names(flowLogic.neighbourhood(flow, [hnd], 1, flowState)), [
       'EmailNotifier.constructor',
       'GetOrderHandler.handle',
       'OrderService.find',
       'handler'
     ])
   } finally {
-    fx.dispose()
+    flowRepo.dispose()
   }
 })
 
 test('layout and panel: layer columns, file cards, class headers, edges, collapse, side panel', () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   try {
-    const model = modelOf(fx)
+    const model = modelOf(flowRepo)
     const run = makeRun()
-    const g = finishGraph(buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true }) as any, {
-      root: fx.root,
+    const graph = finishGraph(buildFlowGraph(ts, { root: flowRepo.root, projectRoots: [API], tests: true }) as any, {
+      root: flowRepo.root,
       model,
       ts,
-      git: (a) => run('git', a, fx.root),
-      scope: flowScope(fx.root, model, '')
+      git: (args) => run('git', args, flowRepo.root),
+      scope: flowScope(flowRepo.root, model, '')
     })
-    const M = FL.prepareFlow(JSON.parse(JSON.stringify(g)))
-    const st = FL.defaultFlowState()
-    st.view = 'all'
-    const L = FL.layoutScene(M, st, FL.buildScene(M, st))
-    const col = (id: string) => L.boxes.find((b: any) => b.id === id) as any
+    const flow = flowLogic.prepareFlow(JSON.parse(JSON.stringify(graph)))
+    const flowState = flowLogic.defaultFlowState()
+    flowState.view = 'all'
+    const layout = flowLogic.layoutScene(flow, flowState, flowLogic.buildScene(flow, flowState))
+    const col = (id: string) => layout.boxes.find((box: any) => box.id === id) as any
     assert.ok(
       col('L:api').x < col('L:services').x && col('L:services').x < col('L:repository').x && col('L:repository').x < col('L:external').x,
       'API -> Services -> Repository -> External'
     )
     assert.ok(col('L:other'), 'models, DI and infra in Other')
     // a file card holds its functions; methods sit under their class header
-    const fileOf = (p: string) => `F:${M.files.findIndex((f) => f.p.endsWith(p))}`
-    const svc = L.boxes.find((b: any) => b.id === fileOf('order.service.ts'))
-    const cls = L.boxes.find((b: any) => b.kind === 'class' && b.label === 'OrderService')
-    const find = L.rows.find((r: any) => r.id === `n:${M.nodes.findIndex((_, i) => FL.fullName(M, i) === 'OrderService.find')}`)
+    const fileOf = (suffix: string) => `F:${flow.files.findIndex((file) => file.p.endsWith(suffix))}`
+    const svc = layout.boxes.find((box: any) => box.id === fileOf('order.service.ts'))
+    const cls = layout.boxes.find((box: any) => box.kind === 'class' && box.label === 'OrderService')
+    const find = layout.rows.find(
+      (row: any) => row.id === `n:${flow.nodes.findIndex((_, i) => flowLogic.fullName(flow, i) === 'OrderService.find')}`
+    )
     assert.ok(cls && svc && find)
-    const inside = (a: any, b: any) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w + 0.01 && a.y + a.h <= b.y + b.h + 0.01
+    const inside = (inner: any, outer: any) =>
+      inner.x >= outer.x &&
+      inner.y >= outer.y &&
+      inner.x + inner.w <= outer.x + outer.w + 0.01 &&
+      inner.y + inner.h <= outer.y + outer.h + 0.01
     assert.ok(inside(cls, svc) && inside(find, cls), 'row in class in file card')
-    assert.ok(L.edges.length > 5 && L.edges.every((e: any) => /^M[\d.-]+,[\d.-]+ C/.test(e.d)))
+    assert.ok(layout.edges.length > 5 && layout.edges.every((edge: any) => /^M[\d.-]+,[\d.-]+ C/.test(edge.d)))
     // no two rows overlap
-    for (let i = 0; i < L.rows.length; i++)
-      for (let j = i + 1; j < L.rows.length; j++) {
-        const a = L.rows[i]
-        const b = L.rows[j]
-        assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.label} overlaps ${b.label}`)
+    for (let i = 0; i < layout.rows.length; i++)
+      for (let j = i + 1; j < layout.rows.length; j++) {
+        const rowA = layout.rows[i]
+        const rowB = layout.rows[j]
+        assert.ok(
+          rowA.x + rowA.w <= rowB.x || rowB.x + rowB.w <= rowA.x || rowA.y + rowA.h <= rowB.y || rowB.y + rowB.h <= rowA.y,
+          `${rowA.label} overlaps ${rowB.label}`
+        )
       }
     // collapsing a file: one row stands for its functions, edges reach it
-    st.collapsed.add(fileOf('order.service.ts'))
-    const sc = FL.buildScene(M, st)
-    assert.ok(sc.leafFns.has(fileOf('order.service.ts')))
-    assert.ok(sc.edges.some((e) => e.b === fileOf('order.service.ts')))
+    flowState.collapsed.add(fileOf('order.service.ts'))
+    const scene = flowLogic.buildScene(flow, flowState)
+    assert.ok(scene.leafFns.has(fileOf('order.service.ts')))
+    assert.ok(scene.edges.some((edge) => edge.b === fileOf('order.service.ts')))
     // level of detail: above the threshold every file starts collapsed
-    assert.equal(FL.initialCollapse(M, st, 3), true)
-    assert.ok(st.collapsed.size > 3)
-    assert.equal(FL.initialCollapse(M, st, 10000), false)
-    assert.equal(st.collapsed.size, 0)
+    assert.equal(flowLogic.initialCollapse(flow, flowState, 3), true)
+    assert.ok(flowState.collapsed.size > 3)
+    assert.equal(flowLogic.initialCollapse(flow, flowState, 10000), false)
+    assert.equal(flowState.collapsed.size, 0)
     // selection: callers and callees along drawn edges
-    const sel = FL.selectionSets(L.edges, find.id, 1)
+    const sel = flowLogic.selectionSets(layout.edges, find.id, 1)
     assert.ok(sel.rowsLit.size >= 4 && sel.edgesLit.size >= 3)
     // side panel
-    st.sel = find.id
-    const html = FL.sideHtml(M, st, { canComment: true })
+    flowState.sel = find.id
+    const html = flowLogic.sideHtml(flow, flowState, { canComment: true })
     assert.match(html, /<h2>OrderService\.find<\/h2>/)
     assert.match(html, /Open in editor · L19/)
     assert.match(html, /Make comment/)
     assert.match(html, /Callers \(2\)/)
     assert.match(html, /via interface/)
     assert.match(html, /<pre class="fl-diff">/)
-    assert.ok(!/Make comment/.test(FL.sideHtml(M, st, { canComment: false })), 'no comments in a branch comparison')
-    st.sel = null
-    const over = FL.sideHtml(M, st, { canComment: true })
+    assert.ok(!/Make comment/.test(flowLogic.sideHtml(flow, flowState, { canComment: false })), 'no comments in a branch comparison')
+    flowState.sel = null
+    const over = flowLogic.sideHtml(flow, flowState, { canComment: true })
     assert.match(over, /ALPHA/)
     assert.match(over, /Changed \(3\)/)
     assert.match(over, /logging \(\d+\)/, 'the restore list names the infra rules')
     // escaping
-    const evil = FL.prepareFlow({
+    const evil = flowLogic.prepareFlow({
       files: [{ p: 'a/<b>.ts', test: 0, proj: 'p', layer: 'api' }],
       nodes: [{ n: '<img src=x>', c: '', k: 'function', f: 0, l: 1, e: 2, x: 1, sig: '<script>', d: 'added' }],
       edges: [],
       diffs: { 0: '+<b>' }
     })
-    const es = FL.defaultFlowState()
-    es.sel = 'n:0'
-    const eh = FL.sideHtml(evil, es, { canComment: true })
-    assert.ok(!/<img|<script|<b>/.test(eh), eh)
+    const evilState = flowLogic.defaultFlowState()
+    evilState.sel = 'n:0'
+    const evilHtml = flowLogic.sideHtml(evil, evilState, { canComment: true })
+    assert.ok(!/<img|<script|<b>/.test(evilHtml), evilHtml)
     assert.deepEqual(
-      FL.searchFlow(M, 'discount').map((i) => FL.fullName(M, i)),
+      flowLogic.searchFlow(flow, 'discount').map((i) => flowLogic.fullName(flow, i)),
       ['withDiscount']
     )
   } finally {
-    fx.dispose()
+    flowRepo.dispose()
   }
 })
 
 test('worker: flow.get / flow.build / flow.chunk, progress, cached per head SHA, setting off, reload', async () => {
   if (skip()) return
-  const fx = makeFlowRepo()
+  const flowRepo = makeFlowRepo()
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-flowcache-'))
-  const id = `repo-1::${fx.root}`
-  const mk = (settings: Record<string, unknown> = {}) =>
+  const id = `repo-1::${flowRepo.root}`
+  const mountHost = (settings: Record<string, unknown> = {}) =>
     mockHost({
       settings: settings as never,
       results: {
-        'workspace.readContext': { workspaceId: id, branch: fx.branch, displayName: 'orders', terminals: [] },
+        'workspace.readContext': { workspaceId: id, branch: flowRepo.branch, displayName: 'orders', terminals: [] },
         'workspace.list': {
-          workspaces: [{ id, kind: 'worktree', name: 'orders', path: fx.root, branch: fx.branch, hostId: 'local' }],
+          workspaces: [{ id, kind: 'worktree', name: 'orders', path: flowRepo.root, branch: flowRepo.branch, hostId: 'local' }],
           truncated: false
         }
       }
@@ -474,36 +494,40 @@ test('worker: flow.get / flow.build / flow.chunk, progress, cached per head SHA,
   main.deps.cacheDir = cacheDir
   main.deps.fetch = false
   main.deps.flowThreads = true
-  const worker = await mountWorker(main, { host: mk() })
+  const worker = await mountWorker(main, { host: mountHost() })
   try {
     const load = (await worker.request('mr.load', { mode: 'branch', baseRef: 'master' })) as any
     assert.equal(load.ok, true, JSON.stringify(load.error))
     const key = load.key
-    const g0 = (await worker.request('flow.get' as never, { key } as never)) as any
-    assert.equal(g0.ok, true, JSON.stringify(g0))
-    assert.equal(g0.state, 'none')
-    const b = (await worker.request('flow.build' as never, { key } as never)) as any
-    assert.equal(b.started, true)
+    const before = (await worker.request('flow.get' as never, { key } as never)) as any
+    assert.equal(before.ok, true, JSON.stringify(before))
+    assert.equal(before.state, 'none')
+    const build = (await worker.request('flow.build' as never, { key } as never)) as any
+    assert.equal(build.started, true)
     const again = (await worker.request('flow.build' as never, { key } as never)) as any
     assert.equal(again.running, true, 'one job per head and scope')
-    for (let i = 0; i < 400 && !worker.posts.some((p) => p.event === 'flow.progress' && (p.payload as any).state !== 'running'); i++)
-      await new Promise((r) => setTimeout(r, 25))
-    const ends = worker.posts.filter((p) => p.event === 'flow.progress').map((p) => p.payload as any)
+    for (
+      let i = 0;
+      i < 400 && !worker.posts.some((post) => post.event === 'flow.progress' && (post.payload as any).state !== 'running');
+      i++
+    )
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    const ends = worker.posts.filter((post) => post.event === 'flow.progress').map((post) => post.payload as any)
     assert.ok(
-      ends.some((p) => p.state === 'running' && p.key === key),
+      ends.some((end) => end.state === 'running' && end.key === key),
       'progress posts'
     )
     assert.equal(ends[ends.length - 1].state, 'done', JSON.stringify(ends[ends.length - 1]))
-    const g1 = (await worker.request('flow.get' as never, { key } as never)) as any
-    assert.equal(g1.state, 'done')
+    const after = (await worker.request('flow.get' as never, { key } as never)) as any
+    assert.equal(after.state, 'done')
     let text = ''
-    for (let i = 0; i < g1.chunks; i++)
-      text += ((await worker.request('flow.chunk' as never, { fkey: g1.fkey, index: i } as never)) as any).data
+    for (let i = 0; i < after.chunks; i++)
+      text += ((await worker.request('flow.chunk' as never, { fkey: after.fkey, index: i } as never)) as any).data
     const graph = JSON.parse(text)
-    assert.ok(graph.nodes.some((n: any) => n.n === 'withDiscount' && n.d === 'added'))
+    assert.ok(graph.nodes.some((node: any) => node.n === 'withDiscount' && node.d === 'added'))
     assert.equal(graph.meta.built.ranIn, 'thread')
     assert.equal(graph.meta.collapseAbove, 250)
-    assert.ok(worker.logs.some((l) => /^flow .* built in \d+ ms \(thread/.test(l)))
+    assert.ok(worker.logs.some((log) => /^flow .* built in \d+ ms \(thread/.test(log)))
     // cached: on disk per head SHA and scope; a rebuild is only on request
     assert.equal(((await worker.request('flow.build' as never, { key } as never)) as any).cached, true)
     assert.ok(fs.readdirSync(path.join(cacheDir, 'flow')).length >= 1)
@@ -519,44 +543,51 @@ test('worker: flow.get / flow.build / flow.chunk, progress, cached per head SHA,
     await worker.deactivate()
   }
   // a fresh worker finds the raw graph on disk; the setting turns Flow off
-  const w2 = await mountWorker(main, { host: mk() })
+  const reloaded = await mountWorker(main, { host: mountHost() })
   try {
-    const load = (await w2.request('mr.load', { mode: 'branch', baseRef: 'master' })) as any
-    const g = (await w2.request('flow.get' as never, { key: load.key } as never)) as any
-    assert.equal(g.state, 'done')
-    assert.equal(g.cached, true)
+    const load = (await reloaded.request('mr.load', { mode: 'branch', baseRef: 'master' })) as any
+    const state = (await reloaded.request('flow.get' as never, { key: load.key } as never)) as any
+    assert.equal(state.state, 'done')
+    assert.equal(state.cached, true)
   } finally {
-    await w2.deactivate()
+    await reloaded.deactivate()
   }
-  const w3 = await mountWorker(main, { host: mk({ flowEnabled: false }) })
+  const disabled = await mountWorker(main, { host: mountHost({ flowEnabled: false }) })
   try {
-    const load = (await w3.request('mr.load', { mode: 'branch', baseRef: 'master' })) as any
-    assert.equal(((await w3.request('flow.get' as never, { key: load.key } as never)) as any).state, 'off')
-    assert.equal(((await w3.request('mr.surfaces', null as never)) as any).flow, false)
+    const load = (await disabled.request('mr.load', { mode: 'branch', baseRef: 'master' })) as any
+    assert.equal(((await disabled.request('flow.get' as never, { key: load.key } as never)) as any).state, 'off')
+    assert.equal(((await disabled.request('mr.surfaces', null as never)) as any).flow, false)
   } finally {
-    await w3.deactivate()
+    await disabled.deactivate()
     main.deps.run = null
     main.deps.cacheDir = undefined
     main.deps.fetch = undefined
     main.deps.flowThreads = undefined
-    fx.dispose()
+    flowRepo.dispose()
     fs.rmSync(cacheDir, { recursive: true, force: true })
   }
 })
 
 test('panel page: Flow tab with the ALPHA badge and notice, in the panel and the editor tab; sandbox rules', () => {
-  for (const f of ['src/panel.html', 'src/tab.html']) {
-    const html = fs.readFileSync(path.join(root, f), 'utf8')
-    assert.match(html, /<button id="vFlow"[^>]*>Flow <span class="badge fl-alpha">ALPHA<\/span><\/button>/, f)
-    assert.match(html, /Flow is in alpha: call resolution is incomplete and the layout can be slow on large apps\. Feedback welcome\./, f)
+  for (const filePath of ['src/panel.html', 'src/tab.html']) {
+    const html = fs.readFileSync(path.join(root, filePath), 'utf8')
+    assert.match(html, /<button id="vFlow"[^>]*>Flow <span class="badge fl-alpha">ALPHA<\/span><\/button>/, filePath)
+    assert.match(
+      html,
+      /Flow is in alpha: call resolution is incomplete and the layout can be slow on large apps\. Feedback welcome\./,
+      filePath
+    )
     assert.match(html, /id="flDocs"/)
   }
-  for (const f of ['src/view/flow.js', 'src/view/flowlogic.js']) {
-    const src = fs.readFileSync(path.join(root, f), 'utf8')
-    assert.ok(!/\blocalStorage\b|\bsessionStorage\b|indexedDB|document\.cookie/.test(src), `${f}: sandboxed frames block browser storage`)
+  for (const filePath of ['src/view/flow.js', 'src/view/flowlogic.js']) {
+    const src = fs.readFileSync(path.join(root, filePath), 'utf8')
+    assert.ok(
+      !/\blocalStorage\b|\bsessionStorage\b|indexedDB|document\.cookie/.test(src),
+      `${filePath}: sandboxed frames block browser storage`
+    )
     assert.ok(
       !/\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\/(?!www\.w3\.org)|<script|import\(/.test(src),
-      `${f}: no network, no CDN`
+      `${filePath}: no network, no CDN`
     )
   }
   // colours come from the theme variables (light and dark), not fixed in the view code
@@ -564,9 +595,12 @@ test('panel page: Flow tab with the ALPHA badge and notice, in the panel and the
   const css = fs.readFileSync(path.join(root, 'src/view/panel.css'), 'utf8')
   assert.match(css, /:root\[data-mode='dark'\] \{ --fl-di:/)
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'orca-plugin.json'), 'utf8'))
-  const setting = manifest.contributes.settings.find((s: any) => s.key === 'flowEnabled')
+  const setting = manifest.contributes.settings.find((setting: any) => setting.key === 'flowEnabled')
   assert.equal(setting.title, 'Enable Flow (alpha)')
   assert.equal(setting.default, true)
-  for (const f of ['src/core/flow.ts', 'src/core/flowgraph.mjs', 'src/core/flow-thread.mjs', 'src/flowhandlers.ts'])
-    assert.ok(!/from 'node:(https?|net|tls|dgram)'|\bfetch\(/.test(fs.readFileSync(path.join(root, f), 'utf8')), `${f}: no network`)
+  for (const filePath of ['src/core/flow.ts', 'src/core/flowgraph.mjs', 'src/core/flow-thread.mjs', 'src/flowhandlers.ts'])
+    assert.ok(
+      !/from 'node:(https?|net|tls|dgram)'|\bfetch\(/.test(fs.readFileSync(path.join(root, filePath), 'utf8')),
+      `${filePath}: no network`
+    )
 })
