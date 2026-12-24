@@ -1,0 +1,8 @@
+node_modules/
+.orca/
+docs/
+package-lock.json
+*.md
+*.html
+*.css
+orca-plugin.json
