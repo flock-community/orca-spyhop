@@ -12,6 +12,10 @@
   "scripts": {
     "validate": "orca plugin validate . --json",
     "check": "orca plugin check . --json",
-    "test": "orca plugin test . --json"
+    "test": "orca plugin test . --json",
+    "demo:video": "node tools/demo-video.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1"
   }
 }

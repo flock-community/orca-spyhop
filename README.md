@@ -10,7 +10,10 @@ layers it touches, what depends on what, where the logic moved and where only th
 Spyhop is an [Orca](https://github.com/stablyai/orca) plugin that lifts you above the diff, shows
 the change as a map, and then takes you down to the line that matters.
 
-![The map of a merge request](docs/screenshots/overview-light.png)
+[![Spyhop demo: a risk analysis, a finding on its lines and a draft comment](docs/demo/spyhop-demo.gif)](docs/demo/spyhop-demo.mp4)
+
+▶ [Watch the full demo](docs/demo/spyhop-demo.mp4) (1.5 minutes, no sound: the map, review
+order, change kinds, risk findings, a draft review, resizing and dark mode).
 
 ## Contents
 
@@ -245,6 +248,10 @@ orca plugin dev load . --json     # load this folder in Orca (approve the access
   through `SPYHOP_TYPESCRIPT=<typescript package folder>`, `./node_modules`, or the global npm
   root; without one they print `SKIP`.
 - `node tools/demo-repo.mjs <dir>` creates the demo repository of the screenshots.
+- `npm install` then `npm run demo:video` records the demo video with Playwright
+  (`npx playwright install chromium` once; needs ffmpeg) into `docs/demo/`: the mp4 and a GIF
+  preview. It uses the same demo repository, mocked GitLab and mocked risk result; nothing is
+  published.
 - `node tools/render.mjs --demo [--theme dark] --review --select --tags --risk mock
   [--popout] [--tab]` runs the real worker and panel outside Orca against the demo (headless
   Chromium; needs `puppeteer`, `--puppeteer <node_modules dir>` or `PUPPETEER_DIR`), drives it and
