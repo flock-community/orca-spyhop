@@ -4,14 +4,14 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Spyhop - Rise above the diff.</title>
-<meta name="description" content="Spyhop is an Orca plugin that shows a GitLab merge request as a map: layers, symbols, change kinds, AI risk findings and draft review comments." />
+<meta name="description" content="Spyhop is an Orca plugin that shows a GitLab merge request or GitHub pull request as a map: layers, symbols, change kinds, AI risk findings and draft review comments." />
 <meta name="color-scheme" content="light dark" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <link rel="canonical" href="https://flock-community.github.io/orca-spyhop/" />
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Spyhop" />
 <meta property="og:title" content="Spyhop - Rise above the diff." />
-<meta property="og:description" content="An Orca plugin that shows a GitLab merge request as a map, so you see the shape of the change before you read the lines." />
+<meta property="og:description" content="An Orca plugin that shows a GitLab merge request or GitHub pull request as a map, so you see the shape of the change before you read the lines." />
 <meta property="og:url" content="https://flock-community.github.io/orca-spyhop/" />
 <meta property="og:image" content="https://flock-community.github.io/orca-spyhop/poster.png" />
 <meta property="og:image:width" content="1200" />
@@ -24,7 +24,7 @@
 <meta property="og:video:height" content="900" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="Spyhop - Rise above the diff." />
-<meta name="twitter:description" content="An Orca plugin that shows a GitLab merge request as a map, so you see the shape of the change before you read the lines." />
+<meta name="twitter:description" content="An Orca plugin that shows a GitLab merge request or GitHub pull request as a map, so you see the shape of the change before you read the lines." />
 <meta name="twitter:image" content="https://flock-community.github.io/orca-spyhop/poster.png" />
 <meta name="twitter:image:alt" content="The Spyhop map of a demo merge request." />
 <style>
@@ -83,7 +83,7 @@
     <h1>Spyhop</h1>
   </div>
   <p class="tagline">Rise above the diff.</p>
-  <p class="story">Orcas <em>spyhop</em>: they rise straight up out of the water, head above the surface, to look around and see the whole picture before they decide where to go. Reviewing a merge request is the same. Spyhop is an <a href="https://github.com/stablyai/orca">Orca</a> plugin that lifts you above the diff, shows the shape of the change as a map, and then takes you down to the line that matters.</p>
+  <p class="story">Orcas <em>spyhop</em>: they rise straight up out of the water, head above the surface, to look around and see the whole picture before they decide where to go. Reviewing a merge request or a pull request is the same. Spyhop is an <a href="https://github.com/stablyai/orca">Orca</a> plugin that lifts you above the diff, shows the shape of the change as a map, and then takes you down to the line that matters. It works with GitLab merge requests and GitHub pull requests (github.com and GitHub Enterprise), picked from the workspace&rsquo;s git remote.</p>
   <div class="cta">
     <a class="btn primary" href="https://github.com/flock-community/orca-spyhop">View on GitHub</a>
     <a class="btn" href="#install">Install</a>
@@ -102,26 +102,26 @@
   <section aria-labelledby="what">
     <h2 id="what">What it does</h2>
     <ul class="grid">
-      <li><b>A map of the merge request</b>Changed files in layer columns (frontend or backend layers), grouped by project, with imports and a suggested review order.</li>
+      <li><b>A map of the merge or pull request</b>Changed files in layer columns (frontend or backend layers), grouped by project, with imports and a suggested review order.</li>
       <li><b>Symbols</b>The TypeScript classes, components, interfaces, functions and routes each file adds, changes or removes, and who uses them.</li>
       <li><b>Change kinds</b>Every change block is tagged: API contract, business logic, formatting, docs, rename, tests, config, dependencies. Filter on them.</li>
       <li><b>AI risk findings, on request</b>Your local Claude Code rates each file; each finding sits on its lines with Risk, Why, Check and a confidence.</li>
-      <li><b>Draft review comments</b>Comment on lines, ranges, files or the MR as GitLab draft notes, private until you submit the review.</li>
+      <li><b>Draft review comments</b>Comment on lines, ranges, files or the whole MR / PR as GitLab draft notes or in your GitHub pending review, private until you submit the review.</li>
       <li><b>Unified or side by side</b>Word-level highlights, threads and findings in both, an editor tab, and a pop-out window on 127.0.0.1.</li>
     </ul>
   </section>
 
   <section aria-labelledby="install">
     <h2 id="install">Install</h2>
-    <p>You need Orca 1.4.291 or newer, git, and <a href="https://gitlab.com/gitlab-org/cli">glab</a> signed in to your GitLab. Claude Code is optional, for the risk analysis.</p>
+    <p>You need Orca 1.4.291 or newer and git. For GitLab: <a href="https://gitlab.com/gitlab-org/cli">glab</a> signed in to your GitLab. For GitHub: <a href="https://cli.github.com">gh</a> signed in to github.com or your GitHub Enterprise. Claude Code is optional, for the risk analysis.</p>
     <ol>
       <li>Spyhop is not in Orca's plugin catalog yet, so searching in Settings → Plugins will not find it. Install it from the GitHub repository with the Orca CLI, in a terminal:
 <pre><code>orca plugin install flock-community/orca-spyhop --json
 # review the access it lists, then approve with the fingerprint it prints
 orca plugin install flock-community/orca-spyhop --approve &lt;fingerprint&gt; --json</code></pre></li>
-      <li>Open the <b>Spyhop</b> panel in the right sidebar and pick a Git workspace with an open merge request.</li>
+      <li>Open the <b>Spyhop</b> panel in the right sidebar and pick a Git workspace with an open merge request or pull request.</li>
     </ol>
-    <p>What the plugin may access and what is sent where is in the README under <a href="https://github.com/flock-community/orca-spyhop#access-it-asks-for-and-why">Access</a> and <a href="https://github.com/flock-community/orca-spyhop#privacy">Privacy</a>. In short: no telemetry, GitLab only through glab, and the diff goes to Anthropic only when you click Analyse risks and confirm.</p>
+    <p>What the plugin may access and what is sent where is in the README under <a href="https://github.com/flock-community/orca-spyhop#access-it-asks-for-and-why">Access</a> and <a href="https://github.com/flock-community/orca-spyhop#privacy">Privacy</a>. In short: no telemetry, GitLab only through glab and GitHub only through gh, both with your own login, and the diff goes to Anthropic only when you click Analyse risks and confirm.</p>
   </section>
 </main>
 
