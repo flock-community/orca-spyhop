@@ -1,12 +1,13 @@
-// Worker handlers for the review flow (draft comments, discussions, publish), the AI risk analysis
+// Worker handlers for the review flow (draft comments, threads, publish) on GitLab or GitHub, the AI risk analysis
 // and opening files. Registered by worker.ts's activate().
 import fs from 'node:fs'
 import nodePath from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { LoadError } from './protocol.ts'
 import { ReviewError, type Run } from './core/exec.ts'
-import { defaultCacheDir, gitlabRemote, resolveRepo, type ModelCache, type Remote } from './core/load.ts'
+import { defaultCacheDir, findRemote, providerFor, resolveRepo, type ModelCache, type Remote, type RemoteOptions } from './core/load.ts'
 import * as GL from './core/gitlab.ts'
+import { refText, WORDS, type Provider, type SubmitEvent } from './core/provider.ts'
 import { analyse, makeClaudeRunner, planChunks, RiskCache, riskKey, riskSettingsFrom, type ClaudeRunner, type RiskResult } from './core/risk.ts'
 import { defaultCliRun, findOrcaCli, openInOrca, type CliRun } from './core/open.ts'
 import { differsFromRev, updateCheckout } from './core/fetch.ts'
@@ -15,6 +16,8 @@ import type { ModelFile, ReviewModel } from './core/types.ts'
 type WorkspaceRef = { id: string | null; name: string; path: string; branch: string | null }
 type Ctx = {
   runner: () => Promise<Run>
+  /** Which hosts are GitLab or GitHub (settings). */
+  remoteOpts?: () => Promise<RemoteOptions>
   cache: ModelCache
   deps: { claude?: ClaudeRunner | null; orcaCli?: { exe: string | null; run: CliRun } | null; cacheDir: string | null | undefined }
   resolveWorkspace: (orca: OrcaWorkerApi, id?: string | null) => Promise<WorkspaceRef>
@@ -38,15 +41,18 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     }
   }
 
-  /** The MR's GitLab project through the workspace's remote, and glab for its host. */
-  async function gitlabFor(input: MrRef) {
-    if (!Number.isInteger(input?.mr) || input.mr <= 0) throw new ReviewError('no_mr', 'Comments need a GitLab MR (not the branch comparison).')
+  /** The request's project through the workspace's remote, and the provider (glab or gh) for its host. */
+  async function hostFor(input: MrRef) {
+    if (!Number.isInteger(input?.mr) || input.mr <= 0) throw new ReviewError('no_mr', 'Comments need a merge request or pull request (not the branch comparison).')
     const run = await c.runner()
     const ws = await c.resolveWorkspace(orca, input.workspaceId)
     const repo = resolveRepo(ws.path, run)
-    const remote = gitlabRemote(repo.root, run)
-    if (!remote) throw new ReviewError('no_remote', 'This repository has no GitLab remote.')
-    return { run, ws, repo, remote, g: GL.makeGlab(run, repo.root, remote.host), project: remote.projectPath, iid: input.mr }
+    const opts = (await c.remoteOpts?.()) ?? {}
+    const remote = findRemote(repo.root, run, opts)
+    if (!remote) throw new ReviewError('no_remote', 'This repository has no GitLab or GitHub remote.')
+    const p: Provider | null = providerFor(remote, run, repo.root, opts)
+    if (!p) throw new ReviewError('no_provider', `${remote.host} is not a GitLab or GitHub host.`, 'If it is one, map it in Settings → Spyhop → Code hosts.')
+    return { run, ws, repo, remote, p, words: WORDS[p.kind], label: refText(p.kind, input.mr), iid: input.mr }
   }
 
   function modelFor(key: string): ReviewModel {
@@ -56,7 +62,7 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
   }
   const fileOf = (m: ReviewModel, id: string): ModelFile => {
     const f = m.files.find((x) => x.id === id)
-    if (!f) throw new ReviewError('bad_file', 'That file is not in this MR.')
+    if (!f) throw new ReviewError('bad_file', 'That file is not in this review.')
     return f
   }
   const wrap =
@@ -74,21 +80,21 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
   orca.panels.handle(
     'mr.review.state',
     wrap(async (input: MrRef) => {
-      const x = await gitlabFor(input)
+      const x = await hostFor(input)
+      let discussions: GL.Discussion[]
+      try {
+        discussions = x.p.listThreads(x.iid)
+      } catch (e) {
+        throw x.p.error(e, `Could not read the ${x.words.short} threads`)
+      }
       let drafts: GL.Draft[] = []
       let draftsError: string | null = null
       try {
-        drafts = GL.listDrafts(x.g, x.project, x.iid)
+        drafts = x.p.listDrafts(x.iid, discussions)
       } catch (e) {
-        draftsError = GL.glabError(e, 'Could not read your draft comments').message
+        draftsError = x.p.error(e, 'Could not read your draft comments').message
       }
-      let discussions: GL.Discussion[]
-      try {
-        discussions = GL.listDiscussions(x.g, x.project, x.iid)
-      } catch (e) {
-        throw GL.glabError(e, 'Could not read the MR discussions')
-      }
-      return { drafts, discussions, draftsError, refs: GL.currentRefs(x.g, x.project, x.iid) }
+      return { drafts, discussions, draftsError, refs: x.p.currentRefs(x.iid), provider: x.p.kind, events: x.p.events }
     }) as never
   )
 
@@ -109,22 +115,31 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     wrap(async (input: SaveInput) => {
       const note = String(input.note ?? '').trim()
       if (!note) throw new ReviewError('empty', 'Write a comment first.')
-      if (note.length > 100_000) throw new ReviewError('too_long', 'The comment is longer than GitLab allows.')
-      const x = await gitlabFor(input)
-      if (input.draftId) {
+      const x = await hostFor(input)
+      const max = x.p.kind === 'github' ? 65_536 : 100_000
+      if (note.length > max) throw new ReviewError('too_long', `The comment is longer than ${x.words.host} allows (${max.toLocaleString('en')} characters).`)
+      const what = `${x.words.host} refused the draft comment`
+      if (input.draftId != null) {
         if (!Number.isInteger(input.draftId)) throw new ReviewError('bad_draft', 'Not a draft id.')
-        return { draft: GL.updateDraft(x.g, x.project, x.iid, input.draftId, { note }), warning: null }
+        try {
+          return { draft: x.p.updateDraft(x.iid, input.draftId, note), warning: null }
+        } catch (e) {
+          throw x.p.error(e, 'Could not save the draft')
+        }
       }
-      if (input.kind === 'general') return { draft: GL.createDraft(x.g, x.project, x.iid, { note }), warning: null }
-      if (input.kind === 'reply') {
-        if (!input.discussionId || !/^[0-9a-f]+$/.test(input.discussionId)) throw new ReviewError('bad_discussion', 'Not a discussion id.')
-        return { draft: GL.createDraft(x.g, x.project, x.iid, { note, in_reply_to_discussion_id: input.discussionId, ...(input.resolve ? { resolve_discussion: true } : {}) }), warning: null }
+      if (input.kind === 'general' || input.kind === 'reply') {
+        if (input.kind === 'reply' && (!input.discussionId || !x.p.validThreadId(input.discussionId))) throw new ReviewError('bad_discussion', 'Not a discussion id.')
+        try {
+          return input.kind === 'general' ? x.p.createDraft(x.iid, { kind: 'general', note }) : x.p.createDraft(x.iid, { kind: 'reply', note, threadId: input.discussionId!, resolve: !!input.resolve })
+        } catch (e) {
+          throw x.p.error(e, what)
+        }
       }
       const m = modelFor(input.key)
       const f = fileOf(m, String(input.fileId))
       const paths = GL.pathsOf(f)
-      // positions need the MR's current diff_refs: fetch them now, not from when the panel loaded
-      const now = GL.currentRefs(x.g, x.project, x.iid)
+      // positions need the request's current diff refs: read them now, not from when the panel loaded
+      const now = x.p.currentRefs(x.iid)
       const moved = !GL.sameRefs(now, m.refs)
       const show = (rev: string, file: string) => {
         try {
@@ -133,40 +148,39 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
           return null
         }
       }
-      let warning: string | null = null
+      const changed = `The ${x.words.short} changed since the panel loaded (head ${m.refs.head.slice(0, 8)} → ${now.head_sha.slice(0, 8)})`
+      const join = (a: string | null, b: string | null) => [a, b].filter(Boolean).join(' ') || null
       if (input.kind === 'file') {
-        if (moved) warning = `The MR changed since the panel loaded (head ${m.refs.head.slice(0, 8)} → ${now.head_sha.slice(0, 8)}); the comment is on the file in the new version.`
+        const warning = moved ? `${changed}; the comment is on the file in the new version.` : null
         try {
-          return { draft: GL.createDraft(x.g, x.project, x.iid, { note, position: GL.filePosition(now, paths) }), warning }
+          const r = x.p.createDraft(x.iid, { kind: 'file', note, refs: now, paths })
+          return { draft: r.draft, warning: join(warning, r.warning) }
         } catch (e) {
-          const err = GL.glabError(e, 'GitLab refused a file comment')
-          if (err.code !== 'gitlab_rejected') throw err
-          // older GitLab without file-level positions: a general comment naming the file
-          const draft = GL.createDraft(x.g, x.project, x.iid, { note: `**\`${f.path}\`**\n\n${note}` })
-          return { draft, warning: `This GitLab does not take whole-file comments (${err.message}); saved as a general comment that names the file.` }
+          throw x.p.error(e, what)
         }
       }
       if (!input.start) throw new ReviewError('bad_line', 'Pick a line first.')
       const a = GL.lineAt(f, input.start)
       const b = input.end && (input.end.h !== input.start.h || input.end.i !== input.start.i) ? GL.lineAt(f, input.end) : a
       if (input.end && input.end.h !== input.start.h) throw new ReviewError('bad_range', 'A comment range must stay inside one hunk.')
+      let warning: string | null = null
       if (moved) {
         const gone = [a, b].filter((r) => !GL.lineStillThere(show, now, paths, r))
         if (gone.length) {
           const r = gone[0]
           throw new ReviewError(
             'head_moved',
-            `The MR changed since the panel loaded (head ${m.refs.head.slice(0, 8)} → ${now.head_sha.slice(0, 8)}) and ${paths.new_path} line ${r.type === 'old' ? `${r.oldLine} (old)` : r.newLine} is no longer the same there.`,
+            `${changed} and ${paths.new_path} line ${r.type === 'old' ? `${r.oldLine} (old)` : r.newLine} is no longer the same there.`,
             'Refresh the panel (⟳; fetch first if the commits are missing) and comment on the new version. Your text is kept in the box.'
           )
         }
-        warning = `The MR changed since the panel loaded (head ${m.refs.head.slice(0, 8)} → ${now.head_sha.slice(0, 8)}); the line is unchanged, so the comment is placed on the new version.`
+        warning = `${changed}; the line is unchanged, so the comment is placed on the new version.`
       }
-      const position = GL.textPosition(now, paths, a, b)
       try {
-        return { draft: GL.createDraft(x.g, x.project, x.iid, { note, position }), warning }
+        const r = x.p.createDraft(x.iid, { kind: 'line', note, refs: now, paths, start: a, end: b })
+        return { draft: r.draft, warning: join(warning, r.warning) }
       } catch (e) {
-        throw GL.glabError(e, 'GitLab refused the draft comment')
+        throw x.p.error(e, what)
       }
     }) as never
   )
@@ -175,21 +189,27 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     'mr.draft.delete',
     wrap(async (input: MrRef & { id: number }) => {
       if (!Number.isInteger(input.id)) throw new ReviewError('bad_draft', 'Not a draft id.')
-      const x = await gitlabFor(input)
+      const x = await hostFor(input)
       try {
-        GL.deleteDraft(x.g, x.project, x.iid, input.id)
+        x.p.deleteDraft(x.iid, input.id)
       } catch (e) {
-        throw GL.glabError(e, 'Could not delete the draft')
+        throw x.p.error(e, 'Could not delete the draft')
       }
       return {}
     }) as never
   )
 
-  /** What "Submit review" would publish, read fresh from GitLab, with outdated-position warnings. */
+  /** What "Submit review" would publish, read fresh from the host, with outdated-position warnings. */
   async function preview(input: MrRef & { key?: string }) {
-    const x = await gitlabFor(input)
-    const drafts = GL.listDrafts(x.g, x.project, x.iid)
-    const refs = GL.currentRefs(x.g, x.project, x.iid)
+    const x = await hostFor(input)
+    let drafts: GL.Draft[]
+    let refs: GL.DiffRefs
+    try {
+      drafts = x.p.listDrafts(x.iid)
+      refs = x.p.currentRefs(x.iid)
+    } catch (e) {
+      throw x.p.error(e, 'Could not read your drafts')
+    }
     let model: ReviewModel | null = null
     try {
       model = input.key ? modelFor(input.key) : null
@@ -197,70 +217,75 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       model = null
     }
     const warnings: string[] = []
-    if (model && !GL.sameRefs(refs, model.refs)) warnings.push(`The MR changed since the panel loaded (head ${model.refs.head.slice(0, 8)} → ${refs.head_sha.slice(0, 8)}). Refresh to see the new diff.`)
+    if (model && !GL.sameRefs(refs, model.refs)) warnings.push(`The ${x.words.short} changed since the panel loaded (head ${model.refs.head.slice(0, 8)} → ${refs.head_sha.slice(0, 8)}). Refresh to see the new diff.`)
     const items = drafts.map((d) => {
       const outdated = !!d.position?.head_sha && d.position.head_sha !== refs.head_sha
-      return { id: d.id, where: GL.whereText(d.position, d.replyTo), note: d.note, outdated, resolve: d.resolveDiscussion }
+      return { id: d.id, where: d.id < 0 && x.p.kind === 'github' ? 'review summary (general comment)' : GL.whereText(d.position, d.replyTo), note: d.note, outdated, resolve: d.resolveDiscussion }
     })
     const old = items.filter((i) => i.outdated).length
-    if (old) warnings.push(`${old} draft${old > 1 ? 's were' : ' was'} written on an older version of the MR; GitLab will show ${old > 1 ? 'them' : 'it'} on that version (outdated).`)
+    if (old) warnings.push(`${old} draft${old > 1 ? 's were' : ' was'} written on an older version of the ${x.words.short}; ${x.words.host} will show ${old > 1 ? 'them' : 'it'} on that version (outdated).`)
     return { x, items, refs, warnings }
   }
   orca.panels.handle(
     'mr.review.preview',
     wrap(async (input: MrRef & { key?: string }) => {
       const p = await preview(input)
-      return { items: p.items, warnings: p.warnings, head: p.refs.head_sha }
+      return { items: p.items, warnings: p.warnings, head: p.refs.head_sha, provider: p.x.p.kind, events: p.x.p.events }
     }) as never
   )
   orca.panels.handle(
     'mr.review.publish',
-    wrap(async (input: MrRef & { key?: string; ids: number[] }) => {
+    wrap(async (input: MrRef & { key?: string; ids: number[]; event?: SubmitEvent }) => {
       const p = await preview(input)
+      const event: SubmitEvent = input.event ?? 'COMMENT'
+      if (!p.x.p.events.includes(event)) throw new ReviewError('bad_event', `${p.x.words.host} reviews here can only be submitted as ${p.x.p.events.join(', ')}.`)
       const want = [...(input.ids ?? [])].sort((a, b) => a - b).join(',')
       const have = p.items.map((i) => i.id).sort((a, b) => a - b).join(',')
-      if (!want || want !== have) throw new ReviewError('conflict', 'Your drafts changed since the confirmation was shown. Nothing was published; check the list and submit again.')
+      // an approval may go without comments; anything else needs exactly the confirmed drafts
+      if (!(event === 'APPROVE' && !want && !have) && (!want || want !== have)) throw new ReviewError('conflict', 'Your drafts changed since the confirmation was shown. Nothing was published; check the list and submit again.')
+      let warnings: string[]
       try {
-        GL.publishDrafts(p.x.g, p.x.project, p.x.iid)
+        warnings = p.x.p.submit(p.x.iid, event).warnings
       } catch (e) {
-        throw GL.glabError(e, 'GitLab did not publish the review')
+        throw p.x.p.error(e, `${p.x.words.host} did not publish the review`)
       }
-      orca.log(`published ${p.items.length} draft notes on !${p.x.iid}`)
-      return { published: p.items.length }
+      orca.log(`published ${p.items.length} drafts on ${p.x.label}${event !== 'COMMENT' ? ` (${event})` : ''}`)
+      return { published: p.items.length, warnings }
     }) as never
   )
   orca.panels.handle(
     'mr.discussion.resolve',
     wrap(async (input: MrRef & { discussionId: string; resolved: boolean }) => {
-      const x = await gitlabFor(input)
+      const x = await hostFor(input)
+      const id = String(input.discussionId)
+      if (!x.p.validThreadId(id)) throw new ReviewError('bad_discussion', 'Not a discussion id.')
       try {
-        GL.setResolved(x.g, x.project, x.iid, String(input.discussionId), !!input.resolved)
+        x.p.setResolved(x.iid, id, !!input.resolved)
       } catch (e) {
-        throw GL.glabError(e, `Could not ${input.resolved ? 'resolve' : 'reopen'} the thread`)
+        throw x.p.error(e, `Could not ${input.resolved ? 'resolve' : 'reopen'} the thread`)
       }
       return {}
     }) as never
   )
 
-  // ---------- MR head: timer check and fast-forward ----------
+  // ---------- request head: timer check and fast-forward ----------
   orca.panels.handle(
     'mr.headCheck',
     wrap(async (input: MrRef) => {
-      const x = await gitlabFor(input)
-      const r = GL.currentRefs(x.g, x.project, x.iid)
+      const x = await hostFor(input)
+      const r = x.p.currentRefs(x.iid)
       return { head: r.head_sha, base: r.base_sha }
     }) as never
   )
   orca.panels.handle(
     'mr.updateCheckout',
     wrap(async (input: MrRef) => {
-      const x = await gitlabFor(input)
-      const raw = x.g.get(GL.mrPath(x.project, x.iid)) as { source_branch?: string; diff_refs?: { head_sha?: string }; source_project_id?: number; target_project_id?: number; project_id?: number }
-      const head = raw?.diff_refs?.head_sha
-      if (!head || !raw.source_branch) throw new ReviewError('no_diff_refs', 'GitLab did not give the MR head.')
-      if (x.repo.branch !== raw.source_branch) return { updated: false, message: `Not updated: the workspace is on ${x.repo.branch ?? 'a detached HEAD'}, not the MR branch ${raw.source_branch}.` }
-      const fork = raw.source_project_id != null && raw.source_project_id !== (raw.target_project_id ?? raw.project_id)
-      const res = updateCheckout(x.run, x.repo.root, x.repo.branch, head, fork ? null : `${x.remote.name}/${raw.source_branch}`)
+      const x = await hostFor(input)
+      const info = x.p.getRequest(x.iid)
+      const head = info.refs.head_sha
+      if (!head || !info.source) throw new ReviewError('no_diff_refs', `${x.words.host} did not give the ${x.words.short} head.`)
+      if (x.repo.branch !== info.source) return { updated: false, message: `Not updated: the workspace is on ${x.repo.branch ?? 'a detached HEAD'}, not the ${x.words.short} branch ${info.source}.` }
+      const res = updateCheckout(x.run, x.repo.root, x.repo.branch, head, info.fork ? null : `${x.remote.name}/${info.source}`)
       orca.log(`mr.updateCheckout: ${res.message}`)
       return { updated: res.ok, message: res.message }
     }) as never
@@ -304,9 +329,9 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       let mrText = { title: m.mr?.title ?? `Branch compared with ${m.refs.base.slice(0, 8)}`, description: '' }
       if (m.mr) {
         try {
-          const x = await gitlabFor({ workspaceId: input.workspaceId, mr: m.mr.iid })
-          const raw = x.g.get(GL.mrPath(x.project, x.iid)) as { title?: string; description?: string | null }
-          mrText = { title: raw?.title ?? mrText.title, description: raw?.description ?? '' }
+          const x = await hostFor({ workspaceId: input.workspaceId, mr: m.mr.iid })
+          const req = x.p.getRequest(x.iid)
+          mrText = { title: req.title || mrText.title, description: req.description ?? '' }
         } catch {
           // the title alone
         }
@@ -381,9 +406,9 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     const repo = resolveRepo(ws.path, run)
     const mode = ['auto', 'mr', 'branch'].includes(String(input?.mode)) ? String(input?.mode) : 'auto'
     const mr = Number.isInteger(input?.mr) && (input!.mr as number) > 0 ? (input!.mr as number) : null
-    const remote = gitlabRemote(repo.root, run)
+    const remote = findRemote(repo.root, run, (await c.remoteOpts?.()) ?? {})
     const slug = (x: string) => x.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'review'
-    const name = `${slug(remote?.projectPath.split('/').pop() ?? nodePath.basename(repo.root))}-${mr ? `mr${mr}` : `branch-${slug(repo.branch ?? 'head')}`}.spyhop`
+    const name = `${slug(remote?.projectPath.split('/').pop() ?? nodePath.basename(repo.root))}-${mr ? `${remote?.provider === 'github' ? 'pr' : 'mr'}${mr}` : `branch-${slug(repo.branch ?? 'head')}`}.spyhop`
     // inside the workspace (Orca opens files of a workspace), in a folder that ignores itself
     const dir = nodePath.join(ws.path, '.spyhop')
     fs.mkdirSync(dir, { recursive: true })
@@ -431,7 +456,7 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       // the checkout's file may not be the MR head's version (checkout behind, local edits, other branch)
       if (res.opened && head && /^[0-9a-f]{7,40}$/.test(head)) {
         const diff = differsFromRev(run, root, head, rel)
-        if (diff) Object.assign(res, { differs: true, message: `${res.message} Note: the file in your checkout differs from the MR head version (${head.slice(0, 8)}), so lines may not match the diff.` })
+        if (diff) Object.assign(res, { differs: true, message: `${res.message} Note: the file in your checkout differs from the head version (${head.slice(0, 8)}), so lines may not match the diff.` })
       }
       orca.log(`mr.openFile ${rel}${line ? `:${line}` : ''}: ${res.opened ? `opened via ${res.via}` : `failed (${res.code}): ${res.message}`}`)
       return res

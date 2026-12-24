@@ -6,10 +6,12 @@
 //
 // Usage: node tools/render.mjs --demo | --workspace <dir> [--mr <iid>] [--label name] [--out dir] [--theme light|dark]
 //          [--branch] [--focus-tests] [--puppeteer <node_modules dir with puppeteer>] [--shots overview,narrow,file,symbol,dark]
-//          [--review] [--select] [--risk mock|real|show] [--risk-out <file.json>] [--risk-file <path part>] [--risk-split] [--cache-from <dir>] [--plugin <dir>] [--resize] [--tags] [--popout] [--tab] [--panel-doc] [--ws-fail]
+//          [--github] [--review] [--select] [--risk mock|real|show] [--risk-out <file.json>] [--risk-file <path part>] [--risk-split] [--cache-from <dir>] [--plugin <dir>] [--resize] [--tags] [--popout] [--tab] [--panel-doc] [--ws-fail]
 // --demo builds the made-up demo repository of tools/demo-repo.mjs in a temp folder and answers
 // GitLab from its mock MR !42 (no network, no real workspaces listed); without it the stand-in host
 // lists Orca's real workspaces (`orca worktree list`) and GitLab GETs go to glab.
+// --demo --github: the same demo as GitHub PR #42 on a fictional github.example.com, answered by the
+// mocked gh of test/github.ts (pending review, threads, submit, resolve all in memory).
 // Read-only on GitLab: every glab call that is not a GET (and every draft_notes call) is answered by
 // an in-memory fake here, so drafts, publish and resolve are exercised without touching a real MR.
 // `--risk real` runs the real `claude -p` (sends the diff to Anthropic); `mock` answers locally.
@@ -32,13 +34,15 @@ const opt = (n, d) => {
   return i >= 0 ? argv[i + 1] : d
 }
 const demoMode = argv.includes('--demo')
-const { makeDemoRepo, demoGitlab, DEMO, DEMO_RISK } = await import(pathToFileURL(path.join(here, 'demo-repo.mjs')).href)
-const demo = demoMode ? makeDemoRepo(fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-demo-')) + '/bookshelf') : null
+const { makeDemoRepo, demoGitlab, demoGithub, DEMO, DEMO_RISK } = await import(pathToFileURL(path.join(here, 'demo-repo.mjs')).href)
+const githubMode = argv.includes('--github')
+if (githubMode && !demoMode) throw new Error('--github needs --demo (a real GitHub workspace is not driven by the harness)')
+const demo = demoMode ? makeDemoRepo(fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-demo-')) + '/bookshelf', { provider: githubMode ? 'github' : 'gitlab' }) : null
 const demoAnswer = demo ? demoGitlab(demo) : null
 const wsPath = demo ? demo.root : path.resolve(opt('workspace', process.cwd()))
 const theme = opt('theme', 'light')
 const mr = opt('mr', null)
-const label = opt('label', demo ? `demo-${theme}` : mr ? `mr-${mr}` : path.basename(wsPath))
+const label = opt('label', demo ? `demo-${githubMode ? 'gh-' : ''}${theme}` : mr ? `mr-${mr}` : path.basename(wsPath))
 const outDir = path.resolve(opt('out', path.join(pluginDir, '.orca', 'shots')))
 const shots = new Set(opt('shots', 'overview,narrow,file,symbol,dark').split(','))
 const ppDir = opt('puppeteer', process.env.PUPPETEER_DIR ?? path.join(process.cwd(), 'node_modules'))
@@ -54,7 +58,17 @@ const { makeRun } = await import(pathToFileURL(path.join(pluginDir, 'src', 'core
 // ---------- GitLab writes never leave this process ----------
 const realRun = makeRun()
 const fake = { drafts: [], published: [], writes: [], nextId: 900001 }
+// --github: a mocked gh answers everything GitHub (reads and the pending review's writes)
+const ghMock = githubMode ? (await import(pathToFileURL(path.join(pluginDir, 'test', 'github.ts')).href)).mockGithub(realRun, demoGithub(demo).pr, { viewer: 'you', threads: demoGithub(demo).threads, issueComments: demoGithub(demo).issueComments }) : null
+worker.deps.ghHosts = new Set()
+const fakeDrafts = () => (ghMock ? ghMock.state.comments.length + (ghMock.state.reviews.some((r) => r.state === 'PENDING' && r.body) ? 1 : 0) : fake.drafts.length)
+const fakeWrites = () =>
+  ghMock
+    ? ghMock.writes().map((w) => (w.kind === 'rest' ? `${w.method} ${w.endpoint}${w.body?.event ? ` ${w.body.event}` : ''}` : `graphql ${w.op}${w.vars?.input?.path ? ` ${w.vars.input.path}${w.vars.input.subjectType === 'FILE' ? ' (file)' : ` ${w.vars.input.startSide ? `${w.vars.input.startSide}:${w.vars.input.startLine}-` : ''}${w.vars.input.side}:${w.vars.input.line}`}` : ''}`))
+    : fake.writes.map((w) => `${w.method} ${w.endpoint.replace(/^projects\/[^/]+/, 'projects/…')}${w.body?.position ? ` ${w.body.position.position_type}:${w.body.position.old_path === w.body.position.new_path ? '' : w.body.position.old_path + '→'}${w.body.position.new_path} old=${w.body.position.old_line ?? '-'} new=${w.body.position.new_line ?? '-'}${w.body.position.line_range ? ' range' : ''}` : ''}`)
 worker.deps.run = (cmd, args, cwd) => {
+  if (ghMock && (cmd === 'gh' || (cmd === 'git' && args[0] === 'fetch'))) return ghMock.run(cmd, args, cwd)
+  if (cmd === 'gh') throw new Error('harness: gh is only mocked with --demo --github')
   // the demo has no remote to fetch from: a fetch "succeeds" with nothing new
   if (demo && cmd === 'git' && args[0] === 'fetch') return ''
   if (cmd !== 'glab') return realRun(cmd, args, cwd)
@@ -622,8 +636,12 @@ try {
     await page.click('#reviewBtn')
     await page.click('#generalBtn')
     await page.type('[data-page="review"] [data-composer] textarea', 'Harness general comment.')
+    const before = await page.$$eval('#draftList .draft', (d) => d.length)
     await page.click('[data-page="review"] [data-cm-save]')
-    await page.waitForFunction(() => document.querySelectorAll('#draftList .draft').length >= 3, { timeout: 30000 })
+    // wait for this save to land (the list may already hold three drafts)
+    await page.waitForFunction((n) => document.querySelectorAll('#draftList .draft').length > n && !document.querySelector('[data-page="review"] [data-composer]'), { timeout: 30000 }, before)
+    // the list may be scrolled to the selected row: bring the first Edit out from under the sticky tabs
+    await page.$eval('#draftList [data-edit-draft]', (b) => b.scrollIntoView({ block: 'center' }))
     const firstEdit = await page.$('#draftList [data-edit-draft]')
     await firstEdit.click()
     await page.$eval('[data-page="review"] [data-composer] textarea', (t) => (t.value = ''))
@@ -634,7 +652,7 @@ try {
     await page.waitForSelector('#modal:not([hidden])')
     await page.click('#modalOk')
     await wait(800)
-    result.draftsBeforeSubmit = fake.drafts.length
+    result.draftsBeforeSubmit = fakeDrafts()
     result.submitLabel = await page.$eval('#submitReview', (e) => e.textContent)
     await shot('review-tab')
     await page.click('#submitReview')
@@ -644,17 +662,20 @@ try {
     await shot('confirm-publish')
     await page.click('#modalOk')
     await wait(1200)
-    result.published = { reviewMsg: await page.$eval('#reviewMsg', (e) => e.innerText), drafts: fake.drafts.length, fakePublished: fake.published.length }
+    result.published = { reviewMsg: await page.$eval('#reviewMsg', (e) => e.innerText), drafts: fakeDrafts(), fakePublished: ghMock ? ghMock.state.submitted.length : fake.published.length }
     // resolve a thread (fake PUT) when there is one
     const res = await page.$('[data-resolve]')
     if (res) {
+      await res.evaluate((b) => b.scrollIntoView({ block: 'center' }))
       await res.click()
       await page.waitForSelector('#modal:not([hidden])')
+      result.resolveConfirm = await page.$eval('#modalBody', (e) => e.innerText.split('\n')[0])
       await page.click('#modalOk')
       await wait(800)
+      result.resolveMsg = await page.$eval('#reviewMsg', (e) => e.innerText)
     }
     await page.click('#pClose')
-    result.writes = fake.writes.map((w) => `${w.method} ${w.endpoint.replace(/^projects\/[^/]+/, 'projects/…')}${w.body?.position ? ` ${w.body.position.position_type}:${w.body.position.old_path === w.body.position.new_path ? '' : w.body.position.old_path + '→'}${w.body.position.new_path} old=${w.body.position.old_line ?? '-'} new=${w.body.position.new_line ?? '-'}${w.body.position.line_range ? ' range' : ''}` : ''}`)
+    result.writes = fakeWrites()
     await page.click('[data-tab="order"]')
   }
 
@@ -983,5 +1004,6 @@ try {
   fs.rmSync(worker.deps.cacheDir, { recursive: true, force: true })
 }
 result.glabWritesFaked = fake.writes.length
+if (ghMock) result.ghWritesFaked = ghMock.writes().length
 console.log(JSON.stringify(result, null, 1))
 process.exit(result.errors.length || result.external.length ? 1 : 0)

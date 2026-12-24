@@ -1,9 +1,9 @@
 {
   "name": "orca-spyhop",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
-  "description": "Spyhop: rise above the diff. An Orca plugin for reviewing GitLab merge requests as a map.",
+  "description": "Spyhop: rise above the diff. An Orca plugin for reviewing GitLab merge requests and GitHub pull requests as a map.",
   "license": "MIT",
   "homepage": "https://flock-community.github.io/orca-spyhop/",
   "repository": {

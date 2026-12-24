@@ -14,6 +14,8 @@ export type MrInfo = {
   author: string | null
   projectId: number | null
   projectPath: string
+  /** Which host the request is on (absent in models cached before 0.8: GitLab). */
+  provider?: 'gitlab' | 'github'
 }
 
 export type BuildInput = {

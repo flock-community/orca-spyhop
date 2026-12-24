@@ -1,8 +1,9 @@
 // Which Orca workspaces the panel can review: local folders that are Git work trees with a commit,
-// grouped by project, with the open GitLab MR of their branch when glab can tell (GET only).
+// grouped by project, with the open GitLab MR or GitHub PR of their branch when glab / gh can tell (GET only).
 import fs from 'node:fs'
 import type { Run } from './exec.ts'
-import { gitlabRemote, type Remote } from './load.ts'
+import { findRemote, providerFor, type Remote, type RemoteOptions } from './load.ts'
+import type { ProviderKind } from './provider.ts'
 
 export type WorkspaceRow = {
   id: string
@@ -22,16 +23,14 @@ export type GitWorkspace = {
   root: string
   branch: string | null
   lastActivityAt: number | null
-  remote: { host: string; projectPath: string } | null
+  remote: { host: string; projectPath: string; provider: ProviderKind | null; name?: string; headOwners?: string[] } | null
 }
-
-const NOT_GITLAB = /(^|\.)(github\.com|bitbucket\.org)$/i
 
 export type OpenMr = { iid: number; title: string; target: string }
 
 /** Local rows whose folder is inside a Git work tree with at least one commit. Bot homes and other
  *  plain folders drop out. */
-export function gitWorkspaces(rows: WorkspaceRow[], run: Run): GitWorkspace[] {
+export function gitWorkspaces(rows: WorkspaceRow[], run: Run, opts: RemoteOptions = {}): GitWorkspace[] {
   const out: GitWorkspace[] = []
   for (const w of rows) {
     if (w.hostId && w.hostId !== 'local') continue
@@ -47,7 +46,7 @@ export function gitWorkspaces(rows: WorkspaceRow[], run: Run): GitWorkspace[] {
     if (!root) continue
     let remote: Remote | null = null
     try {
-      remote = gitlabRemote(root, run)
+      remote = findRemote(root, run, opts)
     } catch {
       remote = null
     }
@@ -59,35 +58,24 @@ export function gitWorkspaces(rows: WorkspaceRow[], run: Run): GitWorkspace[] {
       root,
       branch: ref && ref !== 'HEAD' ? ref : null,
       lastActivityAt: w.status?.lastActivityAt ?? null,
-      remote: remote ? { host: remote.host, projectPath: remote.projectPath } : null
+      remote: remote ? { host: remote.host, projectPath: remote.projectPath, provider: remote.provider ?? null, name: remote.name, ...(remote.headOwners ? { headOwners: remote.headOwners } : {}) } : null
     })
   }
   return out
 }
 
-type RawListMr = { iid: number; title: string; source_branch: string; target_branch: string }
-
-/** Open MRs by source branch, one paged `glab api` list per GitLab project. Failures leave a project out. */
+/** Open requests by source branch, one paged list per GitLab or GitHub project (glab / gh, GET only).
+ *  Other hosts are skipped, not reported; a failed lookup leaves its project out. */
 export function openMrsByProject(list: GitWorkspace[], run: Run, maxPages = 3): { byKey: Map<string, Map<string, OpenMr>>; failed: string[] } {
   const byKey = new Map<string, Map<string, OpenMr>>()
   const failed: string[] = []
   const seen = new Map<string, GitWorkspace>()
-  // glab only speaks GitLab: skip GitHub and Bitbucket remotes rather than report them as failures
-  for (const w of list) if (w.remote && w.branch && !NOT_GITLAB.test(w.remote.host)) seen.set(`${w.remote.host}/${w.remote.projectPath}`, w)
+  for (const w of list) if (w.remote?.provider && w.branch) seen.set(`${w.remote.host}/${w.remote.projectPath}`, w)
   for (const [key, w] of seen) {
-    const map = new Map<string, OpenMr>()
     try {
-      for (let page = 1; page <= maxPages; page++) {
-        const endpoint = `projects/${encodeURIComponent(w.remote!.projectPath)}/merge_requests?state=opened&per_page=100&page=${page}`
-        const rows = JSON.parse(run('glab', ['api', '--hostname', w.remote!.host, endpoint], w.root)) as RawListMr[]
-        if (!Array.isArray(rows)) break
-        for (const r of rows) {
-          const prev = map.get(r.source_branch)
-          if (!prev || r.iid > prev.iid) map.set(r.source_branch, { iid: r.iid, title: r.title, target: r.target_branch })
-        }
-        if (rows.length < 100) break
-      }
-      byKey.set(key, map)
+      const r = w.remote!
+      const p = providerFor({ name: r.name ?? 'origin', url: '', host: r.host, projectPath: r.projectPath, provider: r.provider, headOwners: r.headOwners }, run, w.root)
+      if (p) byKey.set(key, p.listOpen(maxPages))
     } catch {
       failed.push(key)
     }

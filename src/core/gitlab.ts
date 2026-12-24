@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { ReviewError, type Run } from './exec.ts'
 import type { DiffLine, ModelFile } from './types.ts'
+import type { NewDraft, OpenRequest, Provider, RequestInfo } from './provider.ts'
 
 export type DiffRefs = { base_sha: string; start_sha: string; head_sha: string }
 export type GlabApi = {
@@ -89,6 +90,10 @@ export type Discussion = {
   resolved: boolean
   position: Position | null
   notes: Note[]
+  /** false: shown, but there is nothing to reply to (GitHub conversation comments). */
+  canReply?: boolean
+  /** Set by hosts that say so themselves (GitHub); else the panel compares head SHAs. */
+  outdated?: boolean
 }
 export type Draft = {
   id: number
@@ -97,6 +102,7 @@ export type Draft = {
   replyTo: string | null
   resolveDiscussion: boolean
 }
+
 
 type RawNote = {
   id: number
@@ -251,4 +257,120 @@ export function whereText(p: Position | null, replyTo?: string | null): string {
   const start = range?.start ? range.start.new_line ?? range.start.old_line : null
   const side = p.new_line == null && p.old_line != null ? ' (old)' : ''
   return `${file}:${start && start !== end ? `${start}-` : ''}${end ?? '?'}${side}`
+}
+
+// ---------- the provider ----------
+
+type RawMr = {
+  iid: number
+  title: string
+  description?: string | null
+  web_url: string
+  source_branch: string
+  target_branch: string
+  state: string
+  draft?: boolean
+  work_in_progress?: boolean
+  author?: { username?: string }
+  project_id?: number
+  diff_refs?: { base_sha: string; head_sha: string; start_sha: string } | null
+  source_project_id?: number
+  target_project_id?: number
+}
+type RawListMr = { iid: number; title: string; source_branch: string; target_branch: string }
+
+export const isFork = (mr: { source_project_id?: number; target_project_id?: number; project_id?: number }) => mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
+
+/** GitLab through glab: every call is for `projectPath` on `host`. */
+export function gitlabProvider(run: Run, cwd: string, host: string, projectPath: string): Provider {
+  const g = makeGlab(run, cwd, host)
+  const getRaw = (iid: number): RawMr => {
+    try {
+      return g.get(mrPath(projectPath, iid)) as RawMr
+    } catch (e) {
+      const msg = String((e as Error).message)
+      if (/404/.test(msg)) throw new ReviewError('mr_not_found', `MR !${iid} was not found in ${projectPath} on ${host}.`)
+      throw new ReviewError('glab_failed', `glab could not read MR !${iid}: ${msg}`, 'Check `glab auth status` for this GitLab host.')
+    }
+  }
+  return {
+    kind: 'gitlab',
+    events: ['COMMENT'],
+    openForBranch(branch) {
+      const list = g.get(`projects/${enc(projectPath)}/merge_requests?state=opened&source_branch=${enc(branch)}&per_page=20`)
+      return Array.isArray(list) ? (list as RawListMr[]).map((m) => ({ iid: m.iid, title: m.title, target: m.target_branch })) : []
+    },
+    getRequest(iid) {
+      const mr = getRaw(iid)
+      const r = mr.diff_refs
+      if (!r?.base_sha || !r.head_sha) throw new ReviewError('no_diff_refs', `MR !${mr.iid} has no diff refs yet (GitLab is still preparing it). Try again shortly.`)
+      return {
+        number: mr.iid,
+        title: mr.title,
+        description: mr.description ?? '',
+        author: mr.author?.username ?? null,
+        url: mr.web_url,
+        state: mr.state,
+        draft: !!(mr.draft ?? mr.work_in_progress),
+        source: mr.source_branch,
+        target: mr.target_branch,
+        projectId: mr.project_id ?? null,
+        fork: isFork(mr),
+        refs: { base_sha: r.base_sha, start_sha: r.start_sha, head_sha: r.head_sha }
+      } satisfies RequestInfo
+    },
+    finishRefs: (info) => ({ base_sha: info.refs.base_sha!, start_sha: info.refs.start_sha, head_sha: info.refs.head_sha }),
+    currentRefs: (iid) => currentRefs(g, projectPath, iid),
+    listOpen(maxPages = 3) {
+      const map = new Map<string, OpenRequest>()
+      for (let page = 1; page <= maxPages; page++) {
+        const rows = g.get(`projects/${enc(projectPath)}/merge_requests?state=opened&per_page=100&page=${page}`) as RawListMr[]
+        if (!Array.isArray(rows)) break
+        for (const r of rows) {
+          const prev = map.get(r.source_branch)
+          if (!prev || r.iid > prev.iid) map.set(r.source_branch, { iid: r.iid, title: r.title, target: r.target_branch })
+        }
+        if (rows.length < 100) break
+      }
+      return map
+    },
+    fetchPlan: (info, remote) => ({
+      branches: info.fork ? [info.target] : [info.source, info.target],
+      requestRef: { src: `refs/merge-requests/${info.number}/head`, dst: `refs/remotes/${remote}/merge-requests/${info.number}` }
+    }),
+    listThreads: (iid) => listDiscussions(g, projectPath, iid),
+    listDrafts: (iid) => listDrafts(g, projectPath, iid),
+    createDraft(iid, d: NewDraft) {
+      if (d.kind === 'general') return { draft: createDraft(g, projectPath, iid, { note: d.note }), warning: null }
+      if (d.kind === 'reply') return { draft: createDraft(g, projectPath, iid, { note: d.note, in_reply_to_discussion_id: d.threadId, ...(d.resolve ? { resolve_discussion: true } : {}) }), warning: null }
+      if (d.kind === 'file') {
+        try {
+          return { draft: createDraft(g, projectPath, iid, { note: d.note, position: filePosition(d.refs, d.paths) }), warning: null }
+        } catch (e) {
+          const err = glabError(e, 'GitLab refused a file comment')
+          if (err.code !== 'gitlab_rejected') throw err
+          // older GitLab without file-level positions: a general comment naming the file
+          const draft = createDraft(g, projectPath, iid, { note: `**\`${d.paths.new_path}\`**\n\n${d.note}` })
+          return { draft, warning: `This GitLab does not take whole-file comments (${err.message}); saved as a general comment that names the file.` }
+        }
+      }
+      try {
+        return { draft: createDraft(g, projectPath, iid, { note: d.note, position: textPosition(d.refs, d.paths, d.start, d.end) }), warning: null }
+      } catch (e) {
+        throw glabError(e, 'GitLab refused the draft comment')
+      }
+    },
+    updateDraft: (iid, id, note) => updateDraft(g, projectPath, iid, id, { note }),
+    deleteDraft: (iid, id) => deleteDraft(g, projectPath, iid, id),
+    submit(iid, event) {
+      if (event !== 'COMMENT') throw new ReviewError('bad_event', 'GitLab reviews are published as comments; approve the MR on GitLab itself.')
+      publishDrafts(g, projectPath, iid)
+      return { warnings: [] }
+    },
+    setResolved(iid, id, resolved) {
+      setResolved(g, projectPath, iid, id, resolved)
+    },
+    validThreadId: (id) => /^[0-9a-f]+$/.test(id),
+    error: glabError
+  }
 }

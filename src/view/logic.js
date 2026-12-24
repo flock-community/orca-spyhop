@@ -413,7 +413,7 @@ export function fileBodyHtml(m, f, dopts = {}) {
   } else if (f.lang === 'ts' && m.data.symbols === false && f.status !== 'unchanged') h += `<p class="hint">Files-only view: no TypeScript compiler was found, so symbols and imports are not shown.</p>`
   else if (f.lang !== 'ts' && f.status !== 'unchanged') h += `<p class="hint">${esc(String(f.lang).toUpperCase())} file — shown with line counts only (no symbol analysis).</p>`
   h += relatedHtml(m, f)
-  if (f.status === 'unchanged') h += `<p class="hint">This file is not changed by the MR. It is shown because a changed file imports it.</p>`
+  if (f.status === 'unchanged') h += `<p class="hint">This file is not changed by the ${hostWords(m.data?.mr?.provider).short}. It is shown because a changed file imports it.</p>`
   else h += `<h3>Diff</h3>${dopts.top ?? ''}${f.binary ? '<p class="hint">Binary file.</p>' : diffTable(f, null, dopts)}`
   return h
 }
@@ -510,9 +510,23 @@ export function legendHtml(withRisk = false) {
   return `<span><span class="sw" style="background:var(--add)"></span>added</span><span><span class="sw" style="background:var(--chg)"></span>changed</span><span><span class="sw" style="background:var(--del)"></span>deleted</span><span><span class="sw" style="background:var(--ren)"></span>renamed</span><span><span class="sw" style="background:var(--unc)"></span>unchanged (imported)</span><span>${line('')} import</span><span>${line('5 3')} type import</span><span>${line('8 2 2 2')} re-export</span><span>${line('1 3', 'var(--edge)', 1.8)} template/style</span><span>${line('', 'var(--ren)')} uses selector</span>${withRisk ? '<span><span class="sw risk-sw-high"></span>high risk</span><span><span class="sw risk-sw-medium"></span>medium risk</span>' : ''}<span><span class="cm-badge-sw">💬</span> open / ✓ resolved threads</span><span class="hint">Arrow: importer → imported · #n review order · click selects (Esc / empty click clears) · wheel zoom, drag pan</span>`
 }
 
+// ---------- code host words ----------
+/**
+ * What GitLab and GitHub call things: merge request MR !7, pull request PR #7. Unknown: GitLab's
+ * (models cached before 0.8 have no provider and were all GitLab).
+ * @param {string|null|undefined} provider
+ */
+export function hostWords(provider) {
+  return provider === 'github'
+    ? { host: 'GitHub', request: 'pull request', short: 'PR', sign: '#', cli: 'gh', drafts: 'a pending review' }
+    : { host: 'GitLab', request: 'merge request', short: 'MR', sign: '!', cli: 'glab', drafts: 'draft notes' }
+}
+/** `!7` (GitLab) or `#7` (GitHub). @param {string|null|undefined} provider @param {number|string|null|undefined} n */
+export const reqRef = (provider, n) => `${hostWords(provider).sign}${n ?? '?'}`
+
 // ---------- workspace picker ----------
 /**
- * @typedef {{ id: string, name: string, project: string, path: string, branch: string|null, lastActivityAt: number|null, mr: {iid:number,title:string,target:string}|null }} PickWs
+ * @typedef {{ id: string, name: string, project: string, path: string, branch: string|null, lastActivityAt: number|null, provider?: string|null, mr: {iid:number,title:string,target:string}|null }} PickWs
  */
 
 /** Finds a workspace by id, or by folder when Orca's id changed. @param {PickWs[]} list @param {{id?:string|null,path?:string|null}|null|undefined} ref */
@@ -537,12 +551,12 @@ export function chooseWorkspace(list, opts) {
 }
 
 /** @param {PickWs} w @param {string} q */
-const wsMatches = (w, q) => !q || [w.name, w.branch ?? '', w.project, baseName(w.path), w.mr ? `!${w.mr.iid} ${w.mr.iid} ${w.mr.title}` : ''].some((x) => x.toLowerCase().includes(q))
+const wsMatches = (w, q) => !q || [w.name, w.branch ?? '', w.project, baseName(w.path), w.mr ? `${reqRef(w.provider, w.mr.iid)} ${w.mr.iid} ${w.mr.title}` : ''].some((x) => x.toLowerCase().includes(q))
 
 /** @param {PickWs|null|undefined} w */
 export function workspaceLabel(w) {
   if (!w) return 'Pick a workspace'
-  return `${w.name}${w.branch ? ` · ${w.branch}` : ''}${w.mr ? ` · !${w.mr.iid}` : ''}`
+  return `${w.name}${w.branch ? ` · ${w.branch}` : ''}${w.mr ? ` · ${reqRef(w.provider, w.mr.iid)}` : ''}`
 }
 
 /**
@@ -550,7 +564,7 @@ export function workspaceLabel(w) {
  * @param {PickWs[]} list @param {string} q @param {string|null} currentId @param {string|null} focusedId
  */
 export function workspaceMenuHtml(list, q, currentId, focusedId) {
-  const query = q.trim().toLowerCase().replace(/^!/, '')
+  const query = q.trim().toLowerCase().replace(/^[!#]/, '')
   /** @type {Map<string, PickWs[]>} */
   const groups = new Map()
   for (const w of [...list].sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))) {
@@ -563,7 +577,7 @@ export function workspaceMenuHtml(list, q, currentId, focusedId) {
   for (const [project, ws] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
     h += `<div class="ws-group"><div class="ws-proj">${esc(project)} <span class="hint">${ws.length}</span></div>`
     for (const w of ws)
-      h += `<button type="button" class="ws-item${w.id === currentId ? ' sel' : ''}" data-ws="${esc(w.id)}" title="${esc(w.path)}"><span class="ws-name">${esc(w.name)}</span>${w.mr ? ` <span class="badge ws-mr" title="${esc(w.mr.title)}">!${w.mr.iid}</span>` : ''}${w.id === focusedId ? ' <span class="hint">focused</span>' : ''}<span class="ws-branch mono">${esc(w.branch ?? '(detached)')}</span></button>`
+      h += `<button type="button" class="ws-item${w.id === currentId ? ' sel' : ''}" data-ws="${esc(w.id)}" title="${esc(w.path)}"><span class="ws-name">${esc(w.name)}</span>${w.mr ? ` <span class="badge ws-mr" title="${esc(`${hostWords(w.provider).short} ${reqRef(w.provider, w.mr.iid)}: ${w.mr.title}`)}">${reqRef(w.provider, w.mr.iid)}</span>` : ''}${w.id === focusedId ? ' <span class="hint">focused</span>' : ''}<span class="ws-branch mono">${esc(w.branch ?? '(detached)')}</span></button>`
     h += '</div>'
   }
   return h
@@ -615,12 +629,12 @@ export function fetchText(f) {
   return f.ok ? `fetched ${esc(f.what)} in ${(f.ms / 1000).toFixed(1)} s · ` : `<span class="st-deleted" title="${esc(f.error ?? '')}">fetch failed (using the clone as it is)</span> · `
 }
 
-/** The note when the workspace is on the MR branch but not at its head. @param {any} c */
-export function checkoutNoteHtml(c) {
+/** The note when the workspace is on the request's branch but not at its head. @param {any} c @param {string} [short] MR or PR */
+export function checkoutNoteHtml(c, short = 'MR') {
   if (!c || (!c.behind && !c.ahead)) return ''
-  if (!c.behind) return `<div class="note">Your checkout has ${c.ahead} local commit${c.ahead > 1 ? 's' : ''} that the MR head does not (not pushed yet?). Files open from your checkout.</div>`
+  if (!c.behind) return `<div class="note">Your checkout has ${c.ahead} local commit${c.ahead > 1 ? 's' : ''} that the ${short} head does not (not pushed yet?). Files open from your checkout.</div>`
   const n = `${c.behind} commit${c.behind > 1 ? 's' : ''}`
-  return `<div class="note behind">Your checkout is behind the MR head (${n}). ${c.canUpdate ? '<button class="small primary" id="updateCheckout" title="git merge --ff-only to the MR head: only a fast-forward, nothing local is lost">Update checkout</button>' : `<span class="hint">Cannot update here: ${esc(c.why)}.</span>`}</div>`
+  return `<div class="note behind">Your checkout is behind the ${short} head (${n}). ${c.canUpdate ? `<button class="small primary" id="updateCheckout" title="git merge --ff-only to the ${short} head: only a fast-forward, nothing local is lost">Update checkout</button>` : `<span class="hint">Cannot update here: ${esc(c.why)}.</span>`}</div>`
 }
 
 /** Orca theme variables captured for the pop-out window (it has no Orca tokens of its own). */

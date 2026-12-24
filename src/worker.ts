@@ -1,6 +1,7 @@
 // The plugin's worker: runs on this machine, reads the focused workspace's Git repo, finds its GitLab
-// MR with `glab api` (GET only), builds the review model with the workspace's own TypeScript and
-// hands it to the panel in chunks. It never writes to Git or GitLab and makes no other network calls.
+// MR (`glab api`) or GitHub PR (`gh api`), GET only, builds the review model with the workspace's own
+// TypeScript and hands it to the panel in chunks. Loading never writes to Git or the code host; the
+// review handlers (extras.ts) write only the person's own drafts, when the panel asks.
 import type { OrcaWorkerApi } from 'orca/worker'
 import './protocol.ts'
 import fs from 'node:fs'
@@ -22,14 +23,16 @@ import {
   chunkCount,
   chunkOf,
   defaultCacheDir,
-  gitlabRemote,
+  findRemote,
   findTypescript,
   INSTALL_HINT,
   makeModel,
   ModelCache,
   resolveRepo,
-  resolveTarget
+  resolveTarget,
+  type RemoteOptions
 } from './core/load.ts'
+import { hostMapFrom, WORDS } from './core/provider.ts'
 import { registerExtras } from './extras.ts'
 import { gitWorkspaces, mrFor, openMrsByProject, type GitWorkspace, type OpenMr, type WorkspaceRow } from './core/workspaces.ts'
 
@@ -48,6 +51,8 @@ export const deps: {
   popoutIdleMs?: number
   pluginRoot?: string
   orcaCli?: { exe: string | null; run: import('./core/open.ts').CliRun } | null
+  /** Hosts gh is logged in to (tests); default: read gh's hosts.yml. */
+  ghHosts?: Set<string>
 } = { run: null, cacheDir: undefined }
 
 const asError = (e: unknown): LoadError => {
@@ -128,14 +133,24 @@ export default function activate(orca0: OrcaWorkerApi): void {
 
   async function runner(): Promise<Run> {
     if (deps.run) return deps.run
-    let glabPath: string | null = null
+    let all: Record<string, unknown> = {}
     try {
-      const v = await orca.settings.get('glabPath')
-      glabPath = typeof v === 'string' && v.trim() ? v.trim() : null
+      all = ((await orca.settings.get()) ?? {}) as Record<string, unknown>
     } catch {
       // settings unavailable: use PATH
     }
-    return makeRun({ git: findBinary('git'), glab: findBinary('glab', glabPath) })
+    const pathOf = (k: string) => (typeof all[k] === 'string' && (all[k] as string).trim() ? (all[k] as string).trim() : null)
+    return makeRun({ git: findBinary('git'), glab: findBinary('glab', pathOf('glabPath')), gh: findBinary('gh', pathOf('ghPath')) })
+  }
+  /** Which host is GitLab or GitHub: the providerHosts setting, and the hosts gh is logged in to. */
+  async function remoteOpts(): Promise<RemoteOptions> {
+    let setting: unknown = ''
+    try {
+      setting = await orca.settings.get('providerHosts')
+    } catch {
+      // none mapped
+    }
+    return { hosts: hostMapFrom(setting).map, ...(deps.ghHosts ? { ghHosts: deps.ghHosts } : {}) }
   }
 
   orca.panels.handle('mr.load', async (input: LoadInput, ctx): Promise<LoadOutput> => {
@@ -153,7 +168,9 @@ export default function activate(orca0: OrcaWorkerApi): void {
       progress('Finding the workspace')
       ws = await resolveWorkspace(orca, input?.workspaceId)
       const repo = resolveRepo(ws.path, run)
-      const remote = gitlabRemote(repo.root, run)
+      const ropts = await remoteOpts()
+      const remote = findRemote(repo.root, run, ropts)
+      const words = WORDS[remote?.provider ?? 'gitlab']
       let baseRef = input?.baseRef ?? null
       if (!baseRef) {
         try {
@@ -163,7 +180,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
           // default base
         }
       }
-      progress(input?.mode === 'branch' ? 'Comparing with the default branch' : 'Asking GitLab for the merge request', remote ? `${remote.host}/${remote.projectPath}` : undefined)
+      progress(input?.mode === 'branch' || !remote?.provider ? 'Comparing with the default branch' : `Asking ${words.host} for the ${words.request}`, remote ? `${remote.host}/${remote.projectPath}` : undefined)
       let fetchTimeoutSec = 60
       try {
         const v = await orca.settings.get('fetchTimeoutSec')
@@ -173,6 +190,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
       }
       // fetch-only: the MR's branches (or the base) into remote-tracking refs, then check the SHAs
       const target = resolveTarget({ mode: input?.mode ?? 'auto', mr: input?.mr ?? null, baseRef }, repo, remote, run, {
+        ...ropts,
         fetch: deps.fetch !== false,
         timeoutMs: fetchTimeoutSec * 1000,
         onStage: (stage, detail) => progress(stage, detail)
@@ -225,7 +243,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
         ms: Date.now() - t0,
         workspace: ws,
         repo: { root: repo.root, branch: repo.branch, head: repo.headSha },
-        remote: remote ? { host: remote.host, projectPath: remote.projectPath } : null,
+        remote: remote ? { host: remote.host, projectPath: remote.projectPath, provider: remote.provider ?? null } : null,
         target: { mode: target.mode, base: target.base, head: target.head, mr: target.mr?.iid ?? null, ...(target.baseRef ? { baseRef: target.baseRef } : {}) },
         typescript: tsInfo ? { version: tsInfo.version, path: tsInfo.path, source: tsInfo.source, from: tsInfo.from } : null,
         notes: target.notes,
@@ -254,7 +272,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
     const run = await runner()
     const rows = await listRows()
     const now = Date.now()
-    if (input?.refresh || !gitCache || now - gitCache.at > 15_000) gitCache = { at: now, list: gitWorkspaces(rows, run) }
+    if (input?.refresh || !gitCache || now - gitCache.at > 15_000) gitCache = { at: now, list: gitWorkspaces(rows, run, await remoteOpts()) }
     // keep activity fresh even when the git check is cached
     const activity = new Map(rows.map((r) => [r.id, r.status?.lastActivityAt ?? null]))
     const list = gitCache.list.filter((w) => activity.has(w.id)).map((w) => ({ ...w, lastActivityAt: activity.get(w.id) ?? w.lastActivityAt }))
@@ -275,6 +293,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
         path: w.path,
         branch: w.branch,
         lastActivityAt: w.lastActivityAt,
+        provider: w.remote?.provider ?? null,
         mr: mrCache ? mrFor(w, mrCache.byKey) : null
       })),
       focusedId,
@@ -291,7 +310,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
   })
 
   const pluginRoot = deps.pluginRoot ?? nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..')
-  registerExtras(orca, { runner, cache, deps, resolveWorkspace, asError, pluginRoot, onLoaded: (fn) => loadedListeners.push(fn) })
+  registerExtras(orca, { runner, remoteOpts, cache, deps, resolveWorkspace, asError, pluginRoot, onLoaded: (fn) => loadedListeners.push(fn) })
 
   // ---------- pop out: the same view in a browser window, served on 127.0.0.1 ----------
   orca.panels.handle('mr.popout.open', (async (input: { workspaceId?: string | null; mode?: string; mr?: number | null; theme?: { mode?: string; tokens?: Record<string, string> } }) => {

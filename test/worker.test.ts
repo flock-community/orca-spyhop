@@ -188,7 +188,7 @@ test('mr.workspaces: only Git workspaces, grouped data with their open MR; a foc
     assert.equal(quick.mrsKnown, false)
     assert.equal(quick.focusedId, null, 'a bot home is never the focused Git workspace')
     const full = (await worker.request('mr.workspaces', { withMrs: true })) as any
-    assert.deepEqual(full.workspaces[0], { id, name: 'fixture', project: 'shop', path: fx.root, branch: fx.branch, lastActivityAt: 5, mr: { iid: 7, title: 'Shop items', target: 'master' } })
+    assert.deepEqual(full.workspaces[0], { id, name: 'fixture', project: 'shop', path: fx.root, branch: fx.branch, lastActivityAt: 5, provider: 'gitlab', mr: { iid: 7, title: 'Shop items', target: 'master' } })
     assert.equal(full.mrsKnown, true)
     assert.ok(g.calls.every((c) => c[0] === 'api' && !c.includes('-X')))
     assert.deepEqual(worker.refusals, [])

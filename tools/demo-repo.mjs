@@ -3,9 +3,12 @@
 // app on a fictional GitLab (gitlab.example.com/acme/bookshelf), with a base on master and a feature
 // branch whose MR !42 touches models, store, UI, routes, translations, e2e, config and dependencies,
 // so every map column and most change-kind tags show. `demoGitlab()` answers the GET calls the
-// worker makes for that MR (list, MR, discussions); nothing here talks to a network.
+// worker makes for that MR (list, MR, discussions). With `{ provider: 'github' }` the same repository
+// sits on a fictional GitHub Enterprise (github.example.com/acme/bookshelf) as PR #42, and
+// `demoGithub()` gives the PR and its review thread for a mocked gh (test/github.ts). Nothing here
+// talks to a network.
 //
-//   node tools/demo-repo.mjs <dir> [--typescript <typescript package dir>]
+//   node tools/demo-repo.mjs <dir> [--typescript <typescript package dir>] [--github]
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
@@ -13,6 +16,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const DEMO = { host: 'gitlab.example.com', projectPath: 'acme/bookshelf', iid: 42, branch: 'feat/reading-list-ratings', projectId: 101 }
+export const DEMO_GH = { host: 'github.example.com', projectPath: 'acme/bookshelf', number: 42 }
 
 const lines = (...l) => l.join('\n') + '\n'
 const BASE = {
@@ -351,7 +355,7 @@ export function makeDemoRepo(dir, opts = {}) {
   git(root, 'add', '-A')
   git(root, 'commit', '-q', '-m', 'Rate books on the reading list')
   const head = git(root, 'rev-parse', 'HEAD')
-  git(root, 'remote', 'add', 'origin', `git@${DEMO.host}:${DEMO.projectPath}.git`)
+  git(root, 'remote', 'add', 'origin', opts.provider === 'github' ? `git@${DEMO_GH.host}:${DEMO_GH.projectPath}.git` : `git@${DEMO.host}:${DEMO.projectPath}.git`)
   git(root, 'update-ref', 'refs/remotes/origin/master', base)
   git(root, 'update-ref', `refs/remotes/origin/${DEMO.branch}`, head)
   fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), 'node_modules/\n')
@@ -394,6 +398,29 @@ export function demoGitlab(repo) {
   }
 }
 
+/** The demo as GitHub PR #42: the pull request and its one review thread, for a mocked gh. */
+export function demoGithub(repo) {
+  const web = `https://${DEMO_GH.host}/${DEMO_GH.projectPath}`
+  const pr = {
+    number: DEMO_GH.number, node_id: 'PR_demo42', title: 'Rate books on the reading list',
+    body: 'Readers can rate a book from one to five stars on its card. Adds a Favourites route that lists books rated four or more.\n\n- `Book.author` becomes `authors: string[]`\n- new `RatingStarsComponent`',
+    state: 'open', draft: false, html_url: `${web}/pull/${DEMO_GH.number}`, user: { login: 'alex-demo' },
+    head: { ref: DEMO.branch, sha: repo.head, label: `acme:${DEMO.branch}`, repo: { full_name: DEMO_GH.projectPath, owner: { login: 'acme' } } },
+    base: { ref: 'master', sha: repo.base, repo: { id: 101, full_name: DEMO_GH.projectPath } }
+  }
+  const threads = [
+    {
+      id: 'PRRT_demo1', isResolved: false, isOutdated: false, path: 'libs/bookshelf/store/src/lib/reading-list.store.ts', line: 11, startLine: null, diffSide: 'RIGHT', startDiffSide: null, subjectType: 'LINE',
+      comments: { nodes: [
+        { id: 'PRRC_demo1', databaseId: 8001, body: 'Is 400 pages the new threshold on purpose? The issue said 500.', createdAt: '2026-12-20T09:12:00Z', state: 'SUBMITTED', author: { login: 'robin-demo', name: 'Robin Demo' } },
+        { id: 'PRRC_demo2', databaseId: 8002, body: 'Yes, product asked for 400 in the last refinement.', createdAt: '2026-12-20T10:03:00Z', state: 'SUBMITTED', author: { login: 'alex-demo', name: 'Alex Demo' } }
+      ] }
+    }
+  ]
+  const issueComments = [{ id: 8100, body: 'Screenshots of the stars are in the issue.', created_at: '2026-12-19T16:40:00Z', user: { login: 'alex-demo' } }]
+  return { pr, threads, issueComments }
+}
+
 /** A mocked risk analysis of the demo MR (what `--risk mock` answers in --demo): made up, not a model's output. */
 export const DEMO_RISK = {
   summary: 'Two changes deserve a close look: the long-read threshold in the store moved, and Book.author became authors[], which breaks every reader of the old field.',
@@ -420,10 +447,11 @@ export const DEMO_RISK = {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = process.argv[2]
   if (!dir) {
-    console.error('usage: node tools/demo-repo.mjs <dir> [--typescript <dir>]')
+    console.error('usage: node tools/demo-repo.mjs <dir> [--typescript <dir>] [--github]')
     process.exit(1)
   }
   const i = process.argv.indexOf('--typescript')
-  const r = makeDemoRepo(path.resolve(dir), { typescript: i > 0 ? process.argv[i + 1] : undefined })
-  console.log(JSON.stringify({ ...r, ...DEMO }, null, 2))
+  const github = process.argv.includes('--github')
+  const r = makeDemoRepo(path.resolve(dir), { typescript: i > 0 ? process.argv[i + 1] : undefined, provider: github ? 'github' : 'gitlab' })
+  console.log(JSON.stringify({ ...r, ...DEMO, ...(github ? DEMO_GH : {}) }, null, 2))
 }

@@ -16,7 +16,7 @@
       <button id="pinBtn" class="icon" aria-pressed="false" title="Following the focused workspace (Git workspaces only). Click to pin this one.">📌</button>
     </div>
     <div id="wsMenu" class="ws-menu" hidden>
-      <input type="search" id="wsQ" placeholder="Search workspace, branch, project or !MR…" aria-label="Search workspaces" />
+      <input type="search" id="wsQ" placeholder="Search workspace, branch, project, !MR or #PR…" aria-label="Search workspaces" />
       <div id="wsList" role="listbox"></div>
       <div class="ws-foot hint"><span id="wsFoot"></span> <a id="wsRefresh">Refresh list</a></div>
     </div>
@@ -29,12 +29,12 @@
     </div>
     <div class="row source-row">
       <select id="mode" title="What to review">
-        <option value="auto">Branch's open MR</option>
-        <option value="mr">MR number</option>
+        <option value="auto">Branch's open MR / PR</option>
+        <option value="mr">MR / PR number</option>
         <option value="branch">Branch vs origin/master</option>
       </select>
-      <input id="mrNum" type="text" inputmode="numeric" placeholder="MR #" size="7" title="MR number (iid), such as 42" />
-      <button id="loadBtn" title="Load this MR">Load</button>
+      <input id="mrNum" type="text" inputmode="numeric" placeholder="number" size="7" title="Merge request (GitLab iid) or pull request (GitHub) number, such as 42" />
+      <button id="loadBtn" title="Load this merge or pull request">Load</button>
       <button id="refreshBtn" class="icon" title="Refresh (Alt-click: rebuild, ignoring the cache)">⟳</button>
     </div>
     <div class="row meta-row" id="where"></div>
@@ -60,28 +60,28 @@
     <div class="tabpage" data-page="symbols" hidden><div id="symList"></div></div>
     <div class="tabpage" data-page="review" hidden>
       <div class="review-bar">
-        <button id="submitReview" class="primary" disabled title="Publish all your draft comments on GitLab (asks first)">Submit review</button>
+        <button id="submitReview" class="primary" disabled title="Publish all your draft comments (asks first)">Submit review</button>
         <span id="draftCount" class="hint"></span>
         <span class="grow"></span>
-        <button id="reviewRefresh" class="icon" title="Reload drafts and threads from GitLab">⟳</button>
+        <button id="reviewRefresh" class="icon" title="Reload drafts and threads">⟳</button>
       </div>
-      <div class="hint">Comments are saved as GitLab <b>draft notes</b>: only you see them until you submit the review. Click a line number in a diff to comment on it (Shift-click: a range).</div>
+      <div class="hint" id="reviewHint">Comments are drafts (GitLab <b>draft notes</b>, a GitHub <b>pending review</b>): only you see them until you submit the review. Click a line number in a diff to comment on it (Shift-click: a range).</div>
       <div id="reviewMsg"></div>
       <h2>Your drafts</h2>
       <div id="draftList"></div>
       <h2>General comment</h2>
-      <div id="generalBox"><button id="generalBtn">Write a comment on the MR…</button></div>
+      <div id="generalBox"><button id="generalBtn">Write a general comment…</button></div>
       <h2>Threads</h2>
       <label class="chk"><input type="checkbox" id="showResolved" /> Show resolved threads</label>
       <div id="threadList"></div>
     </div>
     <div class="tabpage" data-page="risks" hidden>
       <div class="risk-bar">
-        <button id="riskRun" class="primary" title="Ask Claude (Anthropic) for a risk analysis of this MR's diff">Analyse risks</button>
+        <button id="riskRun" class="primary" title="Ask Claude (Anthropic) for a risk analysis of this diff">Analyse risks</button>
         <button id="riskCancel" hidden>Cancel</button>
         <span class="grow"></span>
       </div>
-      <div class="hint risk-notice">Only when you click: the MR title, description and diff (with columns, changed symbols and imports) are sent to <b>Claude (Anthropic)</b> through your local Claude Code login (<code>claude -p</code>, no tools). Model and limits: Settings → Spyhop.</div>
+      <div class="hint risk-notice">Only when you click: the MR / PR title, description and diff (with columns, changed symbols and imports) are sent to <b>Claude (Anthropic)</b> through your local Claude Code login (<code>claude -p</code>, no tools). Model and limits: Settings → Spyhop.</div>
       <div id="riskStatus"></div>
       <label class="chk"><input type="checkbox" id="onlyRisk" /> Map: only high / medium risk files</label>
       <div id="riskSummary"></div>
@@ -114,7 +114,7 @@
       <button id="zin" class="icon" title="Zoom in">＋</button><button id="zout" class="icon" title="Zoom out">－</button><button id="fit" title="Fit to screen">Fit</button>
       <button id="expandAll" title="Expand all groups">Expand</button><button id="collapseAll" title="Collapse all groups">Collapse</button>
       <span class="tb-gap"></span>
-      <button id="reviewBtn" title="Your draft comments and the MR's threads">💬 Review</button>
+      <button id="reviewBtn" title="Your draft comments and the threads">💬 Review</button>
       <button id="riskBtn" title="AI risk analysis (sends the diff to Claude, only when you ask)">⚠ Risks</button>
     </div>
     <svg id="graph" xmlns="http://www.w3.org/2000/svg" aria-label="Map of changed files">

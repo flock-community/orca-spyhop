@@ -42,7 +42,7 @@ const S = {
   pinned: false,
   /** The MR head the timer saw when it differs from the loaded one. @type {string|null} */ newHead: null,
   // ----- review comments -----
-  /** @type {{drafts:any[], discussions:any[], refs:any, draftsError:string|null}|null} */ review: null,
+  /** @type {{drafts:any[], discussions:any[], refs:any, draftsError:string|null, events?:string[]}|null} */ review: null,
   /** @type {string|null} */ reviewError: null,
   /** @type {Map<string,{open:number,resolved:number}>} */ counts: new Map(),
   /** The open comment box. @type {any} */ cm: null,
@@ -125,6 +125,11 @@ function showError(err, retry = null) {
   setState(`<div class="box err"><b>${V.esc(err.message)}</b>${hint ? `<div>${V.esc(hint)}</div>` : ''}<div class="hint">${V.esc(err.code)}</div>${retry ? '<div class="retry-row"><button class="small primary" id="retryBtn">Retry</button></div>' : ''}</div>`)
   if (retry) $('#retryBtn').onclick = retry
 }
+/** GitLab or GitHub for what is shown (or the picked workspace before it loads). */
+function provider() {
+  return S.m?.data.mr?.provider ?? S.load?.remote?.provider ?? S.workspaces.find((/** @type {any} */ w) => w.id === S.workspaceId)?.provider ?? null
+}
+const W = () => V.hostWords(provider())
 function headerHeight() {
   document.documentElement.style.setProperty('--header-h', `${$('#top').offsetHeight}px`)
 }
@@ -141,7 +146,7 @@ function renderWhere() {
     return
   }
   const ws = l.workspace
-  const target = l.target.mode === 'mr' ? `MR !${l.target.mr}` : `branch vs ${V.esc(l.target.baseRef ?? 'default branch')}`
+  const target = l.target.mode === 'mr' ? `${W().short} ${V.reqRef(provider(), l.target.mr)}` : `branch vs ${V.esc(l.target.baseRef ?? 'default branch')}`
   $('#where').innerHTML = `<span><b>${V.esc(ws?.name ?? '')}</b> · <code>${V.esc(l.repo.branch ?? '(detached)')}</code> · ${target} · base <code title="${V.esc(l.target.base)}">${V.shortSha(l.target.base)}</code> head <code title="${V.esc(l.target.head)}">${V.shortSha(l.target.head)}</code></span><span class="hint" title="${V.esc(l.typescript?.path ?? 'No TypeScript compiler found')}">${V.tsSourceText(l.typescript)} · ${V.fetchText(l.fetch)}${l.cached ? 'cached' : `built in ${(l.ms / 1000).toFixed(1)} s`}</span>`
 }
 function renderNotes() {
@@ -150,9 +155,9 @@ function renderNotes() {
   const alts = l?.alternatives ?? []
   $('#notes').innerHTML =
     notes.map((/** @type {string} */ n) => `<div class="note">${V.esc(n)}</div>`).join('') +
-    V.checkoutNoteHtml(l?.checkout ?? null) +
-    (S.newHead ? `<div class="note new-head">New commits on the MR (head ${V.shortSha(l?.target.head)} → ${V.shortSha(S.newHead)}). <button class="small primary" id="newHeadRefresh">Refresh</button></div>` : '') +
-    (alts.length ? `<div class="note alt">Other open MRs for this branch: ${alts.map((/** @type {any} */ a) => `<a data-mr="${a.iid}" title="${V.esc(a.title)}">!${a.iid} → ${V.esc(a.target)}</a>`).join('')}</div>` : '')
+    V.checkoutNoteHtml(l?.checkout ?? null, W().short) +
+    (S.newHead ? `<div class="note new-head">New commits on the ${W().short} (head ${V.shortSha(l?.target.head)} → ${V.shortSha(S.newHead)}). <button class="small primary" id="newHeadRefresh">Refresh</button></div>` : '') +
+    (alts.length ? `<div class="note alt">Other open ${W().short}s for this branch: ${alts.map((/** @type {any} */ a) => `<a data-mr="${a.iid}" title="${V.esc(a.title)}">${V.reqRef(provider(), a.iid)} → ${V.esc(a.target)}</a>`).join('')}</div>` : '')
   document.getElementById('updateCheckout')?.addEventListener('click', () => void doUpdateCheckout())
   document.getElementById('newHeadRefresh')?.addEventListener('click', () => {
     S.newHead = null
@@ -176,7 +181,7 @@ function renderTitle() {
     return
   }
   if (d.mr) {
-    $('#title').innerHTML = `<a id="mrLink" title="Open in the browser">!${d.mr.iid}</a> ${V.esc(d.mr.title)}`
+    $('#title').innerHTML = `<a id="mrLink" title="Open the ${W().request} on ${W().host} in the browser">${V.reqRef(provider(), d.mr.iid)}</a> ${V.esc(d.mr.title)}`
     $('#title').title = `${d.mr.title}\n${d.mr.source} → ${d.mr.target}${d.mr.author ? ` · @${d.mr.author}` : ''}`
     $('#mrLink').onclick = () => {
       const url = d.mr.url
@@ -213,7 +218,7 @@ async function load(opts = {}) {
     return
   }
   const my = ++S.seq
-  busy(S.mode === 'mr' ? `Loading MR !${S.mr ?? '?'}…` : 'Finding the merge request…')
+  busy(S.mode === 'mr' ? `Loading ${W().short} ${V.reqRef(provider(), S.mr)}…` : provider() ? `Finding the ${W().request}…` : 'Finding the merge or pull request…')
   $('#refreshBtn').setAttribute('disabled', '')
   try {
     const input = { workspaceId: S.workspaceId, mode: S.mode, mr: S.mode === 'mr' ? S.mr : null, force: !!opts.force }
@@ -860,7 +865,7 @@ function setOpenButton(/** @type {any} */ f, /** @type {number|null} */ line) {
   const b = /** @type {HTMLButtonElement} */ ($('#pOpen'))
   const can = f.status !== 'deleted'
   b.disabled = !can
-  b.title = can ? `Open ${f.path}${line ? ` at line ${line}` : ''} in Orca's editor` : 'The file is deleted in this MR'
+  b.title = can ? `Open ${f.path}${line ? ` at line ${line}` : ''} in Orca's editor` : `The file is deleted in this ${W().short}`
   b.textContent = line ? `Open in editor · L${line}` : 'Open in editor'
   b.onclick = () => void openInEditor(f, line)
 }
@@ -1006,7 +1011,7 @@ function drawDetail(/** @type {boolean} */ fresh = false) {
   $('#pBody').innerHTML = s ? V.symbolBodyHtml(f, s, o) : V.fileBodyHtml(S.m, f, o)
   $('#pBody').scrollTop = fresh ? 0 : scroll
   ;/** @type {HTMLButtonElement} */ ($('#pComment')).disabled = !S.m.data.mr || f.status === 'unchanged'
-  $('#pComment').title = S.m.data.mr ? 'Comment on the whole file (a draft until you submit the review)' : 'Comments need a GitLab MR (not the branch comparison)'
+  $('#pComment').title = S.m.data.mr ? 'Comment on the whole file (a draft until you submit the review)' : 'Comments need a merge or pull request (not the branch comparison)'
   renderSelNote()
   wireDetail(f, s)
 }
@@ -1087,7 +1092,7 @@ function wireLines(/** @type {any} */ f) {
 }
 function pickLine(/** @type {any} */ f, /** @type {{h:number,i:number}} */ at, /** @type {boolean} */ extend) {
   if (!S.m?.data.mr) {
-    $('#pMsg').textContent = 'Comments need a GitLab MR: this view compares a branch.'
+    $('#pMsg').textContent = 'Comments need a merge or pull request: this view compares a branch.'
     return
   }
   const line = f.hunks[at.h].lines[at.i]
@@ -1114,7 +1119,7 @@ function riskComment(/** @type {any} */ f, /** @type {number} */ k) {
   if (!p || !S.m?.data.mr) return
   const x = p.finding
   const prefill = [`**${x.title}**`, x.risk, x.check ? `Please check: ${x.check}` : ''].filter(Boolean).join('\n\n')
-  // the whole range (one hunk) as a GitLab line_range comment
+  // the whole range (one hunk) as one comment (GitLab line_range, GitHub start_line..line)
   const r = p.commentRange
   const at = r ? r.b : null
   if (S.detail?.fileId !== f.id) openFile(f.id)
@@ -1186,7 +1191,7 @@ function confirmModal(/** @type {string} */ html, /** @type {string} */ ok, dang
   })
 }
 
-// ---------- review: drafts and threads from GitLab ----------
+// ---------- review: drafts and threads from GitLab or GitHub ----------
 const mrRef = () => ({ workspaceId: S.load?.workspace?.id ?? S.workspaceId, mr: S.m?.data.mr?.iid })
 async function loadReview() {
   if (!S.m?.data.mr) {
@@ -1200,7 +1205,7 @@ async function loadReview() {
     const res = await orcaApi.plugin.request('mr.review.state', mrRef(), { timeoutMs: 60000 })
     if (key !== S.key) return
     if (!res?.ok) throw Object.assign(new Error(res?.error?.message ?? 'no answer'), { code: res?.error?.code })
-    S.review = { drafts: res.drafts, discussions: res.discussions, refs: res.refs, draftsError: res.draftsError }
+    S.review = { drafts: res.drafts, discussions: res.discussions, refs: res.refs, draftsError: res.draftsError, events: res.events ?? ['COMMENT'] }
     S.reviewError = null
   } catch (e) {
     if (key !== S.key) return
@@ -1217,7 +1222,7 @@ function reviewMsg(/** @type {string} */ text, /** @type {'ok'|'err'|''} */ kind
 function draftWhere(/** @type {any} */ d) {
   if (d.replyTo) return 'Reply to a thread'
   const p = d.position
-  if (!p) return 'General comment'
+  if (!p) return d.id < 0 && provider() === 'github' ? 'General comment (review summary)' : 'General comment'
   const file = p.new_path ?? p.old_path
   if (p.position_type === 'file') return `${file} (whole file)`
   return `${file}:${p.new_line ?? `${p.old_line} (old)`}`
@@ -1226,7 +1231,12 @@ function renderReview() {
   const r = S.review
   const n = r?.drafts.length ?? 0
   const has = !!S.m?.data.mr
-  $('#draftCount').textContent = !has ? 'Comments need a GitLab MR.' : S.reviewError ? '' : `${n} draft${n === 1 ? '' : 's'} pending`
+  $('#draftCount').textContent = !has ? 'Comments need a merge or pull request.' : S.reviewError ? '' : `${n} draft${n === 1 ? '' : 's'} pending`
+  $('#reviewHint').innerHTML = provider() === 'github'
+    ? 'Comments go into your <b>pending review</b> on GitHub: only you see them until you submit the review (GitHub keeps one pending review per person and PR, also the one you started on github.com). Click a line number in a diff to comment on it (Shift-click: a range).'
+    : 'Comments are saved as GitLab <b>draft notes</b>: only you see them until you submit the review. Click a line number in a diff to comment on it (Shift-click: a range).'
+  $('#submitReview').title = `Publish all your draft comments on ${W().host} (asks first)`
+  $('#reviewRefresh').title = `Reload drafts and threads from ${W().host}`
   ;/** @type {HTMLButtonElement} */ ($('#submitReview')).disabled = !n
   $('#submitReview').textContent = n ? `Submit review (${n})` : 'Submit review'
   $('#reviewBtn').textContent = n ? `💬 Review (${n})` : '💬 Review'
@@ -1256,11 +1266,11 @@ function renderReview() {
           })
           .join('')
       : '<p class="hint">No drafts. Click a line number in a file diff to start one.</p>')
-  $('#generalBox').innerHTML = S.cm?.kind === 'general' ? cmHtml('tab') : `<button id="generalBtn" ${has ? '' : 'disabled'}>Write a comment on the MR…</button>`
+  $('#generalBox').innerHTML = S.cm?.kind === 'general' ? cmHtml('tab') : `<button id="generalBtn" ${has ? '' : 'disabled'}>${provider() === 'github' ? 'Write a general comment (review summary)…' : `Write a comment on the ${W().short}…`}</button>`
   const gb = document.getElementById('generalBtn')
   if (gb)
     gb.onclick = () => {
-      S.cm = { kind: 'general', place: 'tab', label: 'General comment on the MR', text: '' }
+      S.cm = { kind: 'general', place: 'tab', label: `General comment on the ${W().short}`, text: '' }
       renderReview()
       focusComposer()
     }
@@ -1270,7 +1280,7 @@ function renderReview() {
   const resolved = r.discussions.filter((t) => t.resolved).length
   const open = r.discussions.filter((t) => t.resolvable && !t.resolved).length
   let h = `<div class="hint">${open} open, ${resolved} resolved${!S.showResolved && resolved ? ' (resolved hidden)' : ''}</div>`
-  if (general.length) h += `<h3 class="sub">On the MR</h3>${threadsHtml(general, 'tab')}`
+  if (general.length) h += `<h3 class="sub">On the ${W().short}</h3>${threadsHtml(general, 'tab')}`
   if (onFiles.length) {
     h += '<h3 class="sub">On files</h3>'
     for (const t of onFiles) {
@@ -1290,7 +1300,7 @@ function renderReview() {
       openFile(id)
       focusNode(id)
       const tid = /** @type {HTMLElement} */ (a).dataset.gotoThread
-      if (tid) requestAnimationFrame(() => $('#pBody').querySelector(`[data-thread="${tid}"]`)?.scrollIntoView({ block: 'center' }))
+      if (tid) requestAnimationFrame(() => $('#pBody').querySelector(`[data-thread="${CSS.escape(tid)}"]`)?.scrollIntoView({ block: 'center' }))
     }
   })
   wireThreads(page, 'tab', null)
@@ -1411,7 +1421,7 @@ async function resolveThread(/** @type {string} */ id, /** @type {boolean} */ re
   const t = S.review?.discussions.find((x) => x.id === id)
   const first = t?.notes[0]
   const ok = await confirmModal(
-    `<b>${resolved ? 'Resolve' : 'Reopen'} this thread on GitLab now?</b><p>This is not part of your draft review: it changes the thread for everyone at once.</p>${first ? `<div class="quote"><b>${V.esc(first.authorName ?? first.author ?? '')}</b>: ${V.esc(V.trunc(first.body, 300))}</div>` : ''}`,
+    `<b>${resolved ? 'Resolve' : 'Reopen'} this thread on ${W().host} now?</b><p>This is not part of your draft review: it changes the thread for everyone at once.</p>${first ? `<div class="quote"><b>${V.esc(first.authorName ?? first.author ?? '')}</b>: ${V.esc(V.trunc(first.body, 300))}</div>` : ''}`,
     resolved ? 'Resolve thread' : 'Reopen thread'
   )
   if (!ok) return
@@ -1426,13 +1436,16 @@ async function submitReview() {
   const pre = await orcaApi.plugin.request('mr.review.preview', { ...mrRef(), key: S.key }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   if (!pre?.ok) return reviewMsg(`Could not read your drafts: ${pre?.error?.message}`, 'err')
   if (!pre.items.length) return reviewMsg('No drafts to publish.')
-  const html = `<b>Publish ${pre.items.length} comment${pre.items.length > 1 ? 's' : ''} on !${S.m.data.mr.iid}?</b><p class="hint">Everyone on the MR will see ${pre.items.length > 1 ? 'them' : 'it'} and get notified. This is exactly what will be posted:</p>${pre.warnings.map((/** @type {string} */ w) => `<div class="note">${V.esc(w)}</div>`).join('')}<ol class="publish-list">${pre.items
+  const w = W()
+  const html = `<b>Publish ${pre.items.length} comment${pre.items.length > 1 ? 's' : ''} on ${w.short} ${V.reqRef(provider(), S.m.data.mr.iid)}?</b><p class="hint">Everyone on the ${w.short} will see ${pre.items.length > 1 ? 'them' : 'it'} and get notified. This is exactly what will be posted:</p>${pre.warnings.map((/** @type {string} */ x) => `<div class="note">${V.esc(x)}</div>`).join('')}<ol class="publish-list">${pre.items
     .map((/** @type {any} */ i) => `<li><div class="hint">${V.esc(i.where)}${i.outdated ? ' · <b>outdated position</b>' : ''}${i.resolve ? ' · resolves the thread' : ''}</div><div class="md quote">${R.md(i.note)}</div></li>`)
-    .join('')}</ol>`
+    .join('')}</ol>${R.submitEventHtml(pre.events ?? ['COMMENT'])}`
   if (!(await confirmModal(html, `Publish ${pre.items.length} comment${pre.items.length > 1 ? 's' : ''}`))) return
+  const event = /** @type {HTMLInputElement|null} */ ($('#modalBody').querySelector('[name="reviewEvent"]:checked'))?.value ?? 'COMMENT'
   $('#submitReview').setAttribute('disabled', '')
-  const res = await orcaApi.plugin.request('mr.review.publish', { ...mrRef(), key: S.key, ids: pre.items.map((/** @type {any} */ i) => i.id) }, { timeoutMs: 120000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
-  reviewMsg(res?.ok ? `Published ${res.published} comment${res.published > 1 ? 's' : ''} on GitLab.` : `Not published: ${res?.error?.message}`, res?.ok ? 'ok' : 'err')
+  const res = await orcaApi.plugin.request('mr.review.publish', { ...mrRef(), key: S.key, ids: pre.items.map((/** @type {any} */ i) => i.id), event }, { timeoutMs: 120000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  const as = event === 'APPROVE' ? ' and approved' : event === 'REQUEST_CHANGES' ? ', requesting changes' : ''
+  reviewMsg(res?.ok ? `Published ${res.published} comment${res.published > 1 ? 's' : ''} on ${w.host}${as}.${(res.warnings ?? []).length ? ` ${res.warnings.join(' ')}` : ''}` : `Not published: ${res?.error?.message}`, res?.ok ? ((res.warnings ?? []).length ? 'err' : 'ok') : 'err')
   await loadReview()
 }
 $('#submitReview').onclick = () => void submitReview()
@@ -1507,7 +1520,7 @@ async function runRisk() {
   if (!S.key || !S.m) return
   const info = await orcaApi.plugin.request('mr.risk.get', { key: S.key, workspaceId: S.load?.workspace?.id }, { timeoutMs: 30000 }).catch(() => null)
   const plan = info?.plan
-  const html = `<b>Send this MR to Claude for a risk analysis?</b><p>The MR title and description and the diff of <b>${plan?.files ?? '?'} files</b> (${plan ? Math.round(plan.chars / 1000) : '?'}k characters, ${plan?.chunks ?? '?'} call${plan?.chunks > 1 ? 's' : ''}), with their columns, changed symbols and imports, go to <b>Claude (Anthropic)</b>, model <code>${V.esc(info?.model ?? '')}</code>, through your local Claude Code login (<code>claude -p</code>, no tools). Nothing is posted to GitLab.</p>${
+  const html = `<b>Send this ${W().short} to Claude for a risk analysis?</b><p>The ${W().short} title and description and the diff of <b>${plan?.files ?? '?'} files</b> (${plan ? Math.round(plan.chars / 1000) : '?'}k characters, ${plan?.chunks ?? '?'} call${plan?.chunks > 1 ? 's' : ''}), with their columns, changed symbols and imports, go to <b>Claude (Anthropic)</b>, model <code>${V.esc(info?.model ?? '')}</code>, through your local Claude Code login (<code>claude -p</code>, no tools). Nothing is posted to ${W().host}.</p>${
     plan?.skipped?.length ? `<details><summary>${plan.skipped.length} file${plan.skipped.length > 1 ? 's' : ''} not sent</summary><ul>${plan.skipped.map((/** @type {any} */ x) => `<li><code>${V.esc(x.path)}</code> <span class="hint">${V.esc(x.why)}</span></li>`).join('')}</ul></details>` : ''
   }`
   if (!(await confirmModal(html, 'Send to Claude'))) return
@@ -1558,14 +1571,14 @@ $('#mode').onchange = (e) => {
   void load()
 }
 function submitMr() {
-  const raw = /** @type {HTMLInputElement} */ ($('#mrNum')).value.trim().replace(/^!/, '')
+  const raw = /** @type {HTMLInputElement} */ ($('#mrNum')).value.trim().replace(/^[!#]/, '')
   if (S.mode !== 'mr') {
     void load()
     return
   }
   const n = Number(raw)
   if (!Number.isInteger(n) || n <= 0) {
-    showError({ code: 'bad_mr', message: 'Type an MR number, such as 42.' })
+    showError({ code: 'bad_mr', message: `Type a${provider() === 'github' ? ' PR' : 'n MR'} number, such as 42.` })
     return
   }
   S.mr = n
@@ -1629,7 +1642,7 @@ function renderPicker() {
 function renderMenu() {
   $('#wsList').innerHTML = V.workspaceMenuHtml(S.workspaces, /** @type {HTMLInputElement} */ ($('#wsQ')).value, S.workspaceId, S.focusedId)
   const n = S.workspaces.length
-  $('#wsFoot').textContent = wsError ? `${wsError.message} ${V.channelHint(wsError)}` : `${n} Git workspace${n === 1 ? '' : 's'}${S.mrsKnown ? '' : ' · looking up MRs…'}${S.mrFailed.length ? ` · MR lookup failed: ${S.mrFailed.join(', ')}` : ''}`
+  $('#wsFoot').textContent = wsError ? `${wsError.message} ${V.channelHint(wsError)}` : `${n} Git workspace${n === 1 ? '' : 's'}${S.mrsKnown ? '' : ' · looking up MRs and PRs…'}${S.mrFailed.length ? ` · MR / PR lookup failed: ${S.mrFailed.join(', ')}` : ''}`
 }
 function setMenu(/** @type {boolean} */ open) {
   $('#wsMenu').hidden = !open
@@ -1709,11 +1722,11 @@ async function onFocus(/** @type {string|null} */ rawId) {
   void selectWorkspace(w.id, false)
 }
 
-// ---------- checkout behind the MR head; new commits on the MR ----------
+// ---------- checkout behind the request's head; new commits on it ----------
 async function doUpdateCheckout() {
   const c = S.load?.checkout
   if (!c?.canUpdate || !S.m?.data.mr) return
-  const ok = await confirmModal(`<b>Update your checkout?</b><p>Runs <code>git merge --ff-only</code> on <code>${V.esc(S.load.repo.branch)}</code> in ${V.esc(S.load.repo.root)}: ${c.behind} commit${c.behind > 1 ? 's' : ''} to the MR head <code>${V.shortSha(S.load.target.head)}</code>. Only a fast-forward: nothing of yours is changed or lost, and it stops if anything is in the way.</p>`, 'Fast-forward')
+  const ok = await confirmModal(`<b>Update your checkout?</b><p>Runs <code>git merge --ff-only</code> on <code>${V.esc(S.load.repo.branch)}</code> in ${V.esc(S.load.repo.root)}: ${c.behind} commit${c.behind > 1 ? 's' : ''} to the ${W().short} head <code>${V.shortSha(S.load.target.head)}</code>. Only a fast-forward: nothing of yours is changed or lost, and it stops if anything is in the way.</p>`, 'Fast-forward')
   if (!ok) return
   const res = await orcaApi.plugin.request('mr.updateCheckout', { workspaceId: S.load?.workspace?.id ?? S.workspaceId, mr: S.m.data.mr.iid }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   const msg = res?.ok ? res.message : `Not updated: ${res?.error?.message}`
@@ -1730,7 +1743,7 @@ async function headCheckMinutes() {
     return 2
   }
 }
-/** Asks GitLab for the MR head; a moved head shows a note, the panel never reloads by itself. */
+/** Asks GitLab / GitHub for the request's head; a moved head shows a note, the panel never reloads by itself. */
 async function checkHead() {
   if (document.visibilityState === 'hidden' || !S.load || S.load.target.mode !== 'mr' || !S.m?.data.mr) return
   lastHeadCheck = Date.now()
@@ -1882,11 +1895,11 @@ async function start() {
   } catch {
     // no workspace events: the picker still works
   }
-  // Git workspaces first (fast), then their open MRs (one glab list per project).
+  // Git workspaces first (fast), then their open MRs / PRs (one glab or gh list per project).
   await refreshWorkspaces(false)
   const early = V.findWorkspace(S.workspaces, picked)
   if (early) void selectWorkspace(early.id, false)
-  else if (S.workspaces.length) busy('Looking for workspaces with an open MR…')
+  else if (S.workspaces.length) busy('Looking for workspaces with an open merge or pull request…')
   await refreshWorkspaces(true)
   if (!S.workspaceId) {
     const id = V.chooseWorkspace(S.workspaces, { picked, focusedId: S.focusedId })

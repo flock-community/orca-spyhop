@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "spyhop",
   "name": "Spyhop",
-  "version": "0.7.0",
-  "description": "Rise above the diff: a zoomable map of a GitLab merge request in one of your Orca Git workspaces, with layers, symbols, imports, change-kind tags and side-by-side diffs. Write review comments as GitLab draft notes, ask a local Claude Code for a risk analysis when you choose to, and open the review in an editor tab or a browser window on 127.0.0.1.",
+  "version": "0.8.0",
+  "description": "Rise above the diff: a zoomable map of a GitLab merge request or GitHub pull request in one of your Orca Git workspaces, with layers, symbols, imports, change-kind tags and side-by-side diffs. Write review comments as drafts (GitLab draft notes, a GitHub pending review) with your own glab or gh login, ask a local Claude Code for a risk analysis when you choose to, and open the review in an editor tab or a browser window on 127.0.0.1.",
   "author": {
     "name": "flock-community",
     "url": "https://github.com/flock-community"
@@ -56,16 +56,31 @@
         "default": ""
       },
       {
+        "key": "ghPath",
+        "title": "gh executable",
+        "description": "Full path to GitHub's gh when it is not on PATH. Empty: look in PATH, /opt/homebrew/bin and /usr/local/bin.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "providerHosts",
+        "title": "Code hosts",
+        "description": "Which of your Git hosts are GitHub or GitLab, one per line: host=github or host=gitlab (for example git.example.com=github for GitHub Enterprise). Without it: github.com and hosts gh is logged in to are GitHub, gitlab.com and other hosts GitLab, Bitbucket and Azure DevOps neither.",
+        "type": "string",
+        "multiline": true,
+        "default": ""
+      },
+      {
         "key": "baseRef",
         "title": "Branch comparison base",
-        "description": "Ref the branch is compared with when it has no open MR. Empty: origin/master, then origin/main.",
+        "description": "Ref the branch is compared with when it has no open merge or pull request. Empty: origin/master, then origin/main.",
         "type": "string",
         "default": ""
       },
       {
         "key": "fetchTimeoutSec",
         "title": "Fetch time limit (s)",
-        "description": "Before each load the plugin fetches the MR's source and target branches (or the comparison base) into remote-tracking refs: fetch only, never the working tree or your branch. A slower fetch is stopped and the load uses what the clone has.",
+        "description": "Before each load the plugin fetches the MR / PR's source and target branches (or the comparison base) into remote-tracking refs: fetch only, never the working tree or your branch. A slower fetch is stopped and the load uses what the clone has.",
         "type": "number",
         "default": 60,
         "minimum": 5,
@@ -73,8 +88,8 @@
       },
       {
         "key": "headCheckMinutes",
-        "title": "Check the MR for new commits every (minutes)",
-        "description": "While the panel is visible, asks GitLab for the MR head and shows \"new commits on the MR, refresh\" when it moved (it never reloads by itself). 0: off.",
+        "title": "Check the MR / PR for new commits every (minutes)",
+        "description": "While the panel is visible, asks GitLab or GitHub for the head and shows \"new commits, refresh\" when it moved (it never reloads by itself). 0: off.",
         "type": "number",
         "default": 2,
         "minimum": 0,
@@ -128,7 +143,7 @@
       {
         "key": "riskModel",
         "title": "Risk analysis: model",
-        "description": "Claude model for \"Analyse risks\" (claude -p --model). Runs only when you click the button; the MR title, description and diff are sent to Claude (Anthropic) with your Claude Code login.",
+        "description": "Claude model for \"Analyse risks\" (claude -p --model). Runs only when you click the button; the MR / PR title, description and diff are sent to Claude (Anthropic) with your Claude Code login.",
         "type": "string",
         "default": "claude-sonnet-5-5"
       },
@@ -150,7 +165,7 @@
       {
         "key": "riskChunkChars",
         "title": "Risk analysis: characters per call",
-        "description": "Diff text per claude call; bigger MRs are split by column.",
+        "description": "Diff text per claude call; bigger reviews are split by column.",
         "type": "number",
         "default": 120000,
         "minimum": 10000,

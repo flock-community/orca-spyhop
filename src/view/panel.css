@@ -405,3 +405,5 @@ ul.fd-index { margin: 4px 0; padding-left: 4px; list-style: none; }
 ul.fd-index li { margin: 2px 0; }
 table.diff tr.extra.side > td { padding: 2px 6px 4px; background: var(--panel); white-space: normal; word-break: normal; vertical-align: top; }
 table.diff tr.extra.side > td.mid { padding: 0; background: var(--line); }
+fieldset.submit-event { margin: 10px 0 0; padding: 6px 10px; border: 1px solid var(--line, currentColor); border-radius: 6px; }
+fieldset.submit-event legend { padding: 0 4px; font-weight: 600; }

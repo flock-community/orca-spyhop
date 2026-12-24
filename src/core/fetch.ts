@@ -1,8 +1,9 @@
-// Keeping the clone current, fetch-only: before a load the MR's source and target branches (or the
+// Keeping the clone current, fetch-only: before a load the MR / PR's source and target branches (or the
 // branch-mode base) are fetched into remote-tracking refs. Never the working tree, the checked-out
 // branch, tags or other local refs; no FETCH_HEAD. The one write to the checkout, "Update checkout"
 // (git merge --ff-only), is a separate, explicit action with its own checks.
 import type { Run } from './exec.ts'
+import type { FetchPlan } from './provider.ts'
 
 export type FetchResult = { ok: boolean; ms: number; refs: string[]; error?: string; skipped?: boolean }
 export const DEFAULT_FETCH_TIMEOUT_MS = 60_000
@@ -28,13 +29,16 @@ const shortErr = (e: unknown) => {
 
 /**
  * Fetches into remote-tracking refs only: `+refs/heads/<b>:refs/remotes/<remote>/<b>` per branch,
- * and for a fork MR `+refs/merge-requests/<iid>/head:refs/remotes/<remote>/merge-requests/<iid>`.
+ * and for a fork MR `+refs/merge-requests/<iid>/head:refs/remotes/<remote>/merge-requests/<iid>`
+ * (`extra`: the host's own ref for the request, such as GitHub's `refs/pull/<n>/head`).
  */
-export function fetchRefs(run: Run, root: string, remote: string, spec: { branches?: string[]; mrIid?: number | null }, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS): FetchResult {
+export function fetchRefs(run: Run, root: string, remote: string, spec: { branches?: string[]; mrIid?: number | null; extra?: { src: string; dst: string } | null }, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS): FetchResult {
   const t0 = Date.now()
   const refspecs: string[] = []
   for (const b of new Set(spec.branches ?? [])) if (b && okRef(b)) refspecs.push(`+refs/heads/${b}:refs/remotes/${remote}/${b}`)
   if (spec.mrIid && Number.isInteger(spec.mrIid)) refspecs.push(`+refs/merge-requests/${spec.mrIid}/head:refs/remotes/${remote}/merge-requests/${spec.mrIid}`)
+  const x = spec.extra
+  if (x && /^refs\/(merge-requests|pull)\/\d+\/head$/.test(x.src) && x.dst.startsWith(`refs/remotes/${remote}/`) && okRef(x.dst)) refspecs.push(`+${x.src}:${x.dst}`)
   if (!refspecs.length || !okRef(remote)) return { ok: true, ms: 0, refs: [], skipped: true }
   try {
     git(run, root, ['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--quiet', remote, ...refspecs], timeoutMs)
@@ -44,16 +48,25 @@ export function fetchRefs(run: Run, root: string, remote: string, spec: { branch
   }
 }
 
-/** The MR's branches (target project) or its merge-request ref (fork or deleted source branch). */
-export function fetchForMr(run: Run, root: string, remote: string, mr: { iid: number; source_branch: string; target_branch: string; source_project_id?: number; target_project_id?: number; project_id?: number }, shas: string[], timeoutMs?: number): FetchResult {
-  const fork = mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
-  const r = fetchRefs(run, root, remote, fork ? { branches: [mr.target_branch], mrIid: mr.iid } : { branches: [mr.source_branch, mr.target_branch] }, timeoutMs)
-  // still missing (source branch deleted, force-pushed away): GitLab keeps refs/merge-requests/<iid>/head
+/**
+ * The request's branches (target repository), or with a fork the host's own ref for it (GitLab
+ * `refs/merge-requests/<iid>/head`, GitHub `refs/pull/<n>/head`); that ref is also the fallback
+ * when a SHA is still missing (source branch deleted, force-pushed away).
+ */
+export function fetchForRequest(run: Run, root: string, remote: string, plan: FetchPlan, fork: boolean, shas: string[], timeoutMs?: number): FetchResult {
+  const r = fetchRefs(run, root, remote, fork ? { branches: plan.branches, extra: plan.requestRef } : { branches: plan.branches }, timeoutMs)
   if (r.ok && !fork && shas.some((s) => !hasCommit(run, root, s))) {
-    const r2 = fetchRefs(run, root, remote, { mrIid: mr.iid }, timeoutMs)
+    const r2 = fetchRefs(run, root, remote, { extra: plan.requestRef }, timeoutMs)
     return { ok: r2.ok, ms: r.ms + r2.ms, refs: [...r.refs, ...r2.refs], ...(r2.error ? { error: r2.error } : {}) }
   }
   return r
+}
+
+/** GitLab's MR: its branches (target project) or its merge-request ref (fork or deleted source branch). */
+export function fetchForMr(run: Run, root: string, remote: string, mr: { iid: number; source_branch: string; target_branch: string; source_project_id?: number; target_project_id?: number; project_id?: number }, shas: string[], timeoutMs?: number): FetchResult {
+  const fork = mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
+  const plan = { branches: fork ? [mr.target_branch] : [mr.source_branch, mr.target_branch], requestRef: { src: `refs/merge-requests/${mr.iid}/head`, dst: `refs/remotes/${remote}/merge-requests/${mr.iid}` } }
+  return fetchForRequest(run, root, remote, plan, fork, shas, timeoutMs)
 }
 
 /** Branch mode: `origin/master` → fetch master from origin. Other refs are left alone. */
@@ -86,7 +99,7 @@ export function checkoutState(run: Run, root: string, branch: string | null, hea
   const upstream = tryGit(run, root, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}')
   let why: string | null = null
   if (!behind) why = 'up to date'
-  else if (!remoteBranch) why = 'the MR head is not on a branch of this remote (fork MR)'
+  else if (!remoteBranch) why = 'the head is not on a branch of this remote (from a fork)'
   else if (upstream !== remoteBranch) why = `the branch ${branch} tracks ${upstream ?? 'nothing'}, not ${remoteBranch}`
   else if (ahead) why = `the checkout has ${ahead} commit${ahead > 1 ? 's' : ''} the MR does not (no fast-forward possible)`
   else if (!clean) why = 'the checkout has uncommitted changes'

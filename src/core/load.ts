@@ -1,5 +1,5 @@
-// From a workspace folder to a review model: repo, branch, GitLab MR (glab api, GET only), diff refs,
-// the workspace's own TypeScript, then the model. Read-only on Git and GitLab.
+// From a workspace folder to a review model: repo, branch, the GitLab MR or GitHub PR (glab / gh api,
+// GET only), diff refs, the workspace's own TypeScript, then the model. Read-only on Git and the host.
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
@@ -7,13 +7,25 @@ import os from 'node:os'
 import path from 'node:path'
 import { findBinary, ReviewError, type Run } from './exec.ts'
 import { buildModel, MODEL_VERSION } from './model.ts'
-import { checkoutState, fetchBaseRef, fetchForMr, type CheckoutState, type FetchResult } from './fetch.ts'
+import { checkoutState, fetchBaseRef, fetchForRequest, type CheckoutState, type FetchResult } from './fetch.ts'
+import { gitlabProvider } from './gitlab.ts'
+import { githubProvider } from './github.ts'
+import { apiHost, detectProvider, WORDS, type HostMap, type Provider, type ProviderKind, type RequestInfo } from './provider.ts'
 import { chooseLayout, type LayoutSettings } from './layout.ts'
 import { tagRulesFrom } from './tags.ts'
 import type { MrInfo, ReviewModel } from './types.ts'
 
 export type RepoInfo = { root: string; branch: string | null; headSha: string }
-export type Remote = { name: string; url: string; host: string; projectPath: string }
+export type Remote = {
+  name: string
+  url: string
+  host: string
+  projectPath: string
+  /** GitLab, GitHub, or null for other hosts; absent: detected from the host when needed. */
+  provider?: ProviderKind | null
+  /** GitHub: whose branches are the workspace's (the repo owner; with an upstream remote, the fork's too). */
+  headOwners?: string[]
+}
 export type Target = {
   mode: 'mr' | 'branch'
   base: string
@@ -73,69 +85,55 @@ export function parseRemoteUrl(url: string): { host: string; projectPath: string
   return null
 }
 
-export function gitlabRemote(root: string, run: Run): Remote | null {
+export type RemoteOptions = { hosts?: HostMap; ghHosts?: Set<string> | (() => Set<string>) }
+
+/**
+ * The remote reviews are looked up in, with its provider (GitLab or GitHub, from its host): origin
+ * first. On GitHub, an `upstream` remote on the same host wins (the usual fork set-up: origin is your
+ * fork, upstream the repository the PR goes to) and origin's owner counts as a head owner.
+ */
+export function findRemote(root: string, run: Run, opts: RemoteOptions = {}): Remote | null {
   const names = (tryGit(run, root, 'remote') ?? '').split('\n').map((s) => s.trim()).filter(Boolean)
   const ordered = [...names.filter((n) => n === 'origin'), ...names.filter((n) => n !== 'origin')]
+  const found: Remote[] = []
   for (const name of ordered) {
     const url = tryGit(run, root, 'remote', 'get-url', name)?.trim()
     const parsed = url ? parseRemoteUrl(url) : null
-    if (parsed && url) return { name, url, ...parsed }
+    if (parsed && url) found.push({ name, url, ...parsed, provider: detectProvider(parsed.host, opts.hosts, opts.ghHosts) })
   }
+  const first = found[0]
+  if (!first) return null
+  const up = found.find((r) => r.name === 'upstream')
+  if (first.provider === 'github' && up && up !== first && up.provider === 'github' && apiHost('github', up.host) === apiHost('github', first.host)) {
+    return { ...up, headOwners: [...new Set([first.projectPath.split('/')[0], up.projectPath.split('/')[0]])] }
+  }
+  return first
+}
+/** The review remote (kept under its old name for callers and tests). */
+export const gitlabRemote = (root: string, run: Run, opts: RemoteOptions = {}) => findRemote(root, run, opts)
+
+/** The provider for a remote; null for hosts that are neither GitLab nor GitHub. */
+export function providerFor(remote: Remote, run: Run, root: string, opts: RemoteOptions = {}): Provider | null {
+  const kind = remote.provider !== undefined ? remote.provider : detectProvider(remote.host, opts.hosts, opts.ghHosts)
+  if (kind === 'github') return githubProvider(run, root, apiHost('github', remote.host), remote.projectPath, remote.headOwners)
+  if (kind === 'gitlab') return gitlabProvider(run, root, remote.host, remote.projectPath)
   return null
 }
+export const providerKind = (remote: Remote | null, opts: RemoteOptions = {}): ProviderKind | null => (remote ? (remote.provider !== undefined ? remote.provider : detectProvider(remote.host, opts.hosts, opts.ghHosts)) : null)
 
-function glabJson(run: Run, cwd: string, host: string, endpoint: string): unknown {
-  const out = run('glab', ['api', '--hostname', host, endpoint], cwd)
-  return JSON.parse(out)
-}
-
-type RawMr = {
-  iid: number
-  title: string
-  web_url: string
-  source_branch: string
-  target_branch: string
-  state: string
-  draft?: boolean
-  work_in_progress?: boolean
-  author?: { username?: string }
-  project_id?: number
-  diff_refs?: { base_sha: string; head_sha: string; start_sha: string } | null
-  source_project_id?: number
-  target_project_id?: number
-  sha?: string
-}
-
-const toInfo = (mr: RawMr, remote: Remote): MrInfo => ({
-  iid: mr.iid,
-  title: mr.title,
-  url: mr.web_url,
-  source: mr.source_branch,
-  target: mr.target_branch,
-  state: mr.state,
-  draft: !!(mr.draft ?? mr.work_in_progress),
-  author: mr.author?.username ?? null,
-  projectId: mr.project_id ?? null,
-  projectPath: remote.projectPath
+const toInfo = (r: RequestInfo, remote: Remote, provider: ProviderKind): MrInfo => ({
+  iid: r.number,
+  title: r.title,
+  url: r.url,
+  source: r.source,
+  target: r.target,
+  state: r.state,
+  draft: r.draft,
+  author: r.author,
+  projectId: r.projectId,
+  projectPath: remote.projectPath,
+  provider
 })
-
-const enc = (p: string) => encodeURIComponent(p)
-
-export function getMr(run: Run, root: string, remote: Remote, iid: number): RawMr {
-  try {
-    return glabJson(run, root, remote.host, `projects/${enc(remote.projectPath)}/merge_requests/${iid}`) as RawMr
-  } catch (e) {
-    const msg = String((e as Error).message)
-    if (/404/.test(msg)) throw new ReviewError('mr_not_found', `MR !${iid} was not found in ${remote.projectPath} on ${remote.host}.`)
-    throw new ReviewError('glab_failed', `glab could not read MR !${iid}: ${msg}`, 'Check `glab auth status` for this GitLab host.')
-  }
-}
-
-export function openMrsForBranch(run: Run, root: string, remote: Remote, branch: string): RawMr[] {
-  const q = `projects/${enc(remote.projectPath)}/merge_requests?state=opened&source_branch=${enc(branch)}&per_page=20`
-  const list = glabJson(run, root, remote.host, q)
-  return Array.isArray(list) ? (list as RawMr[]) : []
-}
 
 function hasCommit(run: Run, root: string, sha: string) {
   return tryGit(run, root, 'cat-file', '-e', `${sha}^{commit}`) !== null
@@ -150,59 +148,64 @@ function defaultBaseRef(run: Run, root: string, remote: Remote | null): string {
   throw new ReviewError('no_base', `Could not find ${r}/master or ${r}/main to compare the branch with.`)
 }
 
-export function resolveTarget(req: LoadRequest, repo: RepoInfo, remote: Remote | null, run: Run, opts: TargetOptions = {}): Target {
+export function resolveTarget(req: LoadRequest, repo: RepoInfo, remote: Remote | null, run: Run, opts: TargetOptions & RemoteOptions = {}): Target {
   const notes: string[] = []
   let fetched: Target['fetch']
   let alternatives: Target['alternatives'] = []
   const mode = req.mode ?? 'auto'
-  let raw: RawMr | null = null
+  const kind = providerKind(remote, opts)
+  const P = remote && kind ? providerFor({ ...remote, provider: kind }, run, repo.root, opts) : null
+  const W = WORDS[kind ?? 'gitlab']
+  let info: RequestInfo | null = null
   if (mode === 'mr') {
-    if (!req.mr || !Number.isInteger(req.mr) || req.mr <= 0) throw new ReviewError('bad_mr', 'Type an MR number, such as 42.')
-    if (!remote) throw new ReviewError('no_remote', 'This repository has no GitLab remote to look the MR up in.')
-    raw = getMr(run, repo.root, remote, req.mr)
+    if (!req.mr || !Number.isInteger(req.mr) || req.mr <= 0) throw new ReviewError('bad_mr', `Type a${kind === 'github' ? ' PR' : 'n MR'} number, such as 42.`)
+    if (!remote) throw new ReviewError('no_remote', 'This repository has no GitLab or GitHub remote to look the request up in.')
+    if (!P) throw new ReviewError('no_provider', `${remote.host} is not a GitLab or GitHub host.`, 'If it is one, map it in Settings → Spyhop → Code hosts (for example git.example.com=github).')
+    info = P.getRequest(req.mr)
   } else if (mode === 'auto') {
-    if (!remote) notes.push('No GitLab remote: comparing the branch with the default branch.')
+    if (!remote) notes.push('No GitLab or GitHub remote: comparing the branch with the default branch.')
+    else if (!P) notes.push(`${remote.host} is neither GitLab nor GitHub (map it in Settings → Spyhop → Code hosts if it is): comparing the branch with the default branch.`)
     else if (!repo.branch) notes.push('Detached HEAD: comparing it with the default branch.')
     else {
       try {
-        const open = openMrsForBranch(run, repo.root, remote, repo.branch)
+        const open = P.openForBranch(repo.branch)
         if (open.length) {
           // Prefer the newest; list the rest so the panel can offer them.
           open.sort((a, b) => b.iid - a.iid)
-          raw = getMr(run, repo.root, remote, open[0].iid)
-          alternatives = open.slice(1).map((m) => ({ iid: m.iid, title: m.title, target: m.target_branch }))
-        } else notes.push(`No open MR for branch ${repo.branch}: comparing it with the default branch.`)
+          info = P.getRequest(open[0].iid)
+          alternatives = open.slice(1)
+        } else notes.push(`No open ${W.short} for branch ${repo.branch}: comparing it with the default branch.`)
       } catch (e) {
-        notes.push(`Could not ask GitLab for the branch's MR (${(e as Error).message.split('\n')[0]}): comparing with the default branch.`)
+        if ((e as ReviewError).code === 'no_diff_refs') throw e
+        notes.push(`Could not ask ${W.host} for the branch's ${W.short} (${(e as Error).message.split('\n')[0]}): comparing with the default branch.`)
       }
     }
   }
-  if (raw) {
-    const refs = raw.diff_refs
-    if (!refs?.base_sha || !refs.head_sha) throw new ReviewError('no_diff_refs', `MR !${raw.iid} has no diff refs yet (GitLab is still preparing it). Try again shortly.`)
-    const shas = [...new Set([refs.base_sha, refs.start_sha, refs.head_sha].filter(Boolean))]
-    if (opts.fetch && remote) {
-      opts.onStage?.('Fetching the MR branches', `${remote.name}: ${raw.source_branch} → ${raw.target_branch}`)
-      const r = fetchForMr(run, repo.root, remote.name, raw, shas, opts.timeoutMs)
-      fetched = { ...r, what: `${raw.source_branch}, ${raw.target_branch}` }
+  if (info && P && remote) {
+    const label = `${W.short} ${W.sign}${info.number}`
+    const shas = [...new Set([info.refs.base_sha, info.refs.start_sha, info.refs.head_sha].filter((x): x is string => !!x))]
+    if (opts.fetch) {
+      opts.onStage?.(`Fetching the ${W.short} branches`, `${remote.name}: ${info.source} → ${info.target}`)
+      const r = fetchForRequest(run, repo.root, remote.name, P.fetchPlan(info, remote.name), info.fork, shas, opts.timeoutMs)
+      fetched = { ...r, what: `${info.source}, ${info.target}` }
       if (!r.ok) notes.push(`Could not fetch from ${remote.name} (${r.error}); showing what this clone already has.`)
     }
     const missing = shas.filter((s) => !hasCommit(run, repo.root, s))
     if (missing.length) {
       throw new ReviewError(
         'missing_commits',
-        `MR !${raw.iid} points at commit${missing.length > 1 ? 's' : ''} ${missing.map((s) => s.slice(0, 10)).join(', ')} that this clone does not have${fetched && !fetched.ok ? `, and fetching failed: ${fetched.error}` : fetched ? ' even after fetching' : ''}.`,
-        fetched && !fetched.ok ? 'Check the network and `git fetch` access for this remote, then refresh.' : `Try \`git fetch ${remote?.name ?? 'origin'}\` in ${repo.root}, then refresh.`
+        `${label} points at commit${missing.length > 1 ? 's' : ''} ${missing.map((s) => s.slice(0, 10)).join(', ')} that this clone does not have${fetched && !fetched.ok ? `, and fetching failed: ${fetched.error}` : fetched ? ' even after fetching' : ''}.`,
+        fetched && !fetched.ok ? 'Check the network and `git fetch` access for this remote, then refresh.' : `Try \`git fetch ${remote.name}\` in ${repo.root}, then refresh.`
       )
     }
-    if (repo.branch && raw.source_branch !== repo.branch && mode === 'mr') notes.push(`The workspace is on ${repo.branch}; MR !${raw.iid} is ${raw.source_branch}. Files open from the workspace's checkout.`)
+    const refs = P.finishRefs(info)
+    if (repo.branch && info.source !== repo.branch && mode === 'mr') notes.push(`The workspace is on ${repo.branch}; ${label} is ${info.source}. Files open from the workspace's checkout.`)
     let checkout: CheckoutState | null = null
-    if (repo.branch && repo.branch === raw.source_branch && repo.headSha !== refs.head_sha) {
-      const fork = raw.source_project_id != null && raw.source_project_id !== (raw.target_project_id ?? raw.project_id)
-      checkout = checkoutState(run, repo.root, repo.branch, refs.head_sha, remote && !fork ? `${remote.name}/${raw.source_branch}` : null)
-      if (!checkout) notes.push(`The workspace HEAD (${repo.headSha.slice(0, 8)}) differs from the MR head (${refs.head_sha.slice(0, 8)}).`)
+    if (repo.branch && repo.branch === info.source && repo.headSha !== refs.head_sha) {
+      checkout = checkoutState(run, repo.root, repo.branch, refs.head_sha, !info.fork ? `${remote.name}/${info.source}` : null)
+      if (!checkout) notes.push(`The workspace HEAD (${repo.headSha.slice(0, 8)}) differs from the ${W.short} head (${refs.head_sha.slice(0, 8)}).`)
     }
-    return { mode: 'mr', base: refs.base_sha, head: refs.head_sha, start: refs.start_sha, mr: remote ? toInfo(raw, remote) : null, notes, alternatives, ...(fetched ? { fetch: fetched } : {}), ...(checkout ? { checkout } : {}) }
+    return { mode: 'mr', base: refs.base_sha, head: refs.head_sha, start: refs.start_sha, mr: toInfo(info, remote, P.kind), notes, alternatives, ...(fetched ? { fetch: fetched } : {}), ...(checkout ? { checkout } : {}) }
   }
   if (opts.fetch && remote) {
     // the default base needs origin/master or origin/main to exist; fetch the likely one first

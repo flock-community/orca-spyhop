@@ -26,7 +26,7 @@ export type LoadOutput =
       ms: number
       workspace: { id: string | null; name: string; path: string; branch: string | null }
       repo: { root: string; branch: string | null; head: string }
-      remote: { host: string; projectPath: string } | null
+      remote: { host: string; projectPath: string; provider: 'gitlab' | 'github' | null } | null
       target: { mode: 'mr' | 'branch'; base: string; head: string; mr: number | null; baseRef?: string }
       /** Which compiler built the symbols; null: files-only model. */
       typescript: { version: string; path: string; source: 'workspace' | 'main checkout' | 'worktree' | 'global'; from: string } | null
@@ -43,13 +43,13 @@ declare module 'orca' {
   interface PluginRequests {
     /** Resolves the workspace's MR (or the branch fallback) and builds or reuses its model. */
     'mr.load': { input: LoadInput; output: LoadOutput }
-    /** The workspaces that are Git work trees on this machine, with their branch's open MR when
-     *  `withMrs` (one glab list per GitLab project, cached two minutes). `focusedId` is the focused
+    /** The workspaces that are Git work trees on this machine, with their branch's open MR / PR when
+     *  `withMrs` (one glab or gh list per project, cached two minutes). `focusedId` is the focused
      *  workspace when it is one of them, else null (a bot chat or a plain folder). */
     'mr.workspaces': {
       input: { withMrs?: boolean; refresh?: boolean }
       output: {
-        workspaces: { id: string; name: string; project: string; path: string; branch: string | null; lastActivityAt: number | null; mr: { iid: number; title: string; target: string } | null }[]
+        workspaces: { id: string; name: string; project: string; path: string; branch: string | null; lastActivityAt: number | null; provider: 'gitlab' | 'github' | null; mr: { iid: number; title: string; target: string } | null }[]
         focusedId: string | null
         mrsKnown: boolean
         mrFailed: string[]
@@ -62,9 +62,12 @@ declare module 'orca' {
       input: { workspaceId?: string | null; path: string; line?: number | null; head?: string | null }
       output: { opened: boolean; message?: string; code?: string; via?: 'orca-cli' | 'plugin-api'; line?: number | null }
     }
-    // ----- review flow (glab; writes only to this MR's draft notes, bulk publish and thread resolve) -----
-    /** The person's draft notes, the MR's discussions and its current diff_refs. */
-    'mr.review.state': { input: MrRef; output: Answer<{ drafts: unknown[]; discussions: unknown[]; draftsError: string | null; refs: unknown }> }
+    // ----- review flow. GitLab (glab): writes only to this MR's draft notes, bulk publish and thread
+    // resolve. GitHub (gh): only to the person's pending review of this PR, its submit, and resolving
+    // threads. `mr` is the MR iid or PR number. -----
+    /** The person's drafts, the request's threads and its current diff refs; `events`: how a review
+     *  can be submitted (GitLab: COMMENT; GitHub: COMMENT, APPROVE, REQUEST_CHANGES). */
+    'mr.review.state': { input: MrRef; output: Answer<{ drafts: unknown[]; discussions: unknown[]; draftsError: string | null; refs: unknown; provider: 'gitlab' | 'github'; events: string[] }> }
     /** Creates (or with `draftId` edits) a draft note: on lines `start`..`end` ({hunk, line} indices
      *  into the model file's hunks), a whole file, the MR, or a reply to a thread. */
     'mr.draft.save': {
@@ -73,17 +76,18 @@ declare module 'orca' {
     }
     'mr.draft.delete': { input: MrRef & { id: number }; output: Answer<object> }
     /** What Submit review would publish, read fresh, with warnings when the MR head moved. */
-    'mr.review.preview': { input: MrRef & { key?: string }; output: Answer<{ items: { id: number; where: string; note: string; outdated: boolean; resolve: boolean }[]; warnings: string[]; head: string }> }
-    /** Publishes all drafts, only when `ids` is exactly the set the confirmation showed. */
-    'mr.review.publish': { input: MrRef & { key?: string; ids: number[] }; output: Answer<{ published: number }> }
+    'mr.review.preview': { input: MrRef & { key?: string }; output: Answer<{ items: { id: number; where: string; note: string; outdated: boolean; resolve: boolean }[]; warnings: string[]; head: string; provider: 'gitlab' | 'github'; events: string[] }> }
+    /** Publishes all drafts, only when `ids` is exactly the set the confirmation showed. GitHub:
+     *  submits the pending review with `event` (default COMMENT). */
+    'mr.review.publish': { input: MrRef & { key?: string; ids: number[]; event?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' }; output: Answer<{ published: number; warnings: string[] }> }
     'mr.discussion.resolve': { input: MrRef & { discussionId: string; resolved: boolean }; output: Answer<object> }
     // ----- AI risk analysis (local `claude -p`, only on request) -----
     'mr.risk.get': { input: { key: string; workspaceId?: string | null }; output: Answer<{ result: unknown; running: unknown; error: LoadError | null; plan: unknown; model: string; effort: string }> }
     /** Starts the analysis in the background; progress and the end arrive as `mr.risk.progress`. */
     'mr.risk.run': { input: { key: string; workspaceId?: string | null; force?: boolean }; output: Answer<{ started: boolean; running?: boolean; cached?: boolean }> }
-    /** The MR's current head SHA (the panel's timer compares it with the loaded one). */
+    /** The request's current head SHA (the panel's timer compares it with the loaded one). */
     'mr.headCheck': { input: MrRef; output: Answer<{ head: string; base: string }> }
-    /** Fast-forwards the checkout to the MR head, only when clean and tracking the MR branch. */
+    /** Fast-forwards the checkout to the request's head, only when clean and tracking its branch. */
     'mr.updateCheckout': { input: MrRef; output: Answer<{ updated: boolean; message: string }> }
     'mr.risk.cancel': { input: { key: string }; output: Answer<{ cancelled: boolean }> }
   }

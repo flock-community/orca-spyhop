@@ -139,7 +139,7 @@ export function lineIndex(f) {
   return idx
 }
 
-/** @param {any} f @param {any} p a GitLab position */
+/** @param {any} f @param {any} p a position (GitLab's shape; GitHub's are mapped to it) */
 export const positionOnFile = (f, p) => !!p && (p.new_path === f.path || (!!f.oldPath && p.old_path === f.oldPath) || (p.old_path === f.path && f.status === 'deleted'))
 
 /**
@@ -158,7 +158,8 @@ export function placeOnFile(f, discussions, drafts, head) {
   const find = (/** @type {any} */ p) => (p.new_line != null ? idx.get(`n:${p.new_line}`) : p.old_line != null ? idx.get(`o:${p.old_line}`) : undefined)
   for (const d of discussions) {
     if (!positionOnFile(f, d.position)) continue
-    const outdated = !!d.position.head_sha && d.position.head_sha !== head
+    // GitHub says itself whether a thread is outdated; GitLab: written on another head
+    const outdated = typeof d.outdated === 'boolean' ? d.outdated : !!d.position.head_sha && d.position.head_sha !== head
     const hit = d.position.position_type === 'file' ? undefined : find(d.position)
     const item = { ...d, outdated }
     if (hit) slot(`${hit.h}:${hit.i}`).threads.push(item)
@@ -374,7 +375,7 @@ export function focusSet(layout, edges, id) {
   return { nodes, edgeIdx, boxes, active: id }
 }
 
-// ---------- Markdown (GitLab-flavoured subset), escaped first ----------
+// ---------- Markdown (the GitLab / GitHub-flavoured basics), escaped first ----------
 /** @param {string} s */
 function inline(s) {
   return s
@@ -444,13 +445,13 @@ const when = (iso) => {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 16).replace('T', ' ')
 }
 
-/** One GitLab thread with reply / resolve buttons. @param {any} d @param {{drafts?: any[]}} [extra] */
+/** One thread with reply / resolve buttons (GitHub conversation comments: neither). @param {any} d @param {{drafts?: any[]}} [extra] */
 export function threadHtml(d, extra = {}) {
   const replies = (extra.drafts ?? []).filter((x) => x.replyTo === d.id)
   return `<div class="thread ${d.resolved ? 'resolved' : 'open'}" data-thread="${esc(d.id)}">
 <div class="th-head">${d.resolvable ? `<span class="badge ${d.resolved ? 'ok' : 'warn'}">${d.resolved ? 'resolved' : 'open'}</span>` : ''}${d.outdated ? ' <span class="badge" title="Written on an older version of the MR">outdated</span>' : ''} <span class="hint">${d.notes.length} comment${d.notes.length > 1 ? 's' : ''}</span><span class="grow"></span>${
     d.resolvable ? `<button class="small" data-resolve="${esc(d.id)}" data-to="${d.resolved ? '0' : '1'}">${d.resolved ? 'Reopen' : 'Resolve'}</button>` : ''
-  }<button class="small" data-reply="${esc(d.id)}">Reply</button></div>
+  }${d.canReply === false ? '' : `<button class="small" data-reply="${esc(d.id)}">Reply</button>`}</div>
 ${d.notes.map((/** @type {any} */ n) => `<div class="note-item"><div class="note-meta"><b>${esc(n.authorName ?? n.author ?? '?')}</b> <span class="hint">@${esc(n.author ?? '')} · ${esc(when(n.createdAt))}</span></div><div class="md">${md(n.body)}</div></div>`).join('')}
 ${replies.map((r) => draftHtml(r)).join('')}
 </div>`
@@ -459,6 +460,16 @@ ${replies.map((r) => draftHtml(r)).join('')}
 /** A draft note (only its author sees it until the review is submitted). @param {any} d */
 export function draftHtml(d) {
   return `<div class="draft" data-draft="${d.id}"><div class="th-head"><span class="badge draft-badge">draft</span>${d.resolveDiscussion ? ' <span class="hint">resolves the thread</span>' : ''}<span class="grow"></span><button class="small" data-edit-draft="${d.id}">Edit</button><button class="small" data-del-draft="${d.id}">Delete</button></div><div class="md">${md(d.note)}</div></div>`
+}
+
+/**
+ * How to submit, when the host offers more than a plain comment (GitHub: approve, request changes).
+ * Comment is preselected; the other two are a deliberate choice. @param {string[]} events
+ */
+export function submitEventHtml(events) {
+  if (!events || events.length < 2) return ''
+  const label = /** @type {Record<string,string>} */ ({ COMMENT: 'Comment: feedback only', APPROVE: 'Approve the pull request', REQUEST_CHANGES: 'Request changes (needs a general comment)' })
+  return `<fieldset class="submit-event"><legend>Submit as</legend>${events.map((e) => `<label class="chk"><input type="radio" name="reviewEvent" value="${esc(e)}" ${e === 'COMMENT' ? 'checked' : ''} /> ${esc(label[e] ?? e)}</label>`).join('')}</fieldset>`
 }
 
 /**

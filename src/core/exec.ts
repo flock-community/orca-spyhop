@@ -1,4 +1,4 @@
-// Runs git and glab. Read-only use only: callers pass git plumbing/diff commands and `glab api` GETs.
+// Runs git, glab and gh. The review writes (core/gitlab.ts, core/github.ts) guard their own endpoints.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -44,16 +44,15 @@ const GIT_CONFIG = [
   '-c', 'color.ui=false'
 ]
 
-export function makeRun(bins: { git?: string | null; glab?: string | null } = {}): Run {
+const MISSING_HINT: Record<string, string> = {
+  glab: 'GitLab needs glab: install it (brew install glab) and run `glab auth login`, or set its path in the plugin settings.',
+  gh: 'GitHub needs gh: install it (brew install gh) and run `gh auth login` (for GitHub Enterprise: `gh auth login --hostname <host>`), or set its path in the plugin settings.'
+}
+
+export function makeRun(bins: { git?: string | null; glab?: string | null; gh?: string | null } = {}): Run {
   return (cmd, args, cwd, opts) => {
-    const exe = cmd === 'git' ? bins.git ?? findBinary('git') : cmd === 'glab' ? bins.glab ?? findBinary('glab') : cmd
-    if (!exe) {
-      throw new ReviewError(
-        `${cmd}_missing`,
-        `Could not find \`${cmd}\` on this machine.`,
-        cmd === 'glab' ? 'Install glab (brew install glab) and run `glab auth login`, or set its path in the plugin settings.' : undefined
-      )
-    }
+    const exe = cmd === 'git' ? bins.git ?? findBinary('git') : cmd === 'glab' ? bins.glab ?? findBinary('glab') : cmd === 'gh' ? bins.gh ?? findBinary('gh') : cmd
+    if (!exe) throw new ReviewError(`${cmd}_missing`, `Could not find \`${cmd}\` on this machine.`, MISSING_HINT[cmd])
     const fullArgs = cmd === 'git' ? [...GIT_CONFIG, ...args] : args
     try {
       return execFileSync(exe, fullArgs, {
@@ -74,18 +73,25 @@ export function makeRun(bins: { git?: string | null; glab?: string | null } = {}
           GLAB_NO_PROMPT: '1',
           // glab: never check for updates over the network.
           GLAB_CHECK_UPDATE: 'false',
-          GLAB_SEND_TELEMETRY: '0'
+          GLAB_SEND_TELEMETRY: '0',
+          // gh: no prompts, no update check, no pager, plain output
+          GH_PROMPT_DISABLED: '1',
+          GH_NO_UPDATE_NOTIFIER: '1',
+          GH_PAGER: 'cat',
+          NO_COLOR: '1'
         }
       })
     } catch (e) {
-      const err = e as { stderr?: string | Buffer; message: string; code?: string; signal?: string }
+      const err = e as { stderr?: string | Buffer; stdout?: string | Buffer; message: string; code?: string; signal?: string }
       if (err.code === 'ETIMEDOUT' || (err.signal === 'SIGTERM' && opts?.timeoutMs)) {
         const t = new Error(`${cmd} ${args.slice(0, 2).join(' ')} timed out after ${Math.round((opts?.timeoutMs ?? 0) / 1000)} s`) as Error & { timeout?: boolean }
         t.timeout = true
         throw t
       }
       const stderr = String(err.stderr ?? '').trim()
-      const wrapped = new Error(`${cmd} ${args.slice(0, 3).join(' ')} failed: ${stderr || err.message}`) as Error & {
+      // gh api prints GitHub's error body (the JSON message) on stdout
+      const body = cmd === 'gh' ? String(err.stdout ?? '').trim().slice(0, 800) : ''
+      const wrapped = new Error(`${cmd} ${args.slice(0, 3).join(' ')} failed: ${stderr || err.message}${body ? `\n${body}` : ''}`) as Error & {
         stderr?: string
       }
       wrapped.stderr = stderr
