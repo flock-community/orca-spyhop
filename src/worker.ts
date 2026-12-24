@@ -13,13 +13,13 @@ import { PANEL_ID as POPOUT_PANEL, Popout, type Handler } from './core/popout.ts
 /** The default browser: `open` (macOS), `xdg-open` (Linux), `start` (Windows). */
 export function openInBrowser(url: string) {
   if (!/^https?:\/\//.test(url)) throw new Error('not a web link')
-  const [cmd, args] =
+  const [command, args] =
     process.platform === 'darwin'
       ? ['open', [url]]
       : process.platform === 'win32'
         ? ['cmd', ['/c', 'start', '""', url]]
         : ['xdg-open', [url]]
-  execFile(cmd as string, args as string[], { timeout: 15000 }, () => {})
+  execFile(command as string, args as string[], { timeout: 15000 }, () => {})
 }
 import type { LoadError, LoadInput, LoadOutput } from './protocol.ts'
 import { findBinary, makeRun, ReviewError, type Run } from './core/exec.ts'
@@ -63,9 +63,9 @@ export const deps: {
   flowThreads?: boolean
 } = { run: null, cacheDir: undefined }
 
-const asError = (e: unknown): LoadError => {
-  if (e instanceof ReviewError) return { code: e.code, message: e.message, ...(e.hint ? { hint: e.hint } : {}) }
-  return { code: 'failed', message: String((e as Error)?.message ?? e) }
+const asError = (error: unknown): LoadError => {
+  if (error instanceof ReviewError) return { code: error.code, message: error.message, ...(error.hint ? { hint: error.hint } : {}) }
+  return { code: 'failed', message: String((error as Error)?.message ?? error) }
 }
 
 /** The focused (or named) workspace's folder. `workspace.list` ids look like `<repo>::<path>`. */
@@ -74,11 +74,11 @@ export async function resolveWorkspace(orca: OrcaWorkerApi, workspaceId?: string
   let name = ''
   let branch: string | null = null
   if (!id) {
-    const ctx = await orca.host.call('workspace.readContext', {})
-    if (!ctx) throw new ReviewError('no_workspace', 'No workspace is focused in Orca. Open one to review its merge request.')
-    id = ctx.workspaceId ?? null
-    name = ctx.displayName
-    branch = ctx.branch || null
+    const focused = await orca.host.call('workspace.readContext', {})
+    if (!focused) throw new ReviewError('no_workspace', 'No workspace is focused in Orca. Open one to review its merge request.')
+    id = focused.workspaceId ?? null
+    name = focused.displayName
+    branch = focused.branch || null
   }
   let list: { id: string; name: string; path: string; branch: string | null; hostId: string | null }[] = []
   try {
@@ -87,9 +87,9 @@ export async function resolveWorkspace(orca: OrcaWorkerApi, workspaceId?: string
     // fall back to the id below
   }
   const hit =
-    list.find((w) => w.id === id) ??
-    (id ? list.find((w) => id!.endsWith(`::${w.path}`) || w.id.endsWith(`::${id}`)) : undefined) ??
-    (!id && name ? list.find((w) => w.name === name && (!branch || w.branch === branch)) : undefined)
+    list.find((workspace) => workspace.id === id) ??
+    (id ? list.find((workspace) => id!.endsWith(`::${workspace.path}`) || workspace.id.endsWith(`::${id}`)) : undefined) ??
+    (!id && name ? list.find((workspace) => workspace.name === name && (!branch || workspace.branch === branch)) : undefined)
   if (hit) {
     if (hit.hostId && hit.hostId !== 'local') {
       throw new ReviewError(
@@ -99,8 +99,8 @@ export async function resolveWorkspace(orca: OrcaWorkerApi, workspaceId?: string
     }
     return { id: hit.id, name: hit.name, path: hit.path, branch: hit.branch }
   }
-  const sep = id?.indexOf('::') ?? -1
-  if (id && sep >= 0) return { id, name: name || id.slice(sep + 2), path: id.slice(sep + 2), branch }
+  const separator = id?.indexOf('::') ?? -1
+  if (id && separator >= 0) return { id, name: name || id.slice(separator + 2), path: id.slice(separator + 2), branch }
   throw new ReviewError('no_workspace', `Could not find the folder of workspace ${name || id || '(unknown)'}.`)
 }
 
@@ -114,33 +114,33 @@ export async function deactivate() {
   activePopout = null
 }
 
-export default function activate(orca0: OrcaWorkerApi): void {
+export default function activate(hostOrca: OrcaWorkerApi): void {
   // Every handler is also kept here, so the popped-out window (core/popout.ts) can run the same
   // ones; posts go to the panels and to that window ({ panel: 'popout' }: only the window).
   const handlers = new Map<string, Handler>()
-  const loadedListeners: ((workspaceId: string, mode: string, mr: number | null) => void)[] = []
+  const loadedListeners: ((workspaceId: string, mode: string, requestNumber: number | null) => void)[] = []
   const panels = {
-    handle: (name: string, fn: Handler) => {
-      handlers.set(name, fn)
-      return orca0.panels.handle(name as never, fn as never)
+    handle: (name: string, handler: Handler) => {
+      handlers.set(name, handler)
+      return hostOrca.panels.handle(name as never, handler as never)
     },
     post: (event: string, payload: unknown, options?: { panel?: string }) => {
-      if (options?.panel !== POPOUT_PANEL) orca0.panels.post(event as never, payload as never, options)
+      if (options?.panel !== POPOUT_PANEL) hostOrca.panels.post(event as never, payload as never, options)
       if (!options?.panel || options.panel === POPOUT_PANEL) activePopout?.broadcast(event, payload)
     }
   }
   const orca = {
-    api: orca0.api,
-    commands: orca0.commands,
-    events: orca0.events,
-    hooks: orca0.hooks,
-    host: orca0.host,
+    api: hostOrca.api,
+    commands: hostOrca.commands,
+    events: hostOrca.events,
+    hooks: hostOrca.hooks,
+    host: hostOrca.host,
     panels,
-    storage: orca0.storage,
-    settings: orca0.settings,
-    secrets: orca0.secrets,
-    grantedCapabilities: orca0.grantedCapabilities,
-    log: (m: string) => orca0.log(m)
+    storage: hostOrca.storage,
+    settings: hostOrca.settings,
+    secrets: hostOrca.secrets,
+    grantedCapabilities: hostOrca.grantedCapabilities,
+    log: (message: string) => hostOrca.log(message)
   } as unknown as OrcaWorkerApi
   const cache = new ModelCache(deps.cacheDir === undefined ? defaultCacheDir() : deps.cacheDir)
   const inflight = new Map<string, Promise<string>>()
@@ -155,7 +155,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
     } catch {
       // settings unavailable: use PATH
     }
-    const pathOf = (k: string) => (typeof all[k] === 'string' && (all[k] as string).trim() ? (all[k] as string).trim() : null)
+    const pathOf = (key: string) => (typeof all[key] === 'string' && (all[key] as string).trim() ? (all[key] as string).trim() : null)
     return makeRun({ git: findBinary('git'), glab: findBinary('glab', pathOf('glabPath')), gh: findBinary('gh', pathOf('ghPath')) })
   }
   /** Which host is GitLab or GitHub: the providerHosts setting, and the hosts gh is logged in to. */
@@ -169,29 +169,33 @@ export default function activate(orca0: OrcaWorkerApi): void {
     return { hosts: hostMapFrom(setting).map, ...(deps.ghHosts ? { ghHosts: deps.ghHosts } : {}) }
   }
 
-  orca.panels.handle('mr.load', async (input: LoadInput, ctx): Promise<LoadOutput> => {
-    const t0 = Date.now()
+  orca.panels.handle('mr.load', async (input: LoadInput, context): Promise<LoadOutput> => {
+    const startedAt = Date.now()
     const progress = (stage: string, detail?: string) => {
       try {
-        orca.panels.post('mr.progress', detail ? { stage, detail } : { stage }, ctx?.panel?.id ? { panel: ctx.panel.id } : undefined)
+        orca.panels.post(
+          'mr.progress',
+          detail ? { stage, detail } : { stage },
+          context?.panel?.id ? { panel: context.panel.id } : undefined
+        )
       } catch {
         // progress is best effort
       }
     }
-    let ws: WorkspaceRef | null = null
+    let workspace: WorkspaceRef | null = null
     try {
       const run = await runner()
       progress('Finding the workspace')
-      ws = await resolveWorkspace(orca, input?.workspaceId)
-      const repo = resolveRepo(ws.path, run)
-      const ropts = await remoteOpts()
-      const remote = findRemote(repo.root, run, ropts)
+      workspace = await resolveWorkspace(orca, input?.workspaceId)
+      const repo = resolveRepo(workspace.path, run)
+      const remoteOptions = await remoteOpts()
+      const remote = findRemote(repo.root, run, remoteOptions)
       const words = WORDS[remote?.provider ?? 'gitlab']
       let baseRef = input?.baseRef ?? null
       if (!baseRef) {
         try {
-          const v = await orca.settings.get('baseRef')
-          baseRef = typeof v === 'string' && v.trim() ? v.trim() : null
+          const value = await orca.settings.get('baseRef')
+          baseRef = typeof value === 'string' && value.trim() ? value.trim() : null
         } catch {
           // default base
         }
@@ -204,14 +208,14 @@ export default function activate(orca0: OrcaWorkerApi): void {
       )
       let fetchTimeoutSec = 60
       try {
-        const v = await orca.settings.get('fetchTimeoutSec')
-        if (typeof v === 'number' && v > 0) fetchTimeoutSec = Math.min(600, v)
+        const value = await orca.settings.get('fetchTimeoutSec')
+        if (typeof value === 'number' && value > 0) fetchTimeoutSec = Math.min(600, value)
       } catch {
         // default
       }
       // fetch-only: the MR's branches (or the base) into remote-tracking refs, then check the SHAs
       const target = resolveTarget({ mode: input?.mode ?? 'auto', mr: input?.mr ?? null, baseRef }, repo, remote, run, {
-        ...ropts,
+        ...remoteOptions,
         fetch: deps.fetch !== false,
         timeoutMs: fetchTimeoutSec * 1000,
         onStage: (stage, detail) => progress(stage, detail)
@@ -244,7 +248,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
             `${target.base.slice(0, 8)}...${target.head.slice(0, 8)}${tsInfo ? ` with TypeScript ${tsInfo.version} (${tsInfo.source})` : ', files only'}`
           )
           // Let the progress post leave before the synchronous build.
-          await new Promise((r) => setTimeout(r, 0))
+          await new Promise((resolve) => setTimeout(resolve, 0))
           job = (async () => {
             const model = makeModel(repo.root, target, tsInfo?.ts ?? null, run, layoutSettings, remote?.projectPath ?? null)
             const text = JSON.stringify(model)
@@ -259,18 +263,18 @@ export default function activate(orca0: OrcaWorkerApi): void {
           inflight.delete(key)
         }
       }
-      orca.log(`mr.load ${key} ${cached ? 'cached' : 'built'} in ${Date.now() - t0} ms (${json.length} chars)`)
+      orca.log(`mr.load ${key} ${cached ? 'cached' : 'built'} in ${Date.now() - startedAt} ms (${json.length} chars)`)
       contexts.set(key, { root: repo.root, target, ts: tsInfo, project: remote ? `${remote.host}/${remote.projectPath}` : repo.root })
       while (contexts.size > 16) contexts.delete(contexts.keys().next().value as string)
-      if (ws.id) for (const fn of loadedListeners) fn(ws.id, target.mode, target.mr?.iid ?? null)
+      if (workspace.id) for (const listener of loadedListeners) listener(workspace.id, target.mode, target.mr?.iid ?? null)
       return {
         ok: true,
         key,
         chunks: chunkCount(json),
         size: json.length,
         cached,
-        ms: Date.now() - t0,
-        workspace: ws,
+        ms: Date.now() - startedAt,
+        workspace: workspace,
         repo: { root: repo.root, branch: repo.branch, head: repo.headSha },
         remote: remote ? { host: remote.host, projectPath: remote.projectPath, provider: remote.provider ?? null } : null,
         target: {
@@ -286,15 +290,15 @@ export default function activate(orca0: OrcaWorkerApi): void {
         checkout: target.checkout ?? null,
         alternatives: target.alternatives
       }
-    } catch (e) {
-      orca.log(`mr.load failed: ${(e as Error).message}`)
-      return { ok: false, error: asError(e), workspace: ws }
+    } catch (error) {
+      orca.log(`mr.load failed: ${(error as Error).message}`)
+      return { ok: false, error: asError(error), workspace: workspace }
     }
   })
 
   // ---------- workspace picker ----------
   let gitCache: { at: number; list: GitWorkspace[] } | null = null
-  let mrCache: { at: number; byKey: Map<string, Map<string, OpenMr>>; failed: string[] } | null = null
+  let openRequestCache: { at: number; byKey: Map<string, Map<string, OpenMr>>; failed: string[] } | null = null
   async function listRows(): Promise<WorkspaceRow[]> {
     try {
       return (await orca.host.call('workspace.list', { includeStatus: true })).workspaces as WorkspaceRow[]
@@ -310,33 +314,37 @@ export default function activate(orca0: OrcaWorkerApi): void {
     if (input?.refresh || !gitCache || now - gitCache.at > 15_000)
       gitCache = { at: now, list: gitWorkspaces(rows, run, await remoteOpts()) }
     // keep activity fresh even when the git check is cached
-    const activity = new Map(rows.map((r) => [r.id, r.status?.lastActivityAt ?? null]))
+    const activity = new Map(rows.map((row) => [row.id, row.status?.lastActivityAt ?? null]))
     const list = gitCache.list
-      .filter((w) => activity.has(w.id))
-      .map((w) => ({ ...w, lastActivityAt: activity.get(w.id) ?? w.lastActivityAt }))
-    if (input?.withMrs && (input?.refresh || !mrCache || now - mrCache.at > 120_000)) mrCache = { at: now, ...openMrsByProject(list, run) }
+      .filter((workspace) => activity.has(workspace.id))
+      .map((workspace) => ({ ...workspace, lastActivityAt: activity.get(workspace.id) ?? workspace.lastActivityAt }))
+    if (input?.withMrs && (input?.refresh || !openRequestCache || now - openRequestCache.at > 120_000))
+      openRequestCache = { at: now, ...openMrsByProject(list, run) }
     let focusedId: string | null = null
     try {
-      const ctx = await orca.host.call('workspace.readContext', {})
-      const id = ctx?.workspaceId ?? null
-      focusedId = id ? (list.find((w) => w.id === id || id.endsWith(`::${w.path}`) || w.id.endsWith(`::${id}`))?.id ?? null) : null
+      const focused = await orca.host.call('workspace.readContext', {})
+      const id = focused?.workspaceId ?? null
+      focusedId = id
+        ? (list.find((workspace) => workspace.id === id || id.endsWith(`::${workspace.path}`) || workspace.id.endsWith(`::${id}`))?.id ??
+          null)
+        : null
     } catch {
       focusedId = null
     }
     return {
-      workspaces: list.map((w) => ({
-        id: w.id,
-        name: w.name,
-        project: w.project,
-        path: w.path,
-        branch: w.branch,
-        lastActivityAt: w.lastActivityAt,
-        provider: w.remote?.provider ?? null,
-        mr: mrCache ? mrFor(w, mrCache.byKey) : null
+      workspaces: list.map((workspace) => ({
+        id: workspace.id,
+        name: workspace.name,
+        project: workspace.project,
+        path: workspace.path,
+        branch: workspace.branch,
+        lastActivityAt: workspace.lastActivityAt,
+        provider: workspace.remote?.provider ?? null,
+        mr: openRequestCache ? mrFor(workspace, openRequestCache.byKey) : null
       })),
       focusedId,
-      mrsKnown: !!mrCache,
-      mrFailed: mrCache?.failed ?? []
+      mrsKnown: !!openRequestCache,
+      mrFailed: openRequestCache?.failed ?? []
     }
   })
 
@@ -357,7 +365,7 @@ export default function activate(orca0: OrcaWorkerApi): void {
     resolveWorkspace,
     asError,
     pluginRoot,
-    onLoaded: (fn) => loadedListeners.push(fn)
+    onLoaded: (listener) => loadedListeners.push(listener)
   })
   const flow = registerFlow(orca, {
     cache,
@@ -381,15 +389,15 @@ export default function activate(orca0: OrcaWorkerApi): void {
         activePopout = new Popout({
           root: pluginRoot,
           handlers,
-          storage: orca0.storage as never,
-          settings: orca0.settings as never,
+          storage: hostOrca.storage as never,
+          settings: hostOrca.settings as never,
           openExternal: (url) => (deps.openUrl ?? openInBrowser)(url),
-          log: (m) => orca0.log(m),
+          log: (message) => hostOrca.log(message),
           idleMs: deps.popoutIdleMs
         })
       const tokens: Record<string, string> = {}
-      for (const [k, v] of Object.entries(input?.theme?.tokens ?? {}))
-        if (/^--orca-[a-z0-9-]+$/.test(k) && typeof v === 'string' && v.length < 200) tokens[k] = v
+      for (const [key, value] of Object.entries(input?.theme?.tokens ?? {}))
+        if (/^--orca-[a-z0-9-]+$/.test(key) && typeof value === 'string' && value.length < 200) tokens[key] = value
       const { url } = await activePopout.open({
         surface: 'popout',
         workspaceId: typeof input?.workspaceId === 'string' ? input.workspaceId : null,
@@ -401,12 +409,12 @@ export default function activate(orca0: OrcaWorkerApi): void {
       try {
         ;(deps.openUrl ?? openInBrowser)(url)
         opened = true
-      } catch (e) {
-        orca.log(`pop out: could not start the browser: ${(e as Error).message}`)
+      } catch (error) {
+        orca.log(`pop out: could not start the browser: ${(error as Error).message}`)
       }
       return { ok: true, url, opened }
-    } catch (e) {
-      return { ok: false, error: asError(e) }
+    } catch (error) {
+      return { ok: false, error: asError(error) }
     }
   }) as never)
   orca.panels.handle('mr.popout.stop', async () => {
@@ -419,21 +427,22 @@ export default function activate(orca0: OrcaWorkerApi): void {
     let editorTab = false
     let flowDocs: string | null = null
     try {
-      const m = JSON.parse(fs.readFileSync(nodePath.join(pluginRoot, 'orca-plugin.json'), 'utf8'))
-      if (typeof m?.repository === 'string' && /^https:\/\//.test(m.repository)) flowDocs = `${m.repository}#flow-alpha`
+      const manifest = JSON.parse(fs.readFileSync(nodePath.join(pluginRoot, 'orca-plugin.json'), 'utf8'))
+      if (typeof manifest?.repository === 'string' && /^https:\/\//.test(manifest.repository))
+        flowDocs = `${manifest.repository}#flow-alpha`
       editorTab =
-        Array.isArray(m?.contributes?.customEditors) &&
-        m.contributes.customEditors.some((e: { extensions?: string[] }) => e.extensions?.includes('.spyhop'))
+        Array.isArray(manifest?.contributes?.customEditors) &&
+        manifest.contributes.customEditors.some((customEditor: { extensions?: string[] }) => customEditor.extensions?.includes('.spyhop'))
     } catch {
       editorTab = false
     }
-    const fs0 = await flow.settings()
+    const flowSettings = await flow.settings()
     return {
       popout: true,
       editorTab,
       popoutRunning: !!activePopout?.running,
-      flow: fs0.enabled,
-      flowCollapseAbove: fs0.collapseAbove,
+      flow: flowSettings.enabled,
+      flowCollapseAbove: flowSettings.collapseAbove,
       flowDocs
     }
   })
