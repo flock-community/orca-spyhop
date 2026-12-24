@@ -598,7 +598,7 @@ test('panel page: Flow tab with the ALPHA badge and notice, in the panel and the
   const setting = manifest.contributes.settings.find((setting: any) => setting.key === 'flowEnabled')
   assert.equal(setting.title, 'Enable Flow (alpha)')
   assert.equal(setting.default, true)
-  for (const filePath of ['src/core/flow.ts', 'src/core/flowgraph.mjs', 'src/core/flow-thread.mjs', 'src/flowhandlers.ts'])
+  for (const filePath of ['src/core/flow.ts', 'src/core/flowgraph.mjs', 'src/core/flow-thread.mjs', 'src/handlers/flow.ts'])
     assert.ok(
       !/from 'node:(https?|net|tls|dgram)'|\bfetch\(/.test(fs.readFileSync(path.join(root, filePath), 'utf8')),
       `${filePath}: no network`

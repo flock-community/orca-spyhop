@@ -120,7 +120,11 @@ test('panel page: own files only, plugin storage only, no network', () => {
   // the worker talks to GitLab only through `glab api` (no HTTP client of its own)
   for (const filePath of [
     'src/worker.ts',
-    'src/extras.ts',
+    'src/handlers/context.ts',
+    'src/handlers/review.ts',
+    'src/handlers/risk.ts',
+    'src/handlers/editor.ts',
+    'src/handlers/flow.ts',
     'src/core/load.ts',
     'src/core/exec.ts',
     'src/core/model.ts',
@@ -133,7 +137,17 @@ test('panel page: own files only, plugin storage only, no network', () => {
   }
   noMatch(read('src/core/load.ts'), /'(-X|--method)'|'(POST|PUT|PATCH|DELETE)'/, 'glab api is only used for GETs')
   // GitLab writes exist only in core/gitlab.ts, behind its endpoint allowlist; the rest only reads
-  for (const filePath of ['src/worker.ts', 'src/extras.ts', 'src/core/workspaces.ts', 'src/core/risk.ts', 'src/core/open.ts'])
+  for (const filePath of [
+    'src/worker.ts',
+    'src/handlers/context.ts',
+    'src/handlers/review.ts',
+    'src/handlers/risk.ts',
+    'src/handlers/editor.ts',
+    'src/handlers/flow.ts',
+    'src/core/workspaces.ts',
+    'src/core/risk.ts',
+    'src/core/open.ts'
+  ])
     noMatch(read(filePath), /'-X'|'--method'|\.send\('(POST|PUT|DELETE)'/, `${filePath}: no direct glab writes`)
   assert.match(read('src/core/gitlab.ts'), /WRITE_ENDPOINT\.test\(endpoint\)/)
   // the risk analysis runs claude without tools

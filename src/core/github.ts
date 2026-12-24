@@ -231,7 +231,7 @@ const resolveAfter = new Map<string, Map<number, string>>()
 const viewerByHost = new Map<string, string | null>()
 const mergeBases = new Map<string, string>()
 /** The general comment per PR (`host/owner/repo#n`), kept until the review is submitted. The worker
- *  saves it in the plugin's own storage (extras.ts), so it outlives a restart. */
+ *  saves it in the plugin's own storage (handlers/context.ts), so it outlives a restart. */
 const summaries = new Map<string, string>()
 export const summaryStore = {
   all: (): Record<string, string> => Object.fromEntries(summaries),

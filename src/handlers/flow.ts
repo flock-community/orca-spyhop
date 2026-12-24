@@ -3,9 +3,9 @@
 // Read-only: the checkout and `git cat-file` / `git show` at the review's SHAs.
 import nodePath from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { LoadError } from './protocol.ts'
-import { findBinary, ReviewError, type Run } from './core/exec.ts'
-import { chunkCount, chunkOf, ModelCache, type Target, type TsSource } from './core/load.ts'
+import type { LoadError } from '../protocol.ts'
+import { findBinary, ReviewError, type Run } from '../core/exec.ts'
+import { chunkCount, chunkOf, ModelCache, type Target, type TsSource } from '../core/load.ts'
 import {
   finishGraph,
   flowRawKey,
@@ -15,8 +15,8 @@ import {
   type FlowScope,
   type JobHandle,
   type RawGraph
-} from './core/flow.ts'
-import type { ReviewModel } from './core/types.ts'
+} from '../core/flow.ts'
+import type { ReviewModel } from '../core/types.ts'
 
 /** What mr.load knew about a model key: where the repo is and which compiler it used. */
 export type LoadContext = { root: string; target: Target; ts: TsSource | null; project: string }
