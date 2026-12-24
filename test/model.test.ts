@@ -1,7 +1,7 @@
 // The review model for the fixture repo, built with a real git and the machine's TypeScript.
 import { assert, test } from 'orca/testing'
 import { makeRun } from '../src/core/exec.ts'
-import { loadTypescript, makeModel, resolveRepo, resolveTarget, gitlabRemote } from '../src/core/load.ts'
+import { loadTypescript, makeModel, resolveRepo, resolveTarget, findRemote } from '../src/core/load.ts'
 import { findTypescriptDir, makeFixtureRepo, shortstat } from './fixture.ts'
 
 const hasTs = !!findTypescriptDir()
@@ -15,7 +15,7 @@ test('fixture model: totals match git diff --shortstat, symbols, imports, catego
   try {
     const run = makeRun()
     const repo = resolveRepo(fixtureRepo.root, run)
-    const remote = gitlabRemote(repo.root, run)
+    const remote = findRemote(repo.root, run)
     const target = resolveTarget({ mode: 'branch' }, repo, remote, run)
     assert.equal(target.mode, 'branch')
     assert.equal(target.base, fixtureRepo.base)

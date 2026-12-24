@@ -8,7 +8,7 @@ import path from 'node:path'
 import { assert, test } from 'orca/testing'
 import { makeRun, ReviewError } from '../src/core/exec.ts'
 import * as fetchModule from '../src/core/fetch.ts'
-import { gitlabRemote, resolveRepo, resolveTarget } from '../src/core/load.ts'
+import { findRemote, resolveRepo, resolveTarget } from '../src/core/load.ts'
 
 test('fetch command: remote-tracking refspecs only, no tags, no FETCH_HEAD, a timeout; failures are reported, not thrown', () => {
   const calls: { args: string[]; options?: { timeoutMs?: number } }[] = []
@@ -184,7 +184,7 @@ test('resolveTarget fetches first: a new MR head loads; offline falls back with 
       sha: setupRepos.head,
       diff_refs: { base_sha: setupRepos.base, head_sha: setupRepos.head, start_sha: setupRepos.base }
     })
-    // the clone's origin is a folder; gitlabRemote needs a host, so point a "gitlab" remote at the same folder for the lookup
+    // the clone's origin is a folder; findRemote needs a host, so point a "gitlab" remote at the same folder for the lookup
     git(setupRepos.clone, 'remote', 'set-url', 'origin', `file://${setupRepos.origin}`)
     const glab = (args: string[]) => {
       const endpoint = args[args.length - 1]
@@ -235,7 +235,7 @@ test('resolveTarget fetches first: a new MR head loads; offline falls back with 
     const target2 = resolveTarget(
       { mode: 'branch', baseRef: 'origin/master' },
       resolveRepo(setupRepos.clone, run),
-      gitlabRemote(setupRepos.clone, run) ?? remote,
+      findRemote(setupRepos.clone, run) ?? remote,
       run,
       { fetch: true }
     )

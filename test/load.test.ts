@@ -9,7 +9,7 @@ import {
   chunkCount,
   chunkOf,
   CHUNK_CHARS,
-  gitlabRemote,
+  findRemote,
   findTypescript,
   loadTypescript,
   typescriptIn,
@@ -57,7 +57,7 @@ test('auto: finds the open MR for the branch and uses its diff_refs', () => {
       'merge_requests/7': mrJson(fixtureRepo)
     })
     const repo = resolveRepo(fixtureRepo.root, glab.run)
-    const remote = gitlabRemote(repo.root, glab.run)
+    const remote = findRemote(repo.root, glab.run)
     assert.deepEqual(remote && { host: remote.host, projectPath: remote.projectPath }, {
       host: 'gitlab.example.invalid',
       projectPath: 'shop/web'
@@ -85,14 +85,14 @@ test('auto: no open MR, or GitLab unreachable, falls back to branch vs origin/ma
   try {
     const none = fakeGlab(makeRun(), { 'merge_requests?state=opened': [] })
     const repo = resolveRepo(fixtureRepo.root, none.run)
-    const target = resolveTarget({ mode: 'auto' }, repo, gitlabRemote(repo.root, none.run), none.run)
+    const target = resolveTarget({ mode: 'auto' }, repo, findRemote(repo.root, none.run), none.run)
     assert.equal(target.mode, 'branch')
     assert.equal(target.baseRef, 'origin/master')
     assert.equal(target.base, fixtureRepo.base)
     assert.match(target.notes.join(' '), /No open MR for branch feat\/shop-items/)
 
     const down = fakeGlab(makeRun(), { merge_requests: new Error('glab: dial tcp: no route to host') })
-    const target2 = resolveTarget({ mode: 'auto' }, repo, gitlabRemote(repo.root, down.run), down.run)
+    const target2 = resolveTarget({ mode: 'auto' }, repo, findRemote(repo.root, down.run), down.run)
     assert.equal(target2.mode, 'branch')
     assert.match(target2.notes.join(' '), /Could not ask GitLab/)
   } finally {
@@ -109,7 +109,7 @@ test('mr: a typed MR number; unknown commits and bad numbers give clear errors',
     }
     const glab = fakeGlab(makeRun(), { 'merge_requests/7': mrJson(fixtureRepo), 'merge_requests/9': missing })
     const repo = resolveRepo(fixtureRepo.root, glab.run)
-    const remote = gitlabRemote(repo.root, glab.run)
+    const remote = findRemote(repo.root, glab.run)
     assert.equal(resolveTarget({ mode: 'mr', mr: 7 }, repo, remote, glab.run).mr?.iid, 7)
     const code = (action: () => unknown) => {
       try {

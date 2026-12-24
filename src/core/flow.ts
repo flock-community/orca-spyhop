@@ -13,7 +13,6 @@ import { BACKEND, classify, layoutsFrom, type Layout, type LayoutRule } from './
 import { buildFlowGraph, FLOW_GRAPH_VERSION, globToRegExp, isTestPath, readAtHead } from './flowgraph.mjs'
 import type { ReviewModel, ModelFile } from './types.ts'
 
-export const FLOW_VERSION = 1
 export { FLOW_GRAPH_VERSION }
 
 // ---------- rules: infrastructure transparent by default, Flow layer rules ----------

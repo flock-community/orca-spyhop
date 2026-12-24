@@ -118,8 +118,6 @@ export function findRemote(root: string, run: Run, options: RemoteOptions = {}):
   }
   return first
 }
-/** The review remote (kept under its old name for callers and tests). */
-export const gitlabRemote = (root: string, run: Run, options: RemoteOptions = {}) => findRemote(root, run, options)
 
 /** The provider for a remote; null for hosts that are neither GitLab nor GitHub. */
 export function providerFor(remote: Remote, run: Run, root: string, options: RemoteOptions = {}): Provider | null {

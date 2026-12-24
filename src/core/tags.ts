@@ -753,11 +753,3 @@ export function tagFile(file: TagInput, context: TagContext): FileTags {
   }
   return { blocks: blocks.map(({ h, from, to, tags }) => ({ h, from, to, tags })), fileTags }
 }
-
-/** All tag ids of a file (file-level and per block). */
-export function tagsOfFile(fileTags: FileTags): Set<TagId> {
-  return new Set([
-    ...fileTags.fileTags.map((fileTag) => fileTag.tag),
-    ...fileTags.blocks.flatMap((block) => block.tags.map((tag) => tag.tag))
-  ])
-}
