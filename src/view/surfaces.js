@@ -9,6 +9,7 @@ import { flowComment } from './drawer.js'
 
 // ---------- other surfaces: editor tab, pop-out window ----------
 
+/** Shows the Tab and Pop out buttons and the Flow tab as this build and surface offer them. */
 export async function renderSurfaceButtons() {
   const info = await host.orca.plugin.request('mr.surfaces', null, { timeoutMs: 10000 }).catch(() => null)
   getElement('#popBtn').hidden = host.surface === 'popout' || !info?.popout
@@ -32,6 +33,7 @@ export const mainViewState = {
   /** @type {ReturnType<typeof createFlow>|null} */
   flow: null
 }
+/** Switches between the map and Flow (alpha), creating the Flow tab the first time. */
 export function setMainView(/** @type {string} */ view, save = true) {
   mainViewState.view = view === 'flow' && mainViewState.flowInfo.enabled ? 'flow' : 'map'
   getElement('#vMap').setAttribute('aria-pressed', String(mainViewState.view === 'map'))

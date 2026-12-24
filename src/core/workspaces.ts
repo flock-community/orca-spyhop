@@ -107,6 +107,7 @@ export function openMrsByProject(
   return { byKey, failed }
 }
 
+/** The open request of a workspace's branch, if the list has one. */
 export function mrFor(workspace: GitWorkspace, byKey: Map<string, Map<string, OpenMr>>): OpenMr | null {
   if (!workspace.remote || !workspace.branch) return null
   return byKey.get(`${workspace.remote.host}/${workspace.remote.projectPath}`)?.get(workspace.branch) ?? null

@@ -25,6 +25,7 @@ import { startHeadTimer } from './head-check.js'
 import { mainViewState } from './surfaces.js'
 
 // ---------- loading ----------
+/** Remembers the workspace's source (mode and request number) in the plugin's storage. */
 export async function rememberSource() {
   if (!state.workspaceId) return
   const map = (await storeGet('sourceByWorkspace', {})) || {}
@@ -32,6 +33,7 @@ export async function rememberSource() {
   else map[state.workspaceId] = { mode: state.mode, mr: state.requestNumber }
   await storeSet('sourceByWorkspace', map)
 }
+/** Restores the workspace's last source. */
 export async function restoreSource() {
   const map = (await storeGet('sourceByWorkspace', {})) || {}
   const saved = state.workspaceId ? map[state.workspaceId] : null

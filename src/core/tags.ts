@@ -434,6 +434,7 @@ function inSignature(block: Pick<DiffBlock, 'removedLines' | 'addedLines'>, memb
   })
 }
 
+/** The change kinds of a file's blocks (formatting, comments, API, logic, …) and of the file as a whole. */
 export function tagFile(file: TagInput, context: TagContext): FileTags {
   const disabled = new Set(context.rules.disable)
   const fileTags: Tag[] = []

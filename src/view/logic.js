@@ -52,6 +52,7 @@ export function prepare(data) {
 /** @param {any} file */
 export const changedSymbols = (file) => (file.symbols || []).filter((/** @type {any} */ symbol) => symbol.status !== 'unchanged')
 
+/** The default filters: every status, no hidden groups, no search, no risk or change-kind filter. */
 export function defaultFilters() {
   return {
     statuses: new Set(STATUSES),
@@ -708,6 +709,7 @@ export function totalsHtml(data) {
   return `<b>${data.totals.files}</b> files · <span class="st-added">+${data.totals.add}</span> <span class="st-deleted">−${data.totals.del}</span> <span class="badge ${ok ? 'ok' : 'bad'}" title="git diff --shortstat: ${escapeHtml(statCheck.shortstat)}">${ok ? '✓ matches git diff --stat' : '✗ differs from git diff --stat'}</span>`
 }
 
+/** The map legend's HTML (edge kinds, and risk outlines once there is a risk result). */
 export function legendHtml(withRisk = false) {
   const line = (/** @type {string} */ dash, /** @type {string} */ color = 'var(--edge)', width = 1.4) =>
     `<svg width="26" height="8"><path d="M0,4 H26" stroke="${color}"${dash ? ` stroke-dasharray="${dash}"` : ''} stroke-width="${width}"/></svg>`

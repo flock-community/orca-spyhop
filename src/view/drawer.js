@@ -13,6 +13,7 @@ import { renderReview, wireComposer, wireThreads } from './review-panel.js'
 
 // ---------- detail drawer ----------
 const panel = getElement('#panel')
+/** Closes the drawer and forgets the open file, symbol and line selection. */
 export function closeDetail() {
   panel.classList.remove('open')
   setTimeout(updateOccupy, 0)
@@ -61,6 +62,7 @@ async function openInEditor(/** @type {any} */ file, /** @type {number|null} */ 
     message.classList.add('err')
   }
 }
+/** Shows a file in the drawer. */
 export function openFile(/** @type {string} */ id) {
   if (!state.model) return
   const file = state.model.byId.get(id)
@@ -70,6 +72,7 @@ export function openFile(/** @type {string} */ id) {
   drawDetail(true)
   openDrawer()
 }
+/** Shows one symbol of a file in the drawer. */
 export function openSymbol(/** @type {string} */ fileId, /** @type {string} */ name) {
   if (!state.model) return
   const file = state.model.byId.get(fileId)
@@ -83,7 +86,7 @@ export function openSymbol(/** @type {string} */ fileId, /** @type {string} */ n
 // ---------- the drawer's diff with threads, drafts, risk markers and the comment box ----------
 const lineKey = (/** @type {number} */ hunkIndex, /** @type {number} */ i) => `${hunkIndex}:${i}`
 /** The keys of the picked line range (same hunk). */
-function selKeys(/** @type {string} */ fileId) {
+function selectedLineKeys(/** @type {string} */ fileId) {
   const sel = state.lineSelection
   /** @type {Set<string>} */
   const out = new Set()
@@ -93,7 +96,8 @@ function selKeys(/** @type {string} */ fileId) {
   for (let i = low; i <= high; i++) out.add(lineKey(sel.a.h, i))
   return out
 }
-export function cmHtml(/** @type {string} */ place) {
+/** The comment box at a place in the drawer or the Review tab, when it is open there. */
+export function composerHtml(/** @type {string} */ place) {
   const composer = state.composer
   return composer && composer.place === place
     ? reviewView.composerHtml({
@@ -107,15 +111,17 @@ export function cmHtml(/** @type {string} */ place) {
       })
     : ''
 }
+/** Whether a thread is shown: open threads, resolved ones when asked, and the one being answered. */
 export const threadVisible = (/** @type {any} */ thread) =>
   state.showResolved || !thread.resolved || state.composer?.discussionId === thread.id
+/** The threads of a place, with their reply boxes. */
 export function threadsHtml(/** @type {any[]} */ list, /** @type {string} */ place) {
   return list
     .filter(threadVisible)
     .map(
       (thread) =>
         reviewView.threadHtml(thread, { drafts: state.review?.drafts ?? [] }) +
-        (state.composer?.kind === 'reply' && state.composer.discussionId === thread.id ? cmHtml(place) : '')
+        (state.composer?.kind === 'reply' && state.composer.discussionId === thread.id ? composerHtml(place) : '')
     )
     .join('')
 }
@@ -144,7 +150,7 @@ function diffOptions(/** @type {any} */ file) {
         ...(boxesAt.get(lineKey(placedFinding.anchor.h, placedFinding.anchor.i)) ?? []),
         placedFinding
       ])
-  const sel = selKeys(file.id)
+  const sel = selectedLineKeys(file.id)
   const cmKey =
     state.composer?.kind === 'line' && state.composer.fileId === file.id && state.composer.place === 'drawer'
       ? lineKey(state.composer.b.h, state.composer.b.i)
@@ -174,7 +180,7 @@ function diffOptions(/** @type {any} */ file) {
     if (fileThreadsHtml || fileDraftsHtml)
       top += `<div class="file-threads"><div class="hint">On this file (not on a line of this diff)</div>${fileThreadsHtml}${fileDraftsHtml}</div>`
   }
-  if (state.composer?.kind === 'file' && state.composer.fileId === file.id) top += cmHtml('drawer')
+  if (state.composer?.kind === 'file' && state.composer.fileId === file.id) top += composerHtml('drawer')
   if (resolvedHidden)
     top += `<div class="hint">${resolvedHidden} resolved thread${resolvedHidden > 1 ? 's' : ''} hidden · <a data-show-resolved>show</a></div>`
   if (state.reviewError && state.model?.data.mr)
@@ -211,8 +217,8 @@ function diffOptions(/** @type {any} */ file) {
       if (at)
         html +=
           threadsHtml(at.threads, 'drawer') +
-          at.drafts.map((draft) => (state.composer?.draftId === draft.id ? cmHtml('drawer') : reviewView.draftHtml(draft))).join('')
-      if (cmKey === key && !state.composer.draftId) html += cmHtml('drawer')
+          at.drafts.map((draft) => (state.composer?.draftId === draft.id ? composerHtml('drawer') : reviewView.draftHtml(draft))).join('')
+      if (cmKey === key && !state.composer.draftId) html += composerHtml('drawer')
       // findings on the side their lines are on (split view: not across both sides)
       const findingBoxes = boxesAt.get(key) ?? []
       const left = findingBoxes
@@ -349,6 +355,7 @@ function wireLines(/** @type {any} */ file) {
       cell.onclick = (event) => pickLine(file, { h: hunkIndex, i }, event.shiftKey)
     })
 }
+/** Picks a line for a comment; with `extend`, the range from the first picked line. */
 export function pickLine(/** @type {any} */ file, /** @type {{h:number,i:number}} */ at, /** @type {boolean} */ extend) {
   if (!state.model?.data.mr) {
     getElement('#pMsg').textContent = 'Comments need a merge or pull request: this view compares a branch.'
@@ -443,6 +450,7 @@ export function flowComment(
   scrollToLine(last)
   focusComposer()
 }
+/** Scrolls the comment box into view and focuses its text. */
 export function focusComposer() {
   const textarea = /** @type {HTMLTextAreaElement|null} */ (document.querySelector('[data-composer] textarea'))
   if (!textarea) return
@@ -451,6 +459,7 @@ export function focusComposer() {
   textarea.scrollIntoView({ block: 'nearest' })
 }
 // ---------- diff view: unified / side by side, wide ----------
+/** Applies the diff view (unified or split) and the wide drawer to the page. */
 export function applyView() {
   getElement('#vUnified').setAttribute('aria-pressed', String(state.diffView === 'unified'))
   getElement('#vSplit').setAttribute('aria-pressed', String(state.diffView === 'split'))
@@ -459,6 +468,7 @@ export function applyView() {
   panel.classList.toggle('wide', state.wide)
   updateOccupy()
 }
+/** Switches the diff view and keeps the choice. */
 export function setView(/** @type {'unified'|'split'} */ view) {
   state.diffView = view
   if (view === 'split' && !state.wide && panel.offsetWidth < 900) state.wide = true // side by side needs the room

@@ -16,6 +16,7 @@ const tryGit = (run: Run, root: string, ...args: string[]) => {
     return null
   }
 }
+/** Whether the clone has the commit (no fetch). */
 export const hasCommit = (run: Run, root: string, sha: string) => tryGit(run, root, 'cat-file', '-e', `${sha}^{commit}`) !== null
 
 /** A safe branch name for a refspec (no option injection, no refspec syntax). */
@@ -145,6 +146,10 @@ export type CheckoutState = {
   why: string | null
 }
 
+/**
+ * How the workspace's branch relates to the request's head: commits behind / ahead, a clean tree, the upstream, and whether a
+ * fast-forward is possible.
+ */
 export function checkoutState(
   run: Run,
   root: string,

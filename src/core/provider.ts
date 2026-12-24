@@ -63,6 +63,7 @@ export function ghLoggedInHosts(file = ghHostsFile()): Set<string> {
   }
   return out
 }
+/** Where gh keeps its logins (hosts.yml). */
 export function ghHostsFile() {
   const dir =
     process.env.GH_CONFIG_DIR ||
@@ -105,6 +106,7 @@ export const WORDS = {
   gitlab: { host: 'GitLab', cli: 'glab', request: 'merge request', short: 'MR', sign: '!', drafts: 'draft notes' },
   github: { host: 'GitHub', cli: 'gh', request: 'pull request', short: 'PR', sign: '#', drafts: 'a pending review' }
 } as const
+/** A request's reference as people write it: !42 on GitLab, #42 on GitHub. */
 export const refText = (kind: ProviderKind | null | undefined, requestNumber: number) =>
   `${WORDS[kind ?? 'gitlab'].short} ${WORDS[kind ?? 'gitlab'].sign}${requestNumber}`
 

@@ -95,6 +95,7 @@ export async function resolveWorkspace(orca: OrcaWorkerApi, workspaceId?: string
 /** The running pop-out server, stopped by deactivate(). */
 let activePopout: Popout | null = null
 let stopFlow: (() => void) | null = null
+/** Stops a running Flow build and the pop-out server (Orca calls it when the plugin stops). */
 export async function deactivate() {
   stopFlow?.()
   stopFlow = null
@@ -102,6 +103,7 @@ export async function deactivate() {
   activePopout = null
 }
 
+/** Sets up the worker: wraps the panels API so the pop-out can run the same handlers, and registers every handler. */
 export default function activate(hostOrca: OrcaWorkerApi): void {
   // Every handler is also kept here, so the popped-out window (core/popout.ts) can run the same
   // ones; posts go to the panels and to that window ({ panel: 'popout' }: only the window).

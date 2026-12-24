@@ -1,6 +1,7 @@
 // @ts-nocheck -- operates on the analyzer's untyped symbol records (see symbols.ts).
 // Comparing the symbols of a file's base and head versions, and spotting symbols that moved files.
 
+/** Members of a symbol's base and head versions, each added, removed, type-changed, body-changed or unchanged. */
 export function diffMembers(baseMembers = [], headMembers = []) {
   const baseByName = new Map(baseMembers.map((member) => [member.name, member]))
   const headByName = new Map(headMembers.map((member) => [member.name, member]))

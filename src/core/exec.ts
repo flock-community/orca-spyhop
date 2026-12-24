@@ -6,6 +6,7 @@ import path from 'node:path'
 /** `opts.timeoutMs` stops a slow command (used for `git fetch`). */
 export type Run = (cmd: string, args: string[], cwd: string, options?: { timeoutMs?: number }) => string
 
+/** A failure the panel shows as is: a stable `code`, a message for people and an optional hint. */
 export class ReviewError extends Error {
   code: string
   hint?: string
@@ -54,6 +55,10 @@ const MISSING_HINT: Record<string, string> = {
   gh: 'GitHub needs gh: install it (brew install gh) and run `gh auth login` (for GitHub Enterprise: `gh auth login --hostname <host>`), or set its path in the plugin settings.'
 }
 
+/**
+ * A runner for git, glab and gh (found on PATH or the usual folders, or at `bins`) with prompts, pagers and colours off. Throws with
+ * stderr on failure.
+ */
 export function makeRun(bins: { git?: string | null; glab?: string | null; gh?: string | null } = {}): Run {
   return (cmd, args, cwd, options) => {
     const executable =

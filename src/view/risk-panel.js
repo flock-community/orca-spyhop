@@ -18,12 +18,14 @@ function applyRisk(/** @type {any} */ result) {
   updateRiskFilter()
   getElement('#legend').innerHTML = viewLogic.legendHtml(!!result)
 }
+/** Applies the "only high / medium risk" filter to the map. */
 export function updateRiskFilter() {
   state.filters.riskOnly =
     state.onlyRisk && state.risk
       ? new Set([...state.riskMap.values()].filter((fileRisk) => fileRisk.risk !== 'low').map((fileRisk) => fileRisk.path))
       : null
 }
+/** Reads the cached risk result, a running analysis and its plan. */
 export async function loadRisk() {
   if (!state.modelKey) return
   const key = state.modelKey
@@ -39,6 +41,7 @@ export async function loadRisk() {
   render()
   drawDetail()
 }
+/** Draws the Risks tab: the confirmation text, progress, the summary and the files with their findings. */
 export function renderRisk(/** @type {any} */ info) {
   const result = state.risk
   const run = state.riskRunning
@@ -103,6 +106,7 @@ async function runRisk() {
     renderRisk(info)
   }
 }
+/** Follows a running risk analysis (mr.risk.progress). */
 export function onRiskProgress(/** @type {any} */ progress) {
   if (progress?.key !== state.modelKey) return
   if (progress.state === 'running') {

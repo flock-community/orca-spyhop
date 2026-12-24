@@ -49,7 +49,8 @@ export function makeGlab(run: Run, cwd: string, host: string): GlabApi {
 }
 
 const encodePath = (projectPath: string) => encodeURIComponent(projectPath)
-export const mrPath = (projectPath: string, iid: number) => `projects/${encodePath(projectPath)}/merge_requests/${iid}`
+/** The API path of a merge request: `projects/<encoded path>/merge_requests/<iid>`. */
+export const mergeRequestPath = (projectPath: string, iid: number) => `projects/${encodePath(projectPath)}/merge_requests/${iid}`
 
 /** Turns a glab failure into a readable error (GitLab's message, without the stack). */
 export function glabError(cause: unknown, what: string): ReviewError {
@@ -124,8 +125,9 @@ type RawNote = {
   position?: Position | null
 }
 
+/** The MR's discussions with their notes, system notes left out. */
 export function listDiscussions(glab: GlabApi, projectPath: string, iid: number): Discussion[] {
-  const raw = glab.get(`${mrPath(projectPath, iid)}/discussions?per_page=100`, { paginate: true })
+  const raw = glab.get(`${mergeRequestPath(projectPath, iid)}/discussions?per_page=100`, { paginate: true })
   const list = Array.isArray(raw) ? (raw as { id: string; notes?: RawNote[] }[]) : []
   const out: Discussion[] = []
   for (const discussion of list) {
@@ -161,13 +163,15 @@ const toDraft = (draft: RawDraft): Draft => ({
   resolveDiscussion: !!draft.resolve_discussion
 })
 
+/** The person's draft notes on the MR. */
 export function listDrafts(glab: GlabApi, projectPath: string, iid: number): Draft[] {
-  const raw = glab.get(`${mrPath(projectPath, iid)}/draft_notes?per_page=100`, { paginate: true })
+  const raw = glab.get(`${mergeRequestPath(projectPath, iid)}/draft_notes?per_page=100`, { paginate: true })
   return Array.isArray(raw) ? (raw as RawDraft[]).map(toDraft) : []
 }
 
+/** The MR's current diff_refs (base, start and head SHA); throws when GitLab has none. */
 export function currentRefs(glab: GlabApi, projectPath: string, iid: number): DiffRefs {
-  const mergeRequest = glab.get(mrPath(projectPath, iid)) as { diff_refs?: DiffRefs | null } | null
+  const mergeRequest = glab.get(mergeRequestPath(projectPath, iid)) as { diff_refs?: DiffRefs | null } | null
   const diffRefs = mergeRequest?.diff_refs
   if (!diffRefs?.base_sha || !diffRefs.head_sha || !diffRefs.start_sha)
     throw new ReviewError('no_diff_refs', `MR !${iid} has no diff refs yet. Try again shortly.`)
@@ -209,6 +213,7 @@ export function hunkLineRefs(hunk: { header: string; lines: DiffLine[] }): (Line
   })
 }
 
+/** The line reference of a `{ h, i }` (hunk, line index) position in a model file's hunks. */
 export function lineAt(file: Pick<ModelFile, 'hunks'>, at: { h: number; i: number }): LineRef {
   const hunk = file.hunks?.[at.h]
   const ref = hunk ? hunkLineRefs(hunk)[at.i] : null
@@ -217,9 +222,11 @@ export function lineAt(file: Pick<ModelFile, 'hunks'>, at: { h: number; i: numbe
 }
 
 const sha1 = (text: string) => createHash('sha1').update(text).digest('hex')
+/** GitLab's line_code of a line: the file path's SHA-1 with the old and new line numbers. */
 export const lineCode = (file: string, lineRef: LineRef) => `${sha1(file)}_${lineRef.oldPos}_${lineRef.newPos}`
 
 export type PathPair = { old_path: string; new_path: string }
+/** The old / new path pair of a model file, as GitLab positions name them. */
 export const pathsOf = (file: Pick<ModelFile, 'path' | 'oldPath'>): PathPair => ({
   old_path: file.oldPath ?? file.path,
   new_path: file.path
@@ -242,6 +249,7 @@ export function textPosition(refs: DiffRefs, paths: PathPair, start: LineRef, en
   return position
 }
 
+/** A position on a whole file (no line). */
 export const filePosition = (refs: DiffRefs, paths: PathPair): Position => ({ ...refs, position_type: 'file', ...paths })
 
 /**
@@ -264,6 +272,7 @@ export function lineStillThere(
   return text.split('\n')[side.line - 1] === lineRef.text
 }
 
+/** Whether the MR's refs are the ones the model was built from. */
 export const sameRefs = (refs: DiffRefs, other: { base: string; head: string; start?: string }) =>
   refs.head_sha === other.head && refs.base_sha === other.base && (!other.start || refs.start_sha === other.start)
 
@@ -271,9 +280,11 @@ export const sameRefs = (refs: DiffRefs, other: { base: string; head: string; st
 
 export type DraftBody = { note: string; position?: Position; in_reply_to_discussion_id?: string; resolve_discussion?: boolean }
 
+/** Creates a draft note (a line, file, general or reply draft). */
 export function createDraft(glab: GlabApi, projectPath: string, iid: number, body: DraftBody): Draft {
-  return toDraft(glab.send('POST', `${mrPath(projectPath, iid)}/draft_notes`, body) as RawDraft)
+  return toDraft(glab.send('POST', `${mergeRequestPath(projectPath, iid)}/draft_notes`, body) as RawDraft)
 }
+/** Changes a draft note's text (and position). */
 export function updateDraft(
   glab: GlabApi,
   projectPath: string,
@@ -281,17 +292,20 @@ export function updateDraft(
   id: number,
   body: { note: string; position?: Position }
 ): Draft {
-  return toDraft(glab.send('PUT', `${mrPath(projectPath, iid)}/draft_notes/${id}`, body) as RawDraft)
+  return toDraft(glab.send('PUT', `${mergeRequestPath(projectPath, iid)}/draft_notes/${id}`, body) as RawDraft)
 }
+/** Deletes a draft note. */
 export function deleteDraft(glab: GlabApi, projectPath: string, iid: number, id: number): void {
-  glab.send('DELETE', `${mrPath(projectPath, iid)}/draft_notes/${id}`)
+  glab.send('DELETE', `${mergeRequestPath(projectPath, iid)}/draft_notes/${id}`)
 }
+/** Publishes all the person's draft notes on the MR. */
 export function publishDrafts(glab: GlabApi, projectPath: string, iid: number): void {
-  glab.send('POST', `${mrPath(projectPath, iid)}/draft_notes/bulk_publish`)
+  glab.send('POST', `${mergeRequestPath(projectPath, iid)}/draft_notes/bulk_publish`)
 }
+/** Resolves or reopens a discussion; returns it as GitLab answers. */
 export function setResolved(glab: GlabApi, projectPath: string, iid: number, discussionId: string, resolved: boolean): Discussion | null {
   if (!/^[0-9a-f]+$/.test(discussionId)) throw new ReviewError('bad_discussion', 'Not a discussion id.')
-  const discussion = glab.send('PUT', `${mrPath(projectPath, iid)}/discussions/${discussionId}`, { resolved }) as {
+  const discussion = glab.send('PUT', `${mergeRequestPath(projectPath, iid)}/discussions/${discussionId}`, { resolved }) as {
     id: string
     notes?: RawNote[]
   } | null
@@ -333,6 +347,7 @@ type RawMr = {
 }
 type RawListMr = { iid: number; title: string; source_branch: string; target_branch: string }
 
+/** Whether the MR comes from a fork (source and target projects differ). */
 export const isFork = (mergeRequest: { source_project_id?: number; target_project_id?: number; project_id?: number }) =>
   mergeRequest.source_project_id != null && mergeRequest.source_project_id !== (mergeRequest.target_project_id ?? mergeRequest.project_id)
 
@@ -341,7 +356,7 @@ export function gitlabProvider(run: Run, cwd: string, host: string, projectPath:
   const glab = makeGlab(run, cwd, host)
   const getRaw = (iid: number): RawMr => {
     try {
-      return glab.get(mrPath(projectPath, iid)) as RawMr
+      return glab.get(mergeRequestPath(projectPath, iid)) as RawMr
     } catch (error) {
       const message = String((error as Error).message)
       if (/404/.test(message)) throw new ReviewError('mr_not_found', `MR !${iid} was not found in ${projectPath} on ${host}.`)

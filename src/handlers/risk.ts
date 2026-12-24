@@ -6,6 +6,7 @@ import { defaultCacheDir } from '../core/load.ts'
 import { analyse, makeClaudeRunner, planChunks, RiskCache, riskKey, riskSettingsFrom, type RiskResult } from '../core/risk.ts'
 import type { HandlerContext, HandlerKit } from './context.ts'
 
+/** Registers mr.risk.get, mr.risk.run and mr.risk.cancel. */
 export function registerRiskHandlers(orca: OrcaWorkerApi, context: HandlerContext, kit: HandlerKit) {
   const { settings, hostFor, modelFor, wrap } = kit
   const riskCache = new RiskCache(context.deps.cacheDir === undefined ? defaultCacheDir() : context.deps.cacheDir)

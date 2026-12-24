@@ -9,6 +9,7 @@ import { differsFromRev } from '../core/fetch.ts'
 import { defaultCliRun, findOrcaCli, openInOrca } from '../core/open.ts'
 import type { HandlerContext, HandlerKit } from './context.ts'
 
+/** Registers mr.openTab (with its palette command) and mr.openFile. */
 export function registerEditorHandlers(orca: OrcaWorkerApi, context: HandlerContext, kit: HandlerKit) {
   const { settings, wrap } = kit
   // ---------- editor tab: a .spyhop pointer inside the workspace, opened by this plugin's editor ----------

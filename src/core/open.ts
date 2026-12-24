@@ -15,6 +15,7 @@ import { findBinary } from './exec.ts'
 
 export const ORCA_CLI_DIRS = ['/Applications/Orca.app/Contents/Resources/bin']
 
+/** The Orca CLI: the override, PATH, then the app bundle. */
 export function findOrcaCli(override?: string | null): string | null {
   if (override) return findBinary('orca', override)
   const onPath = findBinary('orca')
@@ -38,6 +39,7 @@ export type OpenResult = { opened: boolean; via?: 'orca-cli' | 'plugin-api'; lin
 export type CliRun = (executable: string, args: string[]) => string
 export type HostCall = (method: string, params: Record<string, unknown>) => Promise<unknown>
 
+/** Runs the Orca CLI with a 15 s limit. */
 export const defaultCliRun: CliRun = (executable, args) =>
   execFileSync(executable, args, { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] })
 

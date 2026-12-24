@@ -58,6 +58,7 @@ export const state = {
   /** Hunks opened with "show anyway": `fileId:h`. @type {Set<string>} */ showHunks: new Set()
 }
 // ---------- storage: the plugin's own (orca.storage); sandboxed frames block the browser's ----------
+/** Reads a value from the plugin's own storage; `fallback` when it is missing or refused. */
 export async function storeGet(/** @type {string} */ key, /** @type {any} */ fallback) {
   try {
     const value = await host.orca?.storage?.get(key)
@@ -66,6 +67,7 @@ export async function storeGet(/** @type {string} */ key, /** @type {any} */ fal
     return fallback
   }
 }
+/** Writes a value to the plugin's own storage (a tab or pop-out keeps its own workspace choice and pin). */
 export async function storeSet(/** @type {string} */ key, /** @type {any} */ value) {
   // a tab or pop-out shares the panel's settings and filters, but not its workspace choice / pin
   if (host.surface !== 'panel' && ['pinned', 'pickedWorkspace', 'sourceByWorkspace'].includes(key)) return

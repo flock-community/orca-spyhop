@@ -95,6 +95,7 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest()
 export const sameToken = (left: string, right: string) => timingSafeEqual(sha256(left), sha256(right))
 const escapeAttribute = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
+/** The pop-out server: serves the panel's own files and its requests on 127.0.0.1 behind a per-session token. */
 export class Popout {
   private server: http.Server | null = null
   private token = ''

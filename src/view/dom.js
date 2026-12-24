@@ -1,6 +1,7 @@
 // @ts-check
 // DOM helpers of the panel: query an element, create an SVG element.
 
+/** The first element matching a selector (the panel's own ids always exist). */
 export const getElement = (/** @type {string} */ selector) => /** @type {HTMLElement} */ (document.querySelector(selector))
 const SVGNS = 'http://www.w3.org/2000/svg'
 /** @param {string} tag @param {Record<string, any>} attrs @param {Element} [parent] */

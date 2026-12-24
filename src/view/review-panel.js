@@ -7,11 +7,12 @@ import { host, state } from './panel-state.js'
 import { provider, requestWords } from './header.js'
 import { markListSelection, setSide } from './lists.js'
 import { focusNode, render, select } from './map.js'
-import { cmHtml, drawDetail, focusComposer, openFile, threadVisible, threadsHtml } from './drawer.js'
+import { composerHtml, drawDetail, focusComposer, openFile, threadVisible, threadsHtml } from './drawer.js'
 import { confirmModal } from './modal.js'
 
 // ---------- review: drafts and threads from GitLab or GitHub ----------
 const mrRef = () => ({ workspaceId: state.load?.workspace?.id ?? state.workspaceId, mr: state.model?.data.mr?.iid })
+/** Reads the drafts and threads of the request and redraws the Review tab and the drawer. */
 export async function loadReview() {
   if (!state.model?.data.mr) {
     state.review = null
@@ -54,6 +55,7 @@ function draftWhere(/** @type {any} */ draft) {
   if (position.position_type === 'file') return `${file} (whole file)`
   return `${file}:${position.new_line ?? `${position.old_line} (old)`}`
 }
+/** Draws the Review tab: drafts, the general comment, threads per file and the conversation. */
 export function renderReview() {
   const review = state.review
   const draftCount = review?.drafts.length ?? 0
@@ -94,13 +96,13 @@ export function renderReview() {
       ? review.drafts
           .map((draft) => {
             const file = draft.position ? (byPath.get(draft.position.new_path) ?? byPath.get(draft.position.old_path)) : null
-            return `<div class="draft-row"><div class="hint">${file ? `<a data-goto-file="${viewLogic.escapeHtml(file.id)}">${viewLogic.escapeHtml(draftWhere(draft))}</a>` : viewLogic.escapeHtml(draftWhere(draft))}</div>${state.composer?.draftId === draft.id && state.composer.place === 'tab' ? cmHtml('tab') : reviewView.draftHtml(draft)}</div>`
+            return `<div class="draft-row"><div class="hint">${file ? `<a data-goto-file="${viewLogic.escapeHtml(file.id)}">${viewLogic.escapeHtml(draftWhere(draft))}</a>` : viewLogic.escapeHtml(draftWhere(draft))}</div>${state.composer?.draftId === draft.id && state.composer.place === 'tab' ? composerHtml('tab') : reviewView.draftHtml(draft)}</div>`
           })
           .join('')
       : '<p class="hint">No drafts. Click a line number in a file diff to start one.</p>')
   getElement('#generalBox').innerHTML =
     state.composer?.kind === 'general'
-      ? cmHtml('tab')
+      ? composerHtml('tab')
       : `<button id="generalBtn" ${has ? '' : 'disabled'}>${provider() === 'github' ? 'Write a general comment (review summary)…' : `Write a comment on the ${requestWords().short}…`}</button>`
   const generalButton = document.getElementById('generalBtn')
   if (generalButton)
@@ -204,6 +206,7 @@ function redrawComments() {
   drawDetail()
   renderReview()
 }
+/** Wires a comment box: write / preview tabs, Cmd+Enter, save, cancel. */
 export function wireComposer(/** @type {Element} */ root) {
   const box = root.querySelector('[data-composer]')
   if (!box || !state.composer) return

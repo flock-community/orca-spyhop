@@ -231,6 +231,7 @@ export function headOverlay(run: Run, root: string, head: string) {
 }
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 12)
+/** The raw Flow graph's cache key: project, head SHA, graph version, compiler version and scope. */
 export function flowRawKey(project: string, head: string, tsVersion: string, scope: FlowScope) {
   return `flow|${project}|${head}|g${FLOW_GRAPH_VERSION}|ts${tsVersion}|${hash([scope.projectRoots, scope.include, scope.exclude])}`
 }

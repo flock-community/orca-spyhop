@@ -24,6 +24,7 @@ function groupTags(/** @type {string} */ cat) {
     .map((tagId) => ` · ${tagView.TAG_LABEL[tagId]} ${counts[tagId]}`)
     .join('')
 }
+/** Draws the map: group and project boxes, file cards with their symbols, pills and badges, and the edges. */
 export function render() {
   if (!state.model) return
   const model = state.model
@@ -279,7 +280,9 @@ export function selectionEvent(event) {
   renderLists()
   markListSelection(true)
 }
+/** Selects a node (sticky: it stays highlighted with its neighbours). */
 export const select = (/** @type {string} */ id) => selectionEvent({ type: 'node', id })
+/** Shows which file is selected in the map, above the drawer. */
 export function renderSelNote() {
   const node = state.selected ? state.model?.byId.get(state.selected) : null
   const shown = state.detail?.fileId
@@ -293,14 +296,16 @@ export function renderSelNote() {
 /** The map's transform: scale and translation (px). */
 export const mapView = { zoom: 1, panX: 20, panY: 50 }
 let moved = false
-export const apply = () => viewportGroup.setAttribute('transform', `translate(${mapView.panX},${mapView.panY}) scale(${mapView.zoom})`)
+/** Applies the map's zoom and pan to the SVG. */
+export const applyMapTransform = () =>
+  viewportGroup.setAttribute('transform', `translate(${mapView.panX},${mapView.panY}) scale(${mapView.zoom})`)
 const clampZoom = (/** @type {number} */ value) => Math.min(4, Math.max(0.05, value))
 function zoomAt(/** @type {number} */ pointX, /** @type {number} */ pointY, /** @type {number} */ factor) {
   const nextZoom = clampZoom(mapView.zoom * factor)
   mapView.panX = pointX - (pointX - mapView.panX) * (nextZoom / mapView.zoom)
   mapView.panY = pointY - (pointY - mapView.panY) * (nextZoom / mapView.zoom)
   mapView.zoom = nextZoom
-  apply()
+  applyMapTransform()
 }
 /** @type {{x:number,y:number,tx:number,ty:number,id:number}|null} */
 let drag = null
@@ -313,6 +318,7 @@ const zoomBy = (/** @type {number} */ factor) => {
   const rect = svg.getBoundingClientRect()
   zoomAt(rect.width / 2, rect.height / 2, factor)
 }
+/** Fits the map to the panel. */
 export function fit() {
   const bounds = /** @type {SVGGraphicsElement} */ (/** @type {unknown} */ (viewportGroup)).getBBox()
   const rect = svg.getBoundingClientRect()
@@ -322,8 +328,9 @@ export function fit() {
   mapView.zoom = clampZoom(Math.min(1.2, Math.min((rect.width - 24) / bounds.width, (rect.height - top - bottom) / bounds.height)))
   mapView.panX = 12 - bounds.x * mapView.zoom + Math.max(0, (rect.width - 24 - bounds.width * mapView.zoom) / 2)
   mapView.panY = top - bounds.y * mapView.zoom
-  apply()
+  applyMapTransform()
 }
+/** Pans the map to a node and opens its collapsed group. */
 export function focusNode(/** @type {string} */ id) {
   const node = state.model?.byId.get(id)
   if (node) {
@@ -339,7 +346,7 @@ export function focusNode(/** @type {string} */ id) {
   mapView.zoom = Math.max(mapView.zoom, 0.8)
   mapView.panX = (svgRect.width - panelW) / 2 - (rect.x + rect.w / 2) * mapView.zoom
   mapView.panY = svgRect.height / 2 - (rect.y + 17) * mapView.zoom
-  apply()
+  applyMapTransform()
 }
 
 /** Wires this part's controls (called once by main.js, in page order). */
@@ -375,7 +382,7 @@ export function wireMap() {
     if (moved) {
       mapView.panX = drag.tx + dx
       mapView.panY = drag.ty + dy
-      apply()
+      applyMapTransform()
     }
   })
   svg.addEventListener('click', (event) => {

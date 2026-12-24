@@ -62,6 +62,7 @@ const tryGit = (run: Run, cwd: string, ...args: string[]) => {
   }
 }
 
+/** The Git work tree of a folder: its top level, branch and head SHA. */
 export function resolveRepo(dir: string, run: Run): RepoInfo {
   if (!dir || !fs.existsSync(dir))
     throw new ReviewError('no_folder', `The workspace folder ${dir || '(none)'} does not exist on this machine.`)
@@ -126,6 +127,7 @@ export function providerFor(remote: Remote, run: Run, root: string, options: Rem
   if (kind === 'gitlab') return gitlabProvider(run, root, remote.host, remote.projectPath)
   return null
 }
+/** GitLab, GitHub or neither for a remote (its detected provider, else the host mapping). */
 export const providerKind = (remote: Remote | null, options: RemoteOptions = {}): ProviderKind | null =>
   remote ? (remote.provider !== undefined ? remote.provider : detectProvider(remote.host, options.hosts, options.ghHosts)) : null
 
@@ -156,6 +158,10 @@ function defaultBaseRef(run: Run, root: string, remote: Remote | null): string {
   throw new ReviewError('no_base', `Could not find ${remoteName}/master or ${remoteName}/main to compare the branch with.`)
 }
 
+/**
+ * What to review: the branch's open request, a typed request number or the branch against its base, fetched first (fetch only) and
+ * checked against the clone's commits.
+ */
 export function resolveTarget(
   request: LoadRequest,
   repo: RepoInfo,
@@ -385,6 +391,7 @@ function npmGlobalRoot(run: Run, cwd: string): string | null {
 
 // ---------- cache: per project + base + head SHA, in memory and on disk ----------
 
+/** The model cache key: project, mode, base and head SHA, model version, compiler version and the layout settings. */
 export function cacheKey(
   remote: Remote | null,
   root: string,
@@ -404,6 +411,7 @@ export function cacheKey(
   return `${project}|${target.mode}|${target.base}|${target.head}|v${MODEL_VERSION}|${tsVersion ? `ts${tsVersion}` : 'files'}${layoutPart}${barrels}`
 }
 
+/** The plugin's cache folder (XDG_CACHE_HOME, ~/Library/Caches or ~/.cache, then orca-spyhop). */
 export function defaultCacheDir() {
   const base =
     process.env.XDG_CACHE_HOME ||
@@ -411,6 +419,7 @@ export function defaultCacheDir() {
   return path.join(base, 'orca-spyhop')
 }
 
+/** Model JSON by key: the last few in memory, all on disk (a read-only folder only costs rebuilds). */
 export class ModelCache {
   private memory = new Map<string, string>()
   private dir: string | null
@@ -464,6 +473,7 @@ export class ModelCache {
   }
 }
 
+/** Builds the model of a target with the chosen layout and change-kind rules. */
 export function makeModel(
   root: string,
   target: Target,
@@ -494,5 +504,7 @@ export function makeModel(
 
 /** Characters per chunk: a request answer may be 1 MiB, and non-ASCII text can take 3 bytes a char. */
 export const CHUNK_CHARS = 300_000
+/** How many chunks the panel reads for a model JSON. */
 export const chunkCount = (json: string) => Math.max(1, Math.ceil(json.length / CHUNK_CHARS))
+/** The i-th chunk of a model JSON. */
 export const chunkOf = (json: string, i: number) => json.slice(i * CHUNK_CHARS, (i + 1) * CHUNK_CHARS)

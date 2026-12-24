@@ -9,6 +9,7 @@ import { updateCheckout } from '../core/fetch.ts'
 import type { ReviewModel } from '../core/types.ts'
 import type { HandlerKit, MrRef } from './context.ts'
 
+/** Registers the review handlers: state, draft save / delete, preview, publish, resolve, head check and update checkout. */
 export function registerReviewHandlers(orca: OrcaWorkerApi, kit: HandlerKit) {
   const { hostFor, saveSummaries, modelFor, fileOf, wrap } = kit
   // ---------- review: read ----------

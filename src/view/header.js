@@ -7,9 +7,11 @@ import { load, rememberSource } from './loading.js'
 import { doUpdateCheckout } from './head-check.js'
 
 // ---------- header and states ----------
+/** Sets the state box's HTML (empty clears it). */
 export function setState(/** @type {string} */ html) {
   getElement('#state').innerHTML = html
 }
+/** Shows a busy state with a spinner and an optional detail line. */
 export function busy(/** @type {string} */ text, /** @type {string} */ detail = '') {
   setState(
     `<div class="box"><span class="spinner"></span>${viewLogic.escapeHtml(text)}${detail ? `<div class="hint">${viewLogic.escapeHtml(detail)}</div>` : ''}</div>`
@@ -32,16 +34,20 @@ export function provider() {
     null
   )
 }
+/** Words for the current provider (MR or PR, GitLab or GitHub, …). */
 export const requestWords = () => viewLogic.hostWords(provider())
+/** Publishes the header's height as --header-h for the layout below it. */
 export function headerHeight() {
   document.documentElement.style.setProperty('--header-h', `${getElement('#top').offsetHeight}px`)
 }
+/** Shows the source controls for the current mode and request number. */
 export function syncSourceControls() {
   ;/** @type {HTMLSelectElement} */ (getElement('#mode')).value = state.mode
   const numberInput = /** @type {HTMLInputElement} */ (getElement('#mrNum'))
   numberInput.hidden = state.mode !== 'mr'
   if (state.mode === 'mr' && state.requestNumber) numberInput.value = String(state.requestNumber)
 }
+/** Shows where the review comes from: workspace, branch, request, SHAs, compiler, fetch and build time. */
 export function renderWhere() {
   const loaded = state.load
   if (!loaded) {
@@ -56,6 +62,7 @@ export function renderWhere() {
   getElement('#where').innerHTML =
     `<span><b>${viewLogic.escapeHtml(workspace?.name ?? '')}</b> · <code>${viewLogic.escapeHtml(loaded.repo.branch ?? '(detached)')}</code> · ${target} · base <code title="${viewLogic.escapeHtml(loaded.target.base)}">${viewLogic.shortSha(loaded.target.base)}</code> head <code title="${viewLogic.escapeHtml(loaded.target.head)}">${viewLogic.shortSha(loaded.target.head)}</code></span><span class="hint" title="${viewLogic.escapeHtml(loaded.typescript?.path ?? 'No TypeScript compiler found')}">${viewLogic.tsSourceText(loaded.typescript)} · ${viewLogic.fetchText(loaded.fetch)}${loaded.cached ? 'cached' : `built in ${(loaded.ms / 1000).toFixed(1)} s`}</span>`
 }
+/** Shows the load's notes: fetch problems, the checkout behind the head, new commits, other open requests. */
 export function renderNotes() {
   const loaded = state.load
   const notes = loaded?.notes ?? []
@@ -86,6 +93,7 @@ export function renderNotes() {
       }
     })
 }
+/** Shows the title (the request with a link, or the branch comparison) and the totals. */
 export function renderTitle() {
   const data = state.model?.data
   if (!data) {

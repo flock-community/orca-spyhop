@@ -248,6 +248,7 @@ export const RISK_SCHEMA = {
   }
 } as const
 
+/** The prompt for one chunk: the request's title and description, the files to rate with their diffs, and the other files for context. */
 export function chunkPrompt(model: ReviewModel, request: MrText, chunk: ChunkFile[], index: number, count: number, plan: Plan): string {
   const catLabel = Object.fromEntries(model.categories)
   const description = (request.description || '(no description)').slice(0, 6000)
@@ -392,6 +393,10 @@ export function parseClaudeOutput(stdout: string): { answer: unknown; costUsd: n
 /** Runs one headless call; resolves stdout. Rejects with code 'timeout' / 'cancelled' / 'claude_failed'. */
 export type ClaudeRunner = (args: string[], stdin: string, options: { signal: AbortSignal; timeoutMs: number }) => Promise<string>
 
+/**
+ * The `claude -p` arguments: JSON output with the schema, no tools, no MCP servers, no session; model, effort and budget from the
+ * settings.
+ */
 export function claudeArgs(settings: RiskSettings): string[] {
   const args = [
     '-p',
@@ -419,6 +424,7 @@ export function claudeArgs(settings: RiskSettings): string[] {
   return args
 }
 
+/** Runs the local `claude` with the prompt on stdin; stops it on cancel or after the time limit. */
 export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
   return (args, stdin, { signal, timeoutMs }) =>
     new Promise((resolve, reject) => {
@@ -507,6 +513,7 @@ export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
 
 export type Progress = { stage: string; done: number; total: number }
 
+/** Runs the risk analysis: one claude call per chunk (a bad answer is retried once), then one result with the files' risks and findings. */
 export async function analyse(options: {
   model: ReviewModel
   mr: MrText
@@ -604,6 +611,7 @@ export async function analyse(options: {
 
 // ---------- cache on disk ----------
 
+/** The risk result's cache key: project, request, SHAs, model, effort, size limits and the prompt version. */
 export function riskKey(project: string, model: ReviewModel, settings: RiskSettings, version = PROMPT_VERSION) {
   return [
     project,
@@ -618,6 +626,7 @@ export function riskKey(project: string, model: ReviewModel, settings: RiskSetti
   ].join('|')
 }
 
+/** Risk results by key, on disk. */
 export class RiskCache {
   private dir: string | null
   constructor(dir: string | null) {
@@ -648,6 +657,7 @@ export class RiskCache {
   }
 }
 
+/** The risk settings from the plugin settings, clamped to their ranges. */
 export function riskSettingsFrom(all: Record<string, unknown>): RiskSettings {
   const numberSetting = (value: unknown, fallback: number, min: number, max: number) =>
     typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback

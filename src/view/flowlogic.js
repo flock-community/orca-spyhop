@@ -137,17 +137,20 @@ export function prepareFlow(/** @type {any} */ graph) {
 /** @typedef {ReturnType<typeof prepareFlow>} Flow */
 
 export const baseName = (/** @type {string} */ filePath) => filePath.split('/').pop() ?? filePath
+/** A function's name with its class: `Class.method`. */
 export function fullName(/** @type {Flow} */ flow, /** @type {number} */ i) {
   const node = flow.nodes[i]
   return (node.c && node.k !== 'test' ? `${node.c}.` : '') + node.n
 }
+/** A function's label in the graph: entry and deleted marks, name, () for callables. */
 export function label(/** @type {Flow} */ flow, /** @type {number} */ i) {
   const node = flow.nodes[i]
   if (node.k === 'ctor-implicit') return 'constructor (implicit)'
   if (node.k === 'test') return `✓ ${node.n}`
   return `${node.en ? '▶ ' : ''}${node.k === 'deleted' ? '✕ ' : ''}${node.n}${node.k === 'method' || node.k === 'function' || node.k === 'arrow' || node.k === 'ctor' || node.k === 'deleted' ? '()' : ''}`
 }
-export const fileG = (/** @type {Flow} */ flow, /** @type {number} */ i) => (flow.nodes[i].f >= 0 ? `F:${flow.nodes[i].f}` : 'F:ext')
+/** The id of a function's file box (F:<file index>, or F:ext for packages). */
+export const fileGroupId = (/** @type {Flow} */ flow, /** @type {number} */ i) => (flow.nodes[i].f >= 0 ? `F:${flow.nodes[i].f}` : 'F:ext')
 const isTest = (/** @type {Flow} */ flow, /** @type {number} */ i) =>
   flow.nodes[i].k === 'test' || (flow.nodes[i].f >= 0 && !!flow.files[flow.nodes[i].f]?.test)
 
@@ -177,6 +180,7 @@ export function ruleTransparent(/** @type {Flow} */ flow, /** @type {FlowState} 
   const rule = flow.nodes[i].t
   return !!rule && !flowState.rulesOff.has(rule)
 }
+/** Whether a function is see-through: by a rule, or made so by the person (itself or a containing box). */
 export function isTransparent(/** @type {Flow} */ flow, /** @type {FlowState} */ flowState, /** @type {number} */ i) {
   return (
     ruleTransparent(flow, flowState, i) ||
@@ -675,6 +679,7 @@ function functionLink(/** @type {Flow} */ flow, /** @type {number} */ i, extra =
 }
 const kindBadge = (/** @type {number} */ kindIndex, /** @type {number} */ count) =>
   `<span class="badge fl-k${kindIndex}" title="${count} call site${count > 1 ? 's' : ''}">${escapeHtml(KLABEL[/** @type {'direct'} */ (KINDS[kindIndex])])}${count > 1 ? ` ×${count}` : ''}</span>`
+/** A function's diff as HTML lines (added, removed, context). */
 export function diffHtml(/** @type {string} */ text) {
   return text
     .split('\n')
@@ -705,6 +710,7 @@ export function targetsFor(/** @type {Flow} */ flow, /** @type {string} */ id) {
   }
   return targets
 }
+/** The display name of a node or box id. */
 export function nameOf(/** @type {Flow} */ flow, /** @type {string} */ id) {
   if (id.startsWith('n:')) return fullName(flow, Number(id.slice(2)))
   const group = flow.groups.get(id)
@@ -726,7 +732,7 @@ function actionsHtml(
       html += `<button class="small" data-act="comment" data-t="${i}" title="Write a draft review comment on this function's changed lines">💬 Make comment</button>`
   }
   html += `<button class="small" data-act="isolate" data-t="${escapeHtml(id)}" title="Show only this and its callers / callees (depth)">Isolate chain</button>`
-  const fileGroup = id.startsWith('n:') ? fileG(flow, Number(id.slice(2))) : flow.groups.get(id)?.kind !== 'layer' ? id : null
+  const fileGroup = id.startsWith('n:') ? fileGroupId(flow, Number(id.slice(2))) : flow.groups.get(id)?.kind !== 'layer' ? id : null
   if (fileGroup && flow.groups.has(fileGroup))
     html += `<button class="small" data-act="toggle" data-t="${escapeHtml(fileGroup)}">${flowState.collapsed.has(fileGroup) ? 'Expand' : 'Collapse'} ${escapeHtml(flow.groups.get(fileGroup)?.kind ?? '')}</button>`
   html += '</div><div class="fl-actions">'

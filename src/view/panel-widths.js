@@ -3,7 +3,7 @@
 import * as resize from './resize.js'
 import { getElement } from './dom.js'
 import { state, storeSet } from './panel-state.js'
-import { apply, mapView, svg } from './map.js'
+import { applyMapTransform, mapView, svg } from './map.js'
 
 // ---------- resizable lists and drawer ----------
 /** Stored widths (px) per panel: { side?, drawer? }. */
@@ -46,7 +46,7 @@ function setWidth(/** @type {resize.PanelId} */ id, /** @type {number|null} */ w
   const delta = svg.getBoundingClientRect().left - before
   if (delta) {
     mapView.panX = resize.keepView(mapView.panX, delta)
-    apply()
+    applyMapTransform()
   }
   if (save) void storeSet('panelWidths', resize.storeWidth(panelSizes.widths, id, width == null ? null : panelSizes.widths[id]))
 }

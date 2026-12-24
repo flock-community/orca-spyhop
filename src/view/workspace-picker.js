@@ -9,6 +9,7 @@ import { load, restoreSource } from './loading.js'
 // ---------- workspace picker ----------
 /** Why the workspace list could not be read (not "0 workspaces"). */
 export const workspaceList = { error: /** @type {{code:string,message:string}|null} */ (null) }
+/** Reads the Git workspaces (and, with `withMrs`, their open requests) and redraws the picker. */
 export async function refreshWorkspaces(/** @type {boolean} */ withMrs, refresh = false) {
   try {
     const answer = await host.orca.plugin.request('mr.workspaces', { withMrs, refresh }, { timeoutMs: withMrs ? 60000 : 20000 })
@@ -83,6 +84,7 @@ function setMenu(/** @type {boolean} */ open) {
     searchInput.select()
   }
 }
+/** Shows whether the panel follows the focused workspace or is pinned to one. */
 export function renderPin() {
   const button = getElement('#pinBtn')
   button.setAttribute('aria-pressed', String(state.pinned))

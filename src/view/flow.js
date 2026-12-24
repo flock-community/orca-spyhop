@@ -366,7 +366,7 @@ export function createFlow(panel) {
     if (!flow) return
     const id = hitId(event)
     if (!id) return
-    if (id.startsWith('n:')) void toggle(flowLogic.fileG(flow, Number(id.slice(2))))
+    if (id.startsWith('n:')) void toggle(flowLogic.fileGroupId(flow, Number(id.slice(2))))
     else if (flow.groups.has(id) && !id.startsWith('L:'))
       void toggle(flow.groups.get(id)?.kind === 'class' ? /** @type {string} */ (flow.groups.get(id)?.parent) : id)
   })
@@ -554,7 +554,7 @@ export function createFlow(panel) {
     html += `<button data-act="select" data-t="${escapeHtml(id)}">Select (callers / callees)</button><button data-act="isolate" data-t="${escapeHtml(id)}">Isolate chain</button>`
     if (flowState.focus) html += '<button data-act="unisolate">Show all (end isolation)</button>'
     const fileGroup = id.startsWith('n:')
-      ? flowLogic.fileG(flow, Number(id.slice(2)))
+      ? flowLogic.fileGroupId(flow, Number(id.slice(2)))
       : flow.groups.get(id)?.kind === 'class'
         ? flow.groups.get(id)?.parent
         : id

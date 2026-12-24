@@ -6,11 +6,12 @@ import * as tagView from './tags.js'
 import { getElement } from './dom.js'
 import { state, storeSet } from './panel-state.js'
 import { headerHeight } from './header.js'
-import { apply, focusNode, mapView, render, select, svg } from './map.js'
+import { applyMapTransform, focusNode, mapView, render, select, svg } from './map.js'
 import { applyWidths } from './panel-widths.js'
 import { drawDetail, openFile, openSymbol } from './drawer.js'
 
 // ---------- side lists ----------
+/** Draws the status filter checkboxes with their counts. */
 export function renderStatusFilters() {
   if (!state.model) return
   const files = state.model.files
@@ -48,6 +49,7 @@ export function renderStatusFilters() {
       }
     })
 }
+/** Draws the change-kind filter table with its counts. */
 export function renderTagFilters() {
   if (!state.model) return
   getElement('#tagFilters').innerHTML = tagView.tagFilterHtml(
@@ -96,6 +98,7 @@ export function refreshTags() {
   for (const file of state.model.files) file.tagsEff = tagView.effectiveTags(file, state.riskMap.get(file.path))
   renderTagFilters()
 }
+/** Draws the review order and symbol lists and marks the selection. */
 export function renderLists() {
   if (!state.model) return
   getElement('#order').innerHTML = viewLogic.orderHtml(state.model, state.filters)
@@ -131,6 +134,7 @@ export function markListSelection(/** @type {boolean} */ scroll) {
   }
   if (scroll && first) first.scrollIntoView({ block: 'nearest' })
 }
+/** Opens or closes the side lists. */
 export function setSide(/** @type {boolean} */ open) {
   const before = svg.getBoundingClientRect().left
   getElement('#app').classList.toggle('side-closed', !open)
@@ -140,7 +144,7 @@ export function setSide(/** @type {boolean} */ open) {
   const delta = svg.getBoundingClientRect().left - before
   if (delta) {
     mapView.panX = resize.keepView(mapView.panX, delta)
-    apply()
+    applyMapTransform()
   }
 }
 

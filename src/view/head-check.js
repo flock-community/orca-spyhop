@@ -8,6 +8,7 @@ import { load } from './loading.js'
 import { confirmModal } from './modal.js'
 
 // ---------- checkout behind the request's head; new commits on it ----------
+/** Fast-forwards the checkout to the request's head after asking (only clean and tracking). */
 export async function doUpdateCheckout() {
   const checkout = state.load?.checkout
   if (!checkout?.canUpdate || !state.model?.data.mr) return
@@ -60,6 +61,7 @@ export async function checkHead() {
     headerHeight()
   }
 }
+/** Starts the timer that checks the request's head every few minutes while the panel is visible. */
 export async function startHeadTimer() {
   if (headTimer) clearInterval(headTimer)
   const min = await headCheckMinutes()

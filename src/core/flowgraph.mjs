@@ -13,6 +13,7 @@ import path from 'node:path'
 export const FLOW_GRAPH_VERSION = 1
 export const EDGE_KINDS = ['direct', 'di', 'interface', 'callback', 'external']
 
+/** Stops a Flow build with a `code` the panel explains (no_tsconfig, empty_scope, too_big, timeout). */
 export class FlowStop extends Error {
   constructor(code, message) {
     super(message)
@@ -33,6 +34,7 @@ export function globToRegExp(glob) {
     .replace(/\u0000/g, '.*')
   return new RegExp('^' + body + (pattern.includes('*') ? '$' : '(/|$)'))
 }
+/** Test and mock files for the Flow scope (the "tests" toggle). */
 export const isTestPath = (filePath) =>
   /\.(spec|test|e2e-spec|int-spec|cy)\.[cm]?[tj]sx?$|(^|\/)(__mocks__|__tests__|__fixtures__|test|tests|mocks|test-utils|e2e)\//.test(
     filePath

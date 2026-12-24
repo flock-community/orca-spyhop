@@ -25,6 +25,7 @@ export const FLOW_DEFAULTS = { timeoutSec: 180, maxFiles: 6000, collapseAbove: 2
 
 type Job = { handle: JobHandle; stage: string; detail: string; started: number; keys: Set<string> }
 
+/** Registers flow.get, flow.build, flow.cancel and flow.chunk; returns the Flow settings reader and a stop for running builds. */
 export function registerFlow(
   orca: OrcaWorkerApi,
   context: {

@@ -11,6 +11,7 @@ function orcaMode() {
   if (classes.contains('light')) return 'light'
   return null
 }
+/** Applies the theme: Orca's tokens when following Orca, else the forced light or dark set. */
 export function applyTheme() {
   const orcaTheme = orcaMode()
   const sys = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
