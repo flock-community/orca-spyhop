@@ -1304,12 +1304,12 @@ try {
       page.evaluate(() => {
         const d = window.__spyhop.flow()
         const M = d.M
-        const name = (i) => (M.N[i].c ? `${M.N[i].c}.` : '') + M.N[i].n
+        const name = (i) => (M.nodes[i].c ? `${M.nodes[i].c}.` : '') + M.nodes[i].n
         return {
           view: d.st.view,
           rows: d.L.rows.length,
           arrows: d.L.edges.length,
-          functions: M.N.length,
+          functions: M.nodes.length,
           changed: M.changed.map(name),
           built: M.meta.built,
           timings: M.meta.timings,
@@ -1330,7 +1330,7 @@ try {
     const target = await page.evaluate(() => {
       const d = window.__spyhop.flow()
       const M = d.M
-      const i = M.N.findIndex((n) => n.c === 'RatingService' && n.n === 'rate')
+      const i = M.nodes.findIndex((n) => n.c === 'RatingService' && n.n === 'rate')
       return i >= 0 ? i : M.changed[0]
     })
     await page.evaluate((i) => window.__spyhop.flow().focusFn(i), target)

@@ -81,14 +81,14 @@ test('drawer HTML: symbols, member diffs, escaping and the changed line to open'
   assert.equal(V.changedLine(item, iface), 3)
   const sym = V.symbolBodyHtml(item, iface)
   assert.match(sym, /data-mh="4,4"/) // the added price field links to its own lines
-  const priceOnly = V.diffTable(item, V.rangeKeep([4, 4], null))
+  const priceOnly = V.diffTable(item, V.keepInRanges([4, 4], null))
   assert.match(priceOnly, /price/)
   noMatch(priceOnly, /name: string/)
 
   // HTML in code is escaped, never injected
   const evil = { lang: 'ts', hunks: [{ header: '@@ -1 +1 @@', lines: [['+', null, 1, '<img src=x onerror=alert(1)>']] }] }
   noMatch(V.diffTable(evil, null), /<img/)
-  assert.equal(V.esc('<a href="x">&\''), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;')
+  assert.equal(V.escapeHtml('<a href="x">&\''), '&lt;a href=&quot;x&quot;&gt;&amp;&#39;')
 
   // lists: review order, symbol list search, totals badge
   const order = V.orderHtml(m, V.defaultFilters())

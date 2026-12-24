@@ -1,21 +1,21 @@
 // @ts-check
 // Pure view logic for the Spyhop panel: no DOM, no Orca. Builds layout data and HTML strings
 // from the review model, so it runs (and is tested) in Node as well as in the panel frame.
-import * as R from './review.js'
-import * as T from './tags.js'
+import * as reviewView from './review.js'
+import * as tagView from './tags.js'
 
-/** @param {unknown} s */
-export const esc = (s) =>
-  String(s ?? '').replace(
+/** @param {unknown} text */
+export const escapeHtml = (text) =>
+  String(text ?? '').replace(
     /[&<>"']/g,
-    (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+    (char) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]
   )
-/** @param {string} p */
-export const baseName = (p) => p.split('/').pop() ?? p
-/** @param {string} s */
-export const shortSha = (s) => String(s ?? '').slice(0, 10)
-/** @param {string} s @param {number} n */
-export const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
+/** @param {string} filePath */
+export const baseName = (filePath) => filePath.split('/').pop() ?? filePath
+/** @param {string} sha */
+export const shortSha = (sha) => String(sha ?? '').slice(0, 10)
+/** @param {string} text @param {number} maxLength */
+export const truncate = (text, maxLength) => (text.length > maxLength ? text.slice(0, maxLength - 1) + '…' : text)
 
 export const STATUSES = ['added', 'changed', 'renamed', 'deleted']
 export const STATUS_SIGN = /** @type {Record<string,string>} */ ({ added: '+', changed: '~', removed: '−' })
@@ -30,17 +30,31 @@ export const STATUS_VAR = /** @type {Record<string,string>} */ ({
 /** Indexes the model once. @param {any} data */
 export function prepare(data) {
   const files = data.files
-  const ext = data.external.map((/** @type {any} */ n) => ({ ...n, category: 'unchanged', symbols: [], add: 0, del: 0 }))
-  for (const f of files) f.tagsEff = T.effectiveTags(f, null)
-  const all = [...files, ...ext]
-  const byId = new Map(all.map((n) => [n.id, n]))
+  const externalFiles = data.external.map((/** @type {any} */ externalNode) => ({
+    ...externalNode,
+    category: 'unchanged',
+    symbols: [],
+    add: 0,
+    del: 0
+  }))
+  for (const file of files) file.tagsEff = tagView.effectiveTags(file, null)
+  const all = [...files, ...externalFiles]
+  const byId = new Map(all.map((node) => [node.id, node]))
   /** @type {Record<string,string>} */
   const catLabel = Object.fromEntries([...data.categories, ['unchanged', 'Unchanged files (imported)']])
-  return { data, files, ext, all, byId, catLabel, cats: [...data.categories.map((/** @type {any} */ c) => c[0]), 'unchanged'] }
+  return {
+    data,
+    files,
+    ext: externalFiles,
+    all,
+    byId,
+    catLabel,
+    cats: [...data.categories.map((/** @type {any} */ category) => category[0]), 'unchanged']
+  }
 }
 
-/** @param {any} f */
-export const changedSyms = (f) => (f.symbols || []).filter((/** @type {any} */ s) => s.status !== 'unchanged')
+/** @param {any} file */
+export const changedSymbols = (file) => (file.symbols || []).filter((/** @type {any} */ symbol) => symbol.status !== 'unchanged')
 
 export function defaultFilters() {
   return {
@@ -57,186 +71,215 @@ export function defaultFilters() {
   }
 }
 
-/** @param {any} n @param {ReturnType<typeof defaultFilters>} filt */
-export function visible(n, filt) {
+/** @param {any} node @param {ReturnType<typeof defaultFilters>} filters */
+export function visible(node, filters) {
   // "only high / medium risk": the paths kept, nothing else (no unchanged imports either)
-  if (filt.riskOnly && !filt.riskOnly.has(n.path)) return false
+  if (filters.riskOnly && !filters.riskOnly.has(node.path)) return false
   // change kinds: "only" keeps files with that tag (no unchanged imports); "hide" drops files whose every change is hidden
-  if (filt.tagOnly?.size && n.category === 'unchanged') return false
+  if (filters.tagOnly?.size && node.category === 'unchanged') return false
   if (
-    (filt.tagOnly?.size || filt.tagHide?.size) &&
-    n.category !== 'unchanged' &&
-    !T.fileVisibleByTags(n.tagsEff ?? T.effectiveTags(n, null), { only: filt.tagOnly, hide: filt.tagHide })
+    (filters.tagOnly?.size || filters.tagHide?.size) &&
+    node.category !== 'unchanged' &&
+    !tagView.fileVisibleByTags(node.tagsEff ?? tagView.effectiveTags(node, null), { only: filters.tagOnly, hide: filters.tagHide })
   )
     return false
-  if (n.category === 'unchanged') return filt.showExt && !(filt.hideTests && n.test)
-  if (!filt.st.has(n.status)) return false
-  if (filt.hideTests && n.test) return false
-  if (filt.hideStories && n.stories) return false
-  if (filt.hideI18n && (n.category === 'translations' || n.category === 'serialization')) return false
+  if (node.category === 'unchanged') return filters.showExt && !(filters.hideTests && node.test)
+  if (!filters.st.has(node.status)) return false
+  if (filters.hideTests && node.test) return false
+  if (filters.hideStories && node.stories) return false
+  if (filters.hideI18n && (node.category === 'translations' || node.category === 'serialization')) return false
   return true
 }
-/** @param {any} n @param {ReturnType<typeof defaultFilters>} filt */
-export const matches = (n, filt) =>
-  !!filt.q &&
-  (n.path.toLowerCase().includes(filt.q) || (n.symbols || []).some((/** @type {any} */ s) => s.name.toLowerCase().includes(filt.q)))
+/** @param {any} node @param {ReturnType<typeof defaultFilters>} filters */
+export const matches = (node, filters) =>
+  !!filters.q &&
+  (node.path.toLowerCase().includes(filters.q) ||
+    (node.symbols || []).some((/** @type {any} */ symbol) => symbol.name.toLowerCase().includes(filters.q)))
 
 // ---------- layout ----------
 export const COLS = [['unchanged'], ['models'], ['store'], ['ui'], ['lazy'], ['translations', 'mock', 'e2e', 'other'], ['serialization']]
-export const L = { NODE_W: 330, NODE_H: 34, SYM_H: 17, GAP: 6, PAD: 10, G_HEAD: 30, P_HEAD: 22, COL_GAP: 140, GROUP_GAP: 30 }
+export const LAYOUT = { NODE_W: 330, NODE_H: 34, SYM_H: 17, GAP: 6, PAD: 10, G_HEAD: 30, P_HEAD: 22, COL_GAP: 140, GROUP_GAP: 30 }
 
 /**
  * Columns of category groups, project boxes inside, file nodes inside those.
- * @param {ReturnType<typeof prepare>} m @param {ReturnType<typeof defaultFilters>} filt @param {Set<string>} collapsed
+ * @param {ReturnType<typeof prepare>} model @param {ReturnType<typeof defaultFilters>} filters @param {Set<string>} collapsed
  */
-export function computeLayout(m, filt, collapsed) {
-  const { NODE_W, NODE_H, SYM_H, GAP, PAD, G_HEAD, P_HEAD, COL_GAP, GROUP_GAP } = L
+export function computeLayout(model, filters, collapsed) {
+  const { NODE_W, NODE_H, SYM_H, GAP, PAD, G_HEAD, P_HEAD, COL_GAP, GROUP_GAP } = LAYOUT
   /** @type {Map<string, {x:number,y:number,w:number,h:number,id:string}>} */
-  const pos = new Map()
+  const positions = new Map()
   /** @type {any[]} */
   const boxes = []
   /** @type {Map<string, {x:number,y:number,w:number,h:number,id:string}>} */
   const anchors = new Map()
   let x = 0
-  for (const col of m.data.layout?.cols ?? COLS) {
+  for (const col of model.data.layout?.cols ?? COLS) {
     let y = 0
     let used = false
     for (const cat of col) {
-      const nodes = m.all.filter((n) => n.category === cat && visible(n, filt))
+      const nodes = model.all.filter((node) => node.category === cat && visible(node, filters))
       if (!nodes.length) continue
       used = true
       const gid = `g:${cat}`
-      const gx = x
-      const gy = y
-      const projects = [...new Set(nodes.map((n) => n.project))].sort()
-      const add = nodes.reduce((s, n) => s + (n.add || 0), 0)
-      const del = nodes.reduce((s, n) => s + (n.del || 0), 0)
+      const groupX = x
+      const groupY = y
+      const projects = [...new Set(nodes.map((node) => node.project))].sort()
+      const add = nodes.reduce((sum, node) => sum + (node.add || 0), 0)
+      const del = nodes.reduce((sum, node) => sum + (node.del || 0), 0)
       if (collapsed.has(gid)) {
-        const h = 54
+        const height = 54
         boxes.push({
           kind: 'g',
           id: gid,
           cat,
-          x: gx,
-          y: gy,
+          x: groupX,
+          y: groupY,
           w: NODE_W + PAD * 2,
-          h,
-          label: m.catLabel[cat] ?? cat,
+          h: height,
+          label: model.catLabel[cat] ?? cat,
           count: nodes.length,
           add,
           del,
           collapsed: true
         })
-        nodes.forEach((n) => anchors.set(n.id, { x: gx, y: gy, w: NODE_W + PAD * 2, h, id: gid }))
-        y += h + GROUP_GAP
+        nodes.forEach((node) => anchors.set(node.id, { x: groupX, y: groupY, w: NODE_W + PAD * 2, h: height, id: gid }))
+        y += height + GROUP_GAP
         continue
       }
-      let cy = gy + G_HEAD
+      let cursorY = groupY + G_HEAD
       const pboxes = []
-      for (const p of projects) {
-        const pid = `p:${cat}:${p}`
-        const pn = nodes.filter((n) => n.project === p).sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.path.localeCompare(b.path))
-        const py = cy
+      for (const project of projects) {
+        const pid = `p:${cat}:${project}`
+        const projectNodes = nodes
+          .filter((node) => node.project === project)
+          .sort((left, right) => (left.order ?? 999) - (right.order ?? 999) || left.path.localeCompare(right.path))
+        const projectY = cursorY
         if (collapsed.has(pid)) {
-          const h = P_HEAD + 8
-          pboxes.push({ kind: 'p', id: pid, x: gx + PAD / 2, y: py, w: NODE_W + PAD, h, label: p, count: pn.length, collapsed: true })
-          pn.forEach((n) => anchors.set(n.id, { x: gx + PAD / 2, y: py, w: NODE_W + PAD, h, id: pid }))
-          cy += h + GAP
+          const height = P_HEAD + 8
+          pboxes.push({
+            kind: 'p',
+            id: pid,
+            x: groupX + PAD / 2,
+            y: projectY,
+            w: NODE_W + PAD,
+            h: height,
+            label: project,
+            count: projectNodes.length,
+            collapsed: true
+          })
+          projectNodes.forEach((node) => anchors.set(node.id, { x: groupX + PAD / 2, y: projectY, w: NODE_W + PAD, h: height, id: pid }))
+          cursorY += height + GAP
           continue
         }
-        let ny = py + P_HEAD
-        for (const n of pn) {
-          const syms = filt.showSyms ? changedSyms(n) : []
-          const h = NODE_H + (syms.length ? syms.length * SYM_H + 4 : 0)
-          const r = { x: gx + PAD, y: ny, w: NODE_W, h, id: n.id }
-          pos.set(n.id, r)
-          anchors.set(n.id, r)
-          ny += h + GAP
+        let nodeY = projectY + P_HEAD
+        for (const node of projectNodes) {
+          const syms = filters.showSyms ? changedSymbols(node) : []
+          const height = NODE_H + (syms.length ? syms.length * SYM_H + 4 : 0)
+          const rect = { x: groupX + PAD, y: nodeY, w: NODE_W, h: height, id: node.id }
+          positions.set(node.id, rect)
+          anchors.set(node.id, rect)
+          nodeY += height + GAP
         }
-        pboxes.push({ kind: 'p', id: pid, x: gx + PAD / 2, y: py, w: NODE_W + PAD, h: ny - py + 2, label: p, count: pn.length })
-        cy = ny + 8
+        pboxes.push({
+          kind: 'p',
+          id: pid,
+          x: groupX + PAD / 2,
+          y: projectY,
+          w: NODE_W + PAD,
+          h: nodeY - projectY + 2,
+          label: project,
+          count: projectNodes.length
+        })
+        cursorY = nodeY + 8
       }
       boxes.push({
         kind: 'g',
         id: gid,
         cat,
-        x: gx,
-        y: gy,
+        x: groupX,
+        y: groupY,
         w: NODE_W + PAD * 2,
-        h: cy - gy + 4,
-        label: m.catLabel[cat] ?? cat,
+        h: cursorY - groupY + 4,
+        label: model.catLabel[cat] ?? cat,
         count: nodes.length,
         add,
         del
       })
       boxes.push(...pboxes)
-      y = cy + GROUP_GAP
+      y = cursorY + GROUP_GAP
     }
     if (used) x += NODE_W + PAD * 2 + COL_GAP
   }
-  return { pos, boxes, anchors }
+  return { pos: positions, boxes, anchors }
 }
 
 /**
  * Import edges between visible anchors, merged per pair, with an SVG path each.
- * @param {ReturnType<typeof prepare>} m @param {ReturnType<typeof computeLayout>} layout @param {ReturnType<typeof defaultFilters>} filt
+ * @param {ReturnType<typeof prepare>} model @param {ReturnType<typeof computeLayout>} layout @param {ReturnType<typeof defaultFilters>} filters
  */
-export function edgePaths(m, layout, filt) {
+export function edgePaths(model, layout, filters) {
   /** @type {Map<string, any>} */
   const agg = new Map()
-  for (const e of m.data.edges) {
-    const a = m.byId.get(e.from)
-    const b = m.byId.get(e.to)
-    if (!a || !b || !visible(a, filt) || !visible(b, filt)) continue
-    const A = layout.anchors.get(a.id)
-    const B = layout.anchors.get(b.id)
-    if (!A || !B || A.id === B.id) continue
-    const k = `${A.id}|${B.id}`
-    const x = agg.get(k) || { A, B, kinds: new Set(), names: [], ends: new Set(), unchanged: b.status === 'unchanged' }
-    x.kinds.add(e.kind)
-    x.names.push(`${baseName(a.path)} → ${baseName(b.path)} [${e.kind}]: ${e.names.join(', ')}`)
-    x.ends.add(a.id)
-    x.ends.add(b.id)
-    agg.set(k, x)
+  for (const edge of model.data.edges) {
+    const fromNode = model.byId.get(edge.from)
+    const toNode = model.byId.get(edge.to)
+    if (!fromNode || !toNode || !visible(fromNode, filters) || !visible(toNode, filters)) continue
+    const fromAnchor = layout.anchors.get(fromNode.id)
+    const toAnchor = layout.anchors.get(toNode.id)
+    if (!fromAnchor || !toAnchor || fromAnchor.id === toAnchor.id) continue
+    const key = `${fromAnchor.id}|${toAnchor.id}`
+    const merged = agg.get(key) || {
+      A: fromAnchor,
+      B: toAnchor,
+      kinds: new Set(),
+      names: [],
+      ends: new Set(),
+      unchanged: toNode.status === 'unchanged'
+    }
+    merged.kinds.add(edge.kind)
+    merged.names.push(`${baseName(fromNode.path)} → ${baseName(toNode.path)} [${edge.kind}]: ${edge.names.join(', ')}`)
+    merged.ends.add(fromNode.id)
+    merged.ends.add(toNode.id)
+    agg.set(key, merged)
   }
   const out = []
-  for (const x of agg.values()) {
-    const { A, B } = x
-    const ay = A.y + Math.min(17, A.h / 2)
-    const by = B.y + Math.min(17, B.h / 2)
-    let d
-    if (Math.abs(A.x - B.x) < 5) {
-      const sx = A.x + A.w
-      const ex = B.x + B.w
-      const bulge = 40 + Math.min(120, Math.abs(by - ay) / 4)
-      d = `M${sx},${ay} C${sx + bulge},${ay} ${ex + bulge},${by} ${ex + 2},${by}`
-    } else if (B.x > A.x) {
-      const sx = A.x + A.w
-      const ex = B.x
-      const c = (ex - sx) / 2
-      d = `M${sx},${ay} C${sx + c},${ay} ${ex - c},${by} ${ex - 2},${by}`
+  for (const merged of agg.values()) {
+    const { A: fromAnchor, B: toAnchor } = merged
+    const fromY = fromAnchor.y + Math.min(17, fromAnchor.h / 2)
+    const toY = toAnchor.y + Math.min(17, toAnchor.h / 2)
+    let pathData
+    if (Math.abs(fromAnchor.x - toAnchor.x) < 5) {
+      const startX = fromAnchor.x + fromAnchor.w
+      const endX = toAnchor.x + toAnchor.w
+      const bulge = 40 + Math.min(120, Math.abs(toY - fromY) / 4)
+      pathData = `M${startX},${fromY} C${startX + bulge},${fromY} ${endX + bulge},${toY} ${endX + 2},${toY}`
+    } else if (toAnchor.x > fromAnchor.x) {
+      const startX = fromAnchor.x + fromAnchor.w
+      const endX = toAnchor.x
+      const bend = (endX - startX) / 2
+      pathData = `M${startX},${fromY} C${startX + bend},${fromY} ${endX - bend},${toY} ${endX - 2},${toY}`
     } else {
-      const sx = A.x
-      const ex = B.x + B.w
-      const c = (sx - ex) / 2
-      d = `M${sx},${ay} C${sx - c},${ay} ${ex + c},${by} ${ex + 2},${by}`
+      const startX = fromAnchor.x
+      const endX = toAnchor.x + toAnchor.w
+      const bend = (startX - endX) / 2
+      pathData = `M${startX},${fromY} C${startX - bend},${fromY} ${endX + bend},${toY} ${endX + 2},${toY}`
     }
-    const kind = x.kinds.has('import')
+    const kind = merged.kinds.has('import')
       ? 'import'
-      : x.kinds.has('uses')
+      : merged.kinds.has('uses')
         ? 'uses'
-        : x.kinds.has('asset')
+        : merged.kinds.has('asset')
           ? 'asset'
-          : x.kinds.has('re-export')
+          : merged.kinds.has('re-export')
             ? 're-export'
             : 'type-import'
-    out.push({ d, kind, faded: x.unchanged, ends: [...x.ends], title: x.names.join('\n') })
+    out.push({ d: pathData, kind, faded: merged.unchanged, ends: [...merged.ends], title: merged.names.join('\n') })
   }
   return out
 }
 
 // ---------- syntax highlighting ----------
-const KW =
+const KEYWORDS =
   'import|from|export|const|let|var|function|return|if|else|for|while|of|in|new|class|interface|type|extends|implements|readonly|private|protected|public|static|async|await|true|false|null|undefined|as|typeof|keyof|this|void|enum|default|switch|case|break|continue|throw|try|catch|finally|satisfies|declare|abstract|get|set|yield|describe|it|expect|beforeEach|afterEach'
 /** @type {Record<string, [RegExp, string][]>} */
 const RULES = {
@@ -244,7 +287,7 @@ const RULES = {
     [/\/\/.*$|\/\*.*?\*\/|\/\*.*$|^\s*\*.*$/y, 'com'],
     [/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`?/y, 'str'],
     [/@\w+/y, 'dec'],
-    [new RegExp(`\\b(?:${KW})\\b`, 'y'), 'kw'],
+    [new RegExp(`\\b(?:${KEYWORDS})\\b`, 'y'), 'kw'],
     [/\b\d+(?:\.\d+)?\b/y, 'num'],
     [/\b[A-Z][A-Za-z0-9_]*\b/y, 'type']
   ],
@@ -286,44 +329,46 @@ const RULES = {
   ]
 }
 /** @param {string} line @param {string} lang */
-export function hl(line, lang) {
+export function highlightLine(line, lang) {
   const rules = RULES[lang]
-  if (!rules) return esc(line)
+  if (!rules) return escapeHtml(line)
   let out = ''
   let i = 0
   let plain = ''
   while (i < line.length) {
     /** @type {[string,string]|null} */
     let hit = null
-    for (const [re, cls] of rules) {
-      re.lastIndex = i
-      const mm = re.exec(line)
-      if (mm && mm.index === i && mm[0].length) {
-        hit = [mm[0], cls]
+    for (const [pattern, cls] of rules) {
+      pattern.lastIndex = i
+      const match = pattern.exec(line)
+      if (match && match.index === i && match[0].length) {
+        hit = [match[0], cls]
         break
       }
     }
     if (hit) {
-      out += esc(plain) + `<span class="tk-${hit[1]}">${esc(hit[0])}</span>`
+      out += escapeHtml(plain) + `<span class="tk-${hit[1]}">${escapeHtml(hit[0])}</span>`
       plain = ''
       i += hit[0].length
     } else {
       // jump over a whole word so keyword rules only fire at word starts
-      const w = /^[A-Za-z0-9_$]+/.exec(line.slice(i))
-      const step = w ? w[0].length : 1
+      const match = /^[A-Za-z0-9_$]+/.exec(line.slice(i))
+      const step = match ? match[0].length : 1
       plain += line.slice(i, i + step)
       i += step
     }
   }
-  return out + esc(plain)
+  return out + escapeHtml(plain)
 }
 
 // ---------- diffs ----------
-/** @param {[number,number]|null|undefined} r @param {number|null} n */
-const inRange = (r, n) => !!r && n != null && n >= r[0] && n <= r[1]
-/** Lines of a symbol's head range (new side) and base range (old side). @param {any} hr @param {any} br */
-export const rangeKeep = (hr, br) => (/** @type {any[]} */ l) =>
-  (l[0] !== '-' && inRange(hr, l[2])) || (l[0] === '-' && inRange(br, l[1])) || (l[0] === ' ' && !hr && inRange(br, l[1]))
+/** @param {[number,number]|null|undefined} range @param {number|null} line */
+const inRange = (range, line) => !!range && line != null && line >= range[0] && line <= range[1]
+/** Lines of a symbol's head range (new side) and base range (old side). @param {any} headRange @param {any} baseRange */
+export const keepInRanges = (headRange, baseRange) => (/** @type {any[]} */ line) =>
+  (line[0] !== '-' && inRange(headRange, line[2])) ||
+  (line[0] === '-' && inRange(baseRange, line[1])) ||
+  (line[0] === ' ' && !headRange && inRange(baseRange, line[1]))
 
 /** @param {any} f @param {((l:any[]) => boolean) | null} keep */
 /**
@@ -332,71 +377,71 @@ export const rangeKeep = (hr, br) => (/** @type {any[]} */ l) =>
  * the panel can select lines for a comment; `opts.after(h, i)` adds a full-width row (threads,
  * drafts, the comment box) after the row holding that line; `opts.cls(h, i)` adds classes (risk
  * markers, the selected range).
- * @param {any} f @param {((l:any[]) => boolean)|null} keep
+ * @param {any} file @param {((l:any[]) => boolean)|null} keep
  * `opts.chip(h, i)` puts change-kind chips at the start of a line, `opts.gut(h, i)` a class on its
  * gutter cell (the coloured bar), and `opts.collapse(h)` replaces a whole hunk by one row of HTML.
- * @param {{view?: 'unified'|'split', after?: (h:number, i:number) => string|{full?:string,left?:string,right?:string}, cls?: (h:number, i:number) => string, chip?: (h:number, i:number) => string, gut?: (h:number, i:number) => string, collapse?: (h:number) => string|null}} [opts]
+ * @param {{view?: 'unified'|'split', after?: (h:number, i:number) => string|{full?:string,left?:string,right?:string}, cls?: (h:number, i:number) => string, chip?: (h:number, i:number) => string, gut?: (h:number, i:number) => string, collapse?: (h:number) => string|null}} [options]
  */
-export function diffTable(f, keep, opts = {}) {
-  const split = opts.view === 'split'
-  const after = opts.after ?? (() => '')
-  const cls = opts.cls ?? (() => '')
-  const chip = opts.chip ?? (() => '')
-  const gut = opts.gut ?? (() => '')
+export function diffTable(file, keep, options = {}) {
+  const split = options.view === 'split'
+  const after = options.after ?? (() => '')
+  const cls = options.cls ?? (() => '')
+  const chip = options.chip ?? (() => '')
+  const gut = options.gut ?? (() => '')
   const cols = split ? 5 : 4
   /** @type {string[]} */
   const rows = []
-  ;(f.hunks || []).forEach((/** @type {any} */ hk, /** @type {number} */ h) => {
+  ;(file.hunks || []).forEach((/** @type {any} */ hunk, /** @type {number} */ hunkIndex) => {
     const entries = /** @type {[number, any[]][]} */ (
-      hk.lines
-        .map((/** @type {any[]} */ l, /** @type {number} */ i) => [i, l])
-        .filter((/** @type {[number, any[]]} */ e) => !keep || keep(e[1]))
+      hunk.lines
+        .map((/** @type {any[]} */ line, /** @type {number} */ i) => [i, line])
+        .filter((/** @type {[number, any[]]} */ entry) => !keep || keep(entry[1]))
     )
     if (!entries.length) return
     rows.push(
       split
-        ? `<tr class="h"><td class="ln"></td><td class="code" colspan="4">${esc(hk.header)}</td></tr>`
-        : `<tr class="h"><td class="ln"></td><td class="ln"></td><td class="sg"></td><td class="code">${esc(hk.header)}</td></tr>`
+        ? `<tr class="h"><td class="ln"></td><td class="code" colspan="4">${escapeHtml(hunk.header)}</td></tr>`
+        : `<tr class="h"><td class="ln"></td><td class="ln"></td><td class="sg"></td><td class="code">${escapeHtml(hunk.header)}</td></tr>`
     )
-    const folded = opts.collapse?.(h)
+    const folded = options.collapse?.(hunkIndex)
     if (folded) {
-      rows.push(`<tr class="hcoll" data-h="${h}"><td colspan="${cols}">${folded}</td></tr>`)
+      rows.push(`<tr class="hcoll" data-h="${hunkIndex}"><td colspan="${cols}">${folded}</td></tr>`)
       return
     }
-    const pairs = R.pairChanged(hk.lines)
+    const pairs = reviewView.pairChanged(hunk.lines)
     /** @type {Map<number, any>} */
-    const wd = new Map()
+    const wordDiffCache = new Map()
     const words = (/** @type {number} */ i) => {
-      if (wd.has(i)) return wd.get(i)
+      if (wordDiffCache.has(i)) return wordDiffCache.get(i)
       const j = pairs.get(i)
-      const l = hk.lines[i]
-      const res =
+      const line = hunk.lines[i]
+      const result =
         j === undefined
           ? null
-          : l[0] === '-'
-            ? (R.wordDiff(l[3], hk.lines[j][3])?.a ?? null)
-            : (R.wordDiff(hk.lines[j][3], l[3])?.b ?? null)
-      wd.set(i, res)
-      return res
+          : line[0] === '-'
+            ? (reviewView.wordDiff(line[3], hunk.lines[j][3])?.a ?? null)
+            : (reviewView.wordDiff(hunk.lines[j][3], line[3])?.b ?? null)
+      wordDiffCache.set(i, result)
+      return result
     }
     const code = (/** @type {number} */ i) => {
-      const l = hk.lines[i]
-      if (l[0] === '\\') return esc(l[3])
-      const w = l[0] === '+' || l[0] === '-' ? words(i) : null
-      return chip(h, i) + (w ? R.wordHtml(w) : hl(l[3], f.lang))
+      const line = hunk.lines[i]
+      if (line[0] === '\\') return escapeHtml(line[3])
+      const wordParts = line[0] === '+' || line[0] === '-' ? words(i) : null
+      return chip(hunkIndex, i) + (wordParts ? reviewView.wordHtml(wordParts) : highlightLine(line[3], file.lang))
     }
     /** after(h, i) may give { full, left, right }: split view puts left / right on their own side */
-    const extra = (/** @type {number[]} */ ...is) => {
+    const extra = (/** @type {number[]} */ ...lineIndexes) => {
       let full = ''
       let left = ''
       let right = ''
-      for (const i of new Set(is)) {
-        const x = /** @type {any} */ (after(h, i))
-        if (typeof x === 'string') full += x
-        else if (x) {
-          full += x.full ?? ''
-          left += x.left ?? ''
-          right += x.right ?? ''
+      for (const i of new Set(lineIndexes)) {
+        const extraHtml = /** @type {any} */ (after(hunkIndex, i))
+        if (typeof extraHtml === 'string') full += extraHtml
+        else if (extraHtml) {
+          full += extraHtml.full ?? ''
+          left += extraHtml.left ?? ''
+          right += extraHtml.right ?? ''
         }
       }
       let out = full ? `<tr class="extra"><td colspan="${cols}">${full}</td></tr>` : ''
@@ -407,40 +452,40 @@ export function diffTable(f, keep, opts = {}) {
       return out
     }
     if (!split) {
-      let prev = null
-      for (const [i, l] of entries) {
-        if (keep && prev !== null && i !== prev + 1) rows.push('<tr class="gap"><td colspan="4">⋯</td></tr>')
-        prev = i
-        const c = l[0] === '+' ? 'a' : l[0] === '-' ? 'd' : ''
-        const ln = l[2] ?? ''
+      let previous = null
+      for (const [i, line] of entries) {
+        if (keep && previous !== null && i !== previous + 1) rows.push('<tr class="gap"><td colspan="4">⋯</td></tr>')
+        previous = i
+        const rowClass = line[0] === '+' ? 'a' : line[0] === '-' ? 'd' : ''
+        const newLine = line[2] ?? ''
         rows.push(
-          `<tr class="${c} ${cls(h, i)}" data-h="${h}" data-i="${i}"${ln !== '' && l[0] !== '-' ? ` data-line="${ln}"` : ''}><td class="ln lo" title="Comment on this line (Shift: extend)">${l[1] ?? ''}</td><td class="ln ln-new" title="Comment on this line (Shift: extend)">${l[0] === '-' ? '' : ln}</td><td class="sg ${gut(h, i)}">${l[0] === ' ' ? '' : esc(l[0])}</td><td class="code">${code(i)}</td></tr>`
+          `<tr class="${rowClass} ${cls(hunkIndex, i)}" data-h="${hunkIndex}" data-i="${i}"${newLine !== '' && line[0] !== '-' ? ` data-line="${newLine}"` : ''}><td class="ln lo" title="Comment on this line (Shift: extend)">${line[1] ?? ''}</td><td class="ln ln-new" title="Comment on this line (Shift: extend)">${line[0] === '-' ? '' : newLine}</td><td class="sg ${gut(hunkIndex, i)}">${line[0] === ' ' ? '' : escapeHtml(line[0])}</td><td class="code">${code(i)}</td></tr>`
         )
         rows.push(extra(i))
       }
       return
     }
-    for (const row of R.splitRows(entries)) {
+    for (const row of reviewView.splitRows(entries)) {
       if ('gap' in row) {
         rows.push(`<tr class="gap"><td colspan="5">⋯</td></tr>`)
         continue
       }
-      const L = row.l === null ? null : hk.lines[row.l]
-      const Rl = row.r === null ? null : hk.lines[row.r]
-      const ctx = row.l !== null && row.l === row.r
-      const left = L
-        ? `<td class="ln lo${cls(h, /** @type {number} */ (row.l)) ? ' ' + cls(h, /** @type {number} */ (row.l)) : ''}" data-side="l" title="Comment on this line (Shift: extend)">${L[0] === '\\' ? '' : (L[1] ?? '')}</td><td class="code ${L[0] === '-' ? 'd' : ''}">${code(/** @type {number} */ (row.l))}</td>`
+      const leftLine = row.l === null ? null : hunk.lines[row.l]
+      const rightLine = row.r === null ? null : hunk.lines[row.r]
+      const isContext = row.l !== null && row.l === row.r
+      const left = leftLine
+        ? `<td class="ln lo${cls(hunkIndex, /** @type {number} */ (row.l)) ? ' ' + cls(hunkIndex, /** @type {number} */ (row.l)) : ''}" data-side="l" title="Comment on this line (Shift: extend)">${leftLine[0] === '\\' ? '' : (leftLine[1] ?? '')}</td><td class="code ${leftLine[0] === '-' ? 'd' : ''}">${code(/** @type {number} */ (row.l))}</td>`
         : '<td class="ln fill"></td><td class="code fill"></td>'
-      const right = Rl
-        ? `<td class="ln ln-new${!ctx && cls(h, /** @type {number} */ (row.r)) ? ' ' + cls(h, /** @type {number} */ (row.r)) : ''}" data-side="r" title="Comment on this line (Shift: extend)">${Rl[0] === '\\' ? '' : (Rl[2] ?? '')}</td><td class="code ${Rl[0] === '+' ? 'a' : ''}">${code(/** @type {number} */ (row.r))}</td>`
+      const right = rightLine
+        ? `<td class="ln ln-new${!isContext && cls(hunkIndex, /** @type {number} */ (row.r)) ? ' ' + cls(hunkIndex, /** @type {number} */ (row.r)) : ''}" data-side="r" title="Comment on this line (Shift: extend)">${rightLine[0] === '\\' ? '' : (rightLine[2] ?? '')}</td><td class="code ${rightLine[0] === '+' ? 'a' : ''}">${code(/** @type {number} */ (row.r))}</td>`
         : '<td class="ln fill"></td><td class="code fill"></td>'
-      const line = Rl && Rl[0] !== '\\' ? Rl[2] : null
-      const rowCls = [ctx ? cls(h, /** @type {number} */ (row.l)) : ''].join(' ')
-      const g = [row.l, row.r].map((x) => (x === null ? '' : gut(h, x))).find(Boolean) ?? ''
+      const line = rightLine && rightLine[0] !== '\\' ? rightLine[2] : null
+      const rowCls = [isContext ? cls(hunkIndex, /** @type {number} */ (row.l)) : ''].join(' ')
+      const gutterClass = [row.l, row.r].map((lineIndex) => (lineIndex === null ? '' : gut(hunkIndex, lineIndex))).find(Boolean) ?? ''
       rows.push(
-        `<tr class="sp ${rowCls}" data-h="${h}"${row.l !== null ? ` data-l="${row.l}"` : ''}${row.r !== null ? ` data-r="${row.r}"` : ''}${line ? ` data-line="${line}"` : ''}>${left}<td class="mid ${g}"></td>${right}</tr>`
+        `<tr class="sp ${rowCls}" data-h="${hunkIndex}"${row.l !== null ? ` data-l="${row.l}"` : ''}${row.r !== null ? ` data-r="${row.r}"` : ''}${line ? ` data-line="${line}"` : ''}>${left}<td class="mid ${gutterClass}"></td>${right}</tr>`
       )
-      rows.push(extra(.../** @type {number[]} */ ([row.l, row.r].filter((x) => x !== null))))
+      rows.push(extra(.../** @type {number[]} */ ([row.l, row.r].filter((lineIndex) => lineIndex !== null))))
     }
   })
   if (!rows.length) return '<p class="hint">No changed lines in this range.</p>'
@@ -449,165 +494,184 @@ export function diffTable(f, keep, opts = {}) {
     : `<table class="diff"><colgroup><col style="width:42px"><col style="width:42px"><col style="width:14px"><col></colgroup>${rows.join('')}</table>`
 }
 
-/** The first changed line on the new side: where "open in editor" should go. @param {any} f @param {any} [sym] */
-export function changedLine(f, sym) {
-  if (sym?.headRange) {
-    for (const h of f.hunks || []) for (const l of h.lines) if (l[0] === '+' && inRange(sym.headRange, l[2])) return l[2]
-    return sym.headRange[0]
+/** The first changed line on the new side: where "open in editor" should go. @param {any} file @param {any} [symbol] */
+export function changedLine(file, symbol) {
+  if (symbol?.headRange) {
+    for (const hunk of file.hunks || [])
+      for (const line of hunk.lines) if (line[0] === '+' && inRange(symbol.headRange, line[2])) return line[2]
+    return symbol.headRange[0]
   }
-  for (const h of f.hunks || []) for (const l of h.lines) if (l[0] === '+') return l[2]
-  for (const h of f.hunks || []) {
-    const mm = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(h.header)
-    if (mm) return Math.max(1, Number(mm[1]))
+  for (const hunk of file.hunks || []) for (const line of hunk.lines) if (line[0] === '+') return line[2]
+  for (const hunk of file.hunks || []) {
+    const match = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(hunk.header)
+    if (match) return Math.max(1, Number(match[1]))
   }
   return null
 }
 
 // ---------- side panel HTML ----------
-/** @param {any} s @param {boolean} withLinks */
-export function memberHtml(s, withLinks) {
-  const ms = (s.members || []).filter((/** @type {any} */ mm) => mm.status !== 'unchanged' || s.status === 'added')
-  const unch = (s.members || []).filter((/** @type {any} */ mm) => mm.status === 'unchanged').length
-  if (!ms.length && !s.metaChanges?.length)
-    return unch && s.status === 'changed' ? `<div class="mem hint">${unch} members unchanged (body / implementation changed)</div>` : ''
-  let h = '<div class="mem">'
-  for (const c of s.metaChanges || [])
-    h += `<div class="bg-changed">@${esc(c.key)}: <s>${esc(JSON.stringify(c.base))}</s> <span class="arrow">→</span> ${esc(JSON.stringify(c.head))}</div>`
-  for (const mm of ms) {
-    const label = mm.status === 'type-changed' ? `${esc(mm.base)} <span class="arrow">→</span> ${esc(mm.head)}` : esc(mm.head ?? mm.base)
+/** @param {any} symbol @param {boolean} withLinks */
+export function memberHtml(symbol, withLinks) {
+  const changedMembers = (symbol.members || []).filter(
+    (/** @type {any} */ member) => member.status !== 'unchanged' || symbol.status === 'added'
+  )
+  const unchangedCount = (symbol.members || []).filter((/** @type {any} */ member) => member.status === 'unchanged').length
+  if (!changedMembers.length && !symbol.metaChanges?.length)
+    return unchangedCount && symbol.status === 'changed'
+      ? `<div class="mem hint">${unchangedCount} members unchanged (body / implementation changed)</div>`
+      : ''
+  let html = '<div class="mem">'
+  for (const change of symbol.metaChanges || [])
+    html += `<div class="bg-changed">@${escapeHtml(change.key)}: <s>${escapeHtml(JSON.stringify(change.base))}</s> <span class="arrow">→</span> ${escapeHtml(JSON.stringify(change.head))}</div>`
+  for (const member of changedMembers) {
+    const label =
+      member.status === 'type-changed'
+        ? `${escapeHtml(member.base)} <span class="arrow">→</span> ${escapeHtml(member.head)}`
+        : escapeHtml(member.head ?? member.base)
     const link =
-      withLinks && (mm.headRange || mm.baseRange)
-        ? ` data-mh="${mm.headRange || ''}" data-mb="${mm.baseRange || ''}" class="bg-${mm.status} click" title="Show the diff of this member"`
-        : ` class="bg-${mm.status}"`
-    h += `<div${link}><span class="st-${mm.status}">${/** @type {Record<string,string>} */ ({ added: '+', removed: '−', 'type-changed': '~', 'body-changed': '~', unchanged: ' ' })[mm.status] ?? ''}</span> <span class="kind">${esc(mm.kind)}</span> ${label}${mm.status === 'body-changed' ? ' <span class="hint">(body changed)</span>' : ''}</div>`
+      withLinks && (member.headRange || member.baseRange)
+        ? ` data-mh="${member.headRange || ''}" data-mb="${member.baseRange || ''}" class="bg-${member.status} click" title="Show the diff of this member"`
+        : ` class="bg-${member.status}"`
+    html += `<div${link}><span class="st-${member.status}">${/** @type {Record<string,string>} */ ({ added: '+', removed: '−', 'type-changed': '~', 'body-changed': '~', unchanged: ' ' })[member.status] ?? ''}</span> <span class="kind">${escapeHtml(member.kind)}</span> ${label}${member.status === 'body-changed' ? ' <span class="hint">(body changed)</span>' : ''}</div>`
   }
-  if (unch && s.status !== 'added') h += `<div class="hint">+ ${unch} unchanged member${unch > 1 ? 's' : ''}</div>`
-  return h + '</div>'
+  if (unchangedCount && symbol.status !== 'added')
+    html += `<div class="hint">+ ${unchangedCount} unchanged member${unchangedCount > 1 ? 's' : ''}</div>`
+  return html + '</div>'
 }
 
-/** @param {any} s */
-export function metaHtml(s) {
-  const rows = Object.entries(s.meta || {}).filter(([k]) => k !== 'assets')
-  if (!rows.length && !s.exported) return ''
-  return `<table class="meta">${s.exported ? '<tr><td>export</td><td>yes</td></tr>' : ''}${rows
-    .map(([k, v]) => `<tr><td>${esc(k)}</td><td class="mono">${esc(Array.isArray(v) ? v.join(', ') : v)}</td></tr>`)
+/** @param {any} symbol */
+export function metaHtml(symbol) {
+  const rows = Object.entries(symbol.meta || {}).filter(([key]) => key !== 'assets')
+  if (!rows.length && !symbol.exported) return ''
+  return `<table class="meta">${symbol.exported ? '<tr><td>export</td><td>yes</td></tr>' : ''}${rows
+    .map(
+      ([key, value]) =>
+        `<tr><td>${escapeHtml(key)}</td><td class="mono">${escapeHtml(Array.isArray(value) ? value.join(', ') : value)}</td></tr>`
+    )
     .join('')}</table>`
 }
 
-/** @param {ReturnType<typeof prepare>} m @param {any} f */
-export function fileHeadHtml(m, f) {
-  return `<b>${esc(baseName(f.path))}</b> <span class="badge st-${f.status}">${f.status}${f.similarity ? ` ${f.similarity}%` : ''}</span>${
-    f.status !== 'unchanged' ? ` <span class="st-added">+${f.add}</span> <span class="st-deleted">−${f.del}</span>` : ''
-  }<div class="hint mono">${esc(f.path)}${f.oldPath && f.oldPath !== f.path ? `<br>from ${esc(f.oldPath)}` : ''}</div><div class="hint">project <code>${esc(f.project)}</code> · ${esc(m.catLabel[f.category] ?? f.category)}${
-    f.order ? ` · review step #${f.order}` : ''
-  }${f.rule ? `<br>column rule: ${esc(f.rule)}` : ''}</div>`
+/** @param {ReturnType<typeof prepare>} model @param {any} file */
+export function fileHeadHtml(model, file) {
+  return `<b>${escapeHtml(baseName(file.path))}</b> <span class="badge st-${file.status}">${file.status}${file.similarity ? ` ${file.similarity}%` : ''}</span>${
+    file.status !== 'unchanged' ? ` <span class="st-added">+${file.add}</span> <span class="st-deleted">−${file.del}</span>` : ''
+  }<div class="hint mono">${escapeHtml(file.path)}${file.oldPath && file.oldPath !== file.path ? `<br>from ${escapeHtml(file.oldPath)}` : ''}</div><div class="hint">project <code>${escapeHtml(file.project)}</code> · ${escapeHtml(model.catLabel[file.category] ?? file.category)}${
+    file.order ? ` · review step #${file.order}` : ''
+  }${file.rule ? `<br>column rule: ${escapeHtml(file.rule)}` : ''}</div>`
 }
 
-/** @param {ReturnType<typeof prepare>} m @param {any} f */
-export function relatedHtml(m, f) {
-  const out = m.data.edges.filter((/** @type {any} */ e) => e.from === f.id)
-  const inn = m.data.edges.filter((/** @type {any} */ e) => e.to === f.id)
-  const li = (/** @type {any} */ e, /** @type {string} */ other) => {
-    const o = m.byId.get(other)
-    return `<div><a data-open="${esc(o.id)}">${esc(baseName(o.path))}</a> <span class="kind">${esc(e.kind)}</span> <span class="hint">${esc(e.names.join(', '))}</span></div>`
+/** @param {ReturnType<typeof prepare>} model @param {any} file */
+export function relatedHtml(model, file) {
+  const importsOut = model.data.edges.filter((/** @type {any} */ edge) => edge.from === file.id)
+  const importedBy = model.data.edges.filter((/** @type {any} */ edge) => edge.to === file.id)
+  const edgeItem = (/** @type {any} */ edge, /** @type {string} */ other) => {
+    const otherFile = model.byId.get(other)
+    return `<div><a data-open="${escapeHtml(otherFile.id)}">${escapeHtml(baseName(otherFile.path))}</a> <span class="kind">${escapeHtml(edge.kind)}</span> <span class="hint">${escapeHtml(edge.names.join(', '))}</span></div>`
   }
   return (
-    (out.length ? `<h3>Imports (${out.length})</h3>${out.map((/** @type {any} */ e) => li(e, e.to)).join('')}` : '') +
-    (inn.length ? `<h3>Used by (${inn.length})</h3>${inn.map((/** @type {any} */ e) => li(e, e.from)).join('')}` : '')
+    (importsOut.length
+      ? `<h3>Imports (${importsOut.length})</h3>${importsOut.map((/** @type {any} */ edge) => edgeItem(edge, edge.to)).join('')}`
+      : '') +
+    (importedBy.length
+      ? `<h3>Used by (${importedBy.length})</h3>${importedBy.map((/** @type {any} */ edge) => edgeItem(edge, edge.from)).join('')}`
+      : '')
   )
 }
 
-/** Body of the detail drawer for a file. @param {ReturnType<typeof prepare>} m @param {any} f @param {any} [dopts] */
-export function fileBodyHtml(m, f, dopts = {}) {
-  let h = ''
-  const syms = f.symbols || []
+/** Body of the detail drawer for a file. @param {ReturnType<typeof prepare>} model @param {any} file @param {any} [diffOptions] */
+export function fileBodyHtml(model, file, diffOptions = {}) {
+  let html = ''
+  const syms = file.symbols || []
   if (syms.length) {
-    const ch = syms.filter((/** @type {any} */ s) => s.status !== 'unchanged')
-    const un = syms.filter((/** @type {any} */ s) => s.status === 'unchanged')
-    h += `<h3>Symbols (${ch.length} changed${un.length ? `, ${un.length} unchanged` : ''})</h3><table class="syms">`
-    for (const s of [...ch, ...un])
-      h += `<tr class="click ${s.status === 'unchanged' ? 'unch' : ''}" data-sym="${esc(s.name)}"><td class="c-st st-${s.status}">${s.status}</td><td class="c-kind"><span class="kind">${esc(s.kind)}</span></td><td><b class="mono">${esc(s.name)}</b>${memberHtml(s, false)}</td></tr>`
-    h += '</table>'
-  } else if (f.lang === 'ts' && m.data.symbols === false && f.status !== 'unchanged')
-    h += `<p class="hint">Files-only view: no TypeScript compiler was found, so symbols and imports are not shown.</p>`
-  else if (f.lang !== 'ts' && f.status !== 'unchanged')
-    h += `<p class="hint">${esc(String(f.lang).toUpperCase())} file — shown with line counts only (no symbol analysis).</p>`
-  h += relatedHtml(m, f)
-  if (f.status === 'unchanged')
-    h += `<p class="hint">This file is not changed by the ${hostWords(m.data?.mr?.provider).short}. It is shown because a changed file imports it.</p>`
-  else h += `<h3>Diff</h3>${dopts.top ?? ''}${f.binary ? '<p class="hint">Binary file.</p>' : diffTable(f, null, dopts)}`
-  return h
+    const changedList = syms.filter((/** @type {any} */ symbol) => symbol.status !== 'unchanged')
+    const unchangedList = syms.filter((/** @type {any} */ symbol) => symbol.status === 'unchanged')
+    html += `<h3>Symbols (${changedList.length} changed${unchangedList.length ? `, ${unchangedList.length} unchanged` : ''})</h3><table class="syms">`
+    for (const symbol of [...changedList, ...unchangedList])
+      html += `<tr class="click ${symbol.status === 'unchanged' ? 'unch' : ''}" data-sym="${escapeHtml(symbol.name)}"><td class="c-st st-${symbol.status}">${symbol.status}</td><td class="c-kind"><span class="kind">${escapeHtml(symbol.kind)}</span></td><td><b class="mono">${escapeHtml(symbol.name)}</b>${memberHtml(symbol, false)}</td></tr>`
+    html += '</table>'
+  } else if (file.lang === 'ts' && model.data.symbols === false && file.status !== 'unchanged')
+    html += `<p class="hint">Files-only view: no TypeScript compiler was found, so symbols and imports are not shown.</p>`
+  else if (file.lang !== 'ts' && file.status !== 'unchanged')
+    html += `<p class="hint">${escapeHtml(String(file.lang).toUpperCase())} file — shown with line counts only (no symbol analysis).</p>`
+  html += relatedHtml(model, file)
+  if (file.status === 'unchanged')
+    html += `<p class="hint">This file is not changed by the ${hostWords(model.data?.mr?.provider).short}. It is shown because a changed file imports it.</p>`
+  else
+    html += `<h3>Diff</h3>${diffOptions.top ?? ''}${file.binary ? '<p class="hint">Binary file.</p>' : diffTable(file, null, diffOptions)}`
+  return html
 }
 
-/** Body of the detail drawer for one symbol. @param {any} f @param {any} s @param {any} [dopts] */
-export function symbolBodyHtml(f, s, dopts = {}) {
-  let h = `<div class="crumbs"><a data-open="${esc(f.id)}">← all of ${esc(baseName(f.path))}</a></div>`
-  h += `<h3><span class="st-${s.status}">${s.status}</span> <span class="kind">${esc(s.kind)}</span> <span class="mono sym-name">${esc(s.name)}</span></h3>`
-  h += `<div class="hint">${s.headRange ? `head lines ${s.headRange[0]}–${s.headRange[1]}` : ''}${s.baseRange ? ` · base lines ${s.baseRange[0]}–${s.baseRange[1]}` : ''}</div>`
-  h += metaHtml(s) + memberHtml(s, true)
-  h += `<h3>Diff of this symbol</h3>${dopts.top ?? ''}<div id="symDiff">${diffTable(f, rangeKeep(s.headRange, s.baseRange), dopts)}</div>`
-  return h
+/** Body of the detail drawer for one symbol. @param {any} file @param {any} symbol @param {any} [diffOptions] */
+export function symbolBodyHtml(file, symbol, diffOptions = {}) {
+  let html = `<div class="crumbs"><a data-open="${escapeHtml(file.id)}">← all of ${escapeHtml(baseName(file.path))}</a></div>`
+  html += `<h3><span class="st-${symbol.status}">${symbol.status}</span> <span class="kind">${escapeHtml(symbol.kind)}</span> <span class="mono sym-name">${escapeHtml(symbol.name)}</span></h3>`
+  html += `<div class="hint">${symbol.headRange ? `head lines ${symbol.headRange[0]}–${symbol.headRange[1]}` : ''}${symbol.baseRange ? ` · base lines ${symbol.baseRange[0]}–${symbol.baseRange[1]}` : ''}</div>`
+  html += metaHtml(symbol) + memberHtml(symbol, true)
+  html += `<h3>Diff of this symbol</h3>${diffOptions.top ?? ''}<div id="symDiff">${diffTable(file, keepInRanges(symbol.headRange, symbol.baseRange), diffOptions)}</div>`
+  return html
 }
 
-/** Per-category and per-kind tables. @param {ReturnType<typeof prepare>} m */
-export function statsHtml(m) {
-  let h = '<table class="counts"><tr><th>Category</th><th>Files</th><th>+</th><th>−</th><th title="Changed TS symbols">Sym</th></tr>'
-  for (const c of m.cats) {
-    const fs = c === 'unchanged' ? m.ext : m.files.filter((/** @type {any} */ f) => f.category === c)
-    if (!fs.length) continue
-    const u = c === 'unchanged'
-    h += `<tr><td>${esc(m.catLabel[c] ?? c)}</td><td>${fs.length}</td><td class="st-added">${u ? '' : fs.reduce((/** @type {number} */ s, /** @type {any} */ f) => s + f.add, 0)}</td><td class="st-deleted">${u ? '' : fs.reduce((/** @type {number} */ s, /** @type {any} */ f) => s + f.del, 0)}</td><td>${u ? '' : fs.reduce((/** @type {number} */ s, /** @type {any} */ f) => s + changedSyms(f).length, 0)}</td></tr>`
+/** Per-category and per-kind tables. @param {ReturnType<typeof prepare>} model */
+export function statsHtml(model) {
+  let html = '<table class="counts"><tr><th>Category</th><th>Files</th><th>+</th><th>−</th><th title="Changed TS symbols">Sym</th></tr>'
+  for (const category of model.cats) {
+    const categoryFiles = category === 'unchanged' ? model.ext : model.files.filter((/** @type {any} */ file) => file.category === category)
+    if (!categoryFiles.length) continue
+    const isUnchanged = category === 'unchanged'
+    html += `<tr><td>${escapeHtml(model.catLabel[category] ?? category)}</td><td>${categoryFiles.length}</td><td class="st-added">${isUnchanged ? '' : categoryFiles.reduce((/** @type {number} */ sum, /** @type {any} */ file) => sum + file.add, 0)}</td><td class="st-deleted">${isUnchanged ? '' : categoryFiles.reduce((/** @type {number} */ sum, /** @type {any} */ file) => sum + file.del, 0)}</td><td>${isUnchanged ? '' : categoryFiles.reduce((/** @type {number} */ sum, /** @type {any} */ file) => sum + changedSymbols(file).length, 0)}</td></tr>`
   }
   /** @type {Record<string, number>} */
-  const st = {}
-  for (const f of m.files) st[f.status] = (st[f.status] || 0) + 1
-  h += `<tr><td colspan="5" class="left">${Object.entries(st)
-    .map(([k, v]) => `<span class="st-${k}">${v} ${k}</span>`)
+  const statusCounts = {}
+  for (const file of model.files) statusCounts[file.status] = (statusCounts[file.status] || 0) + 1
+  html += `<tr><td colspan="5" class="left">${Object.entries(statusCounts)
+    .map(([status, count]) => `<span class="st-${status}">${count} ${status}</span>`)
     .join(' · ')}</td></tr></table>`
   /** @type {Record<string, Record<string, number>>} */
   const kinds = {}
-  for (const f of m.files)
-    for (const s of f.symbols || []) {
-      const k = (kinds[s.kind] ||= { added: 0, changed: 0, removed: 0, unchanged: 0 })
-      k[s.status]++
+  for (const file of model.files)
+    for (const symbol of file.symbols || []) {
+      const counts = (kinds[symbol.kind] ||= { added: 0, changed: 0, removed: 0, unchanged: 0 })
+      counts[symbol.status]++
     }
-  h +=
+  html +=
     '<h2>Symbols by kind</h2><table class="counts"><tr><th>Kind</th><th class="st-added">add</th><th class="st-changed">chg</th><th class="st-removed">del</th><th class="st-unchanged">same</th></tr>'
-  for (const [k, v] of Object.entries(kinds).sort(
-    (a, b) => b[1].added + b[1].changed + b[1].removed - (a[1].added + a[1].changed + a[1].removed)
+  for (const [kind, counts] of Object.entries(kinds).sort(
+    (left, right) => right[1].added + right[1].changed + right[1].removed - (left[1].added + left[1].changed + left[1].removed)
   ))
-    h += `<tr><td><span class="kind">${esc(k)}</span></td><td>${v.added || ''}</td><td>${v.changed || ''}</td><td>${v.removed || ''}</td><td>${v.unchanged || ''}</td></tr>`
-  return h + '</table>'
+    html += `<tr><td><span class="kind">${escapeHtml(kind)}</span></td><td>${counts.added || ''}</td><td>${counts.changed || ''}</td><td>${counts.removed || ''}</td><td>${counts.unchanged || ''}</td></tr>`
+  return html + '</table>'
 }
 
-/** Suggested review order. @param {ReturnType<typeof prepare>} m @param {ReturnType<typeof defaultFilters>} filt */
-export function orderHtml(m, filt) {
-  const fs = [...m.files].sort((a, b) => a.order - b.order).filter((f) => visible(f, filt) && (!filt.q || matches(f, filt)))
-  if (!fs.length) return '<p class="hint">No file matches the filters.</p>'
-  return `<ol class="order">${fs
+/** Suggested review order. @param {ReturnType<typeof prepare>} model @param {ReturnType<typeof defaultFilters>} filters */
+export function orderHtml(model, filters) {
+  const orderedFiles = [...model.files]
+    .sort((left, right) => left.order - right.order)
+    .filter((file) => visible(file, filters) && (!filters.q || matches(file, filters)))
+  if (!orderedFiles.length) return '<p class="hint">No file matches the filters.</p>'
+  return `<ol class="order">${orderedFiles
     .map(
-      (f) =>
-        `<li value="${f.order}" data-id="${esc(f.id)}" title="${esc(f.path)}"><span class="st-${f.status}">●</span> ${esc(baseName(f.path))} <span class="grp">${esc(m.catLabel[f.category] ?? f.category)}${f.test ? ' · test' : ''} · <span class="st-added">+${f.add}</span> <span class="st-deleted">−${f.del}</span></span></li>`
+      (file) =>
+        `<li value="${file.order}" data-id="${escapeHtml(file.id)}" title="${escapeHtml(file.path)}"><span class="st-${file.status}">●</span> ${escapeHtml(baseName(file.path))} <span class="grp">${escapeHtml(model.catLabel[file.category] ?? file.category)}${file.test ? ' · test' : ''} · <span class="st-added">+${file.add}</span> <span class="st-deleted">−${file.del}</span></span></li>`
     )
     .join('')}</ol>`
 }
 
-/** Flat list of changed symbols, in review order, filtered by the search text. @param {ReturnType<typeof prepare>} m @param {ReturnType<typeof defaultFilters>} filt */
-export function symbolListHtml(m, filt) {
+/** Flat list of changed symbols, in review order, filtered by the search text. @param {ReturnType<typeof prepare>} model @param {ReturnType<typeof defaultFilters>} filters */
+export function symbolListHtml(model, filters) {
   const rows = []
-  for (const f of [...m.files].sort((a, b) => a.order - b.order)) {
-    if (!visible(f, filt)) continue
-    for (const s of changedSyms(f)) {
+  for (const file of [...model.files].sort((left, right) => left.order - right.order)) {
+    if (!visible(file, filters)) continue
+    for (const symbol of changedSymbols(file)) {
       if (
-        filt.q &&
-        !s.name.toLowerCase().includes(filt.q) &&
-        !f.path.toLowerCase().includes(filt.q) &&
-        !s.kind.toLowerCase().includes(filt.q)
+        filters.q &&
+        !symbol.name.toLowerCase().includes(filters.q) &&
+        !file.path.toLowerCase().includes(filters.q) &&
+        !symbol.kind.toLowerCase().includes(filters.q)
       )
         continue
-      const mc = (s.members || []).filter((/** @type {any} */ x) => x.status !== 'unchanged').length
+      const changedMemberCount = (symbol.members || []).filter((/** @type {any} */ member) => member.status !== 'unchanged').length
       rows.push(
-        `<tr class="click" data-file="${esc(f.id)}" data-sym="${esc(s.name)}"><td class="c-sg st-${s.status}">${STATUS_SIGN[s.status] ?? ''}</td><td class="c-kind"><span class="kind">${esc(s.kind)}</span></td><td><b class="mono">${esc(s.name)}</b>${mc && s.status === 'changed' ? ` <span class="hint">(${mc} member${mc > 1 ? 's' : ''})</span>` : ''}${s.meta?.movedTo || s.meta?.movedFrom ? ' <span class="st-renamed">(moved)</span>' : ''}<div class="hint">${esc(baseName(f.path))}</div></td></tr>`
+        `<tr class="click" data-file="${escapeHtml(file.id)}" data-sym="${escapeHtml(symbol.name)}"><td class="c-sg st-${symbol.status}">${STATUS_SIGN[symbol.status] ?? ''}</td><td class="c-kind"><span class="kind">${escapeHtml(symbol.kind)}</span></td><td><b class="mono">${escapeHtml(symbol.name)}</b>${changedMemberCount && symbol.status === 'changed' ? ` <span class="hint">(${changedMemberCount} member${changedMemberCount > 1 ? 's' : ''})</span>` : ''}${symbol.meta?.movedTo || symbol.meta?.movedFrom ? ' <span class="st-renamed">(moved)</span>' : ''}<div class="hint">${escapeHtml(baseName(file.path))}</div></td></tr>`
       )
     }
   }
@@ -619,20 +683,22 @@ export function symbolListHtml(m, filt) {
 export function unclassifiedHtml(data) {
   return data.unclassified.length
     ? '<ul class="uncl">' +
-        data.unclassified.map((/** @type {any} */ u) => `<li><code>${esc(baseName(u.file))}</code>: ${esc(u.what)}</li>`).join('') +
+        data.unclassified
+          .map((/** @type {any} */ entry) => `<li><code>${escapeHtml(baseName(entry.file))}</code>: ${escapeHtml(entry.what)}</li>`)
+          .join('') +
         '</ul>'
     : 'Everything was classified.'
 }
 
 /** Internal-looking imports that resolved to no file (so no edge is drawn). @param {any} data */
 export function unresolvedHtml(data) {
-  const u = data.unresolved ?? []
-  return u.length
+  const unresolved = data.unresolved ?? []
+  return unresolved.length
     ? '<ul class="uncl">' +
-        u
+        unresolved
           .map(
-            (/** @type {any} */ x) =>
-              `<li title="${esc(x.file)}"><code>${esc(baseName(x.file))}</code> imports <code>${esc(x.spec)}</code>: ${esc(x.why)}</li>`
+            (/** @type {any} */ entry) =>
+              `<li title="${escapeHtml(entry.file)}"><code>${escapeHtml(baseName(entry.file))}</code> imports <code>${escapeHtml(entry.spec)}</code>: ${escapeHtml(entry.why)}</li>`
           )
           .join('') +
         '</ul>'
@@ -641,14 +707,14 @@ export function unresolvedHtml(data) {
 
 /** The "matches git diff --stat" badge. @param {any} data */
 export function totalsHtml(data) {
-  const sc = data.statCheck
-  const ok = sc.ok && sc.hunks
-  return `<b>${data.totals.files}</b> files · <span class="st-added">+${data.totals.add}</span> <span class="st-deleted">−${data.totals.del}</span> <span class="badge ${ok ? 'ok' : 'bad'}" title="git diff --shortstat: ${esc(sc.shortstat)}">${ok ? '✓ matches git diff --stat' : '✗ differs from git diff --stat'}</span>`
+  const statCheck = data.statCheck
+  const ok = statCheck.ok && statCheck.hunks
+  return `<b>${data.totals.files}</b> files · <span class="st-added">+${data.totals.add}</span> <span class="st-deleted">−${data.totals.del}</span> <span class="badge ${ok ? 'ok' : 'bad'}" title="git diff --shortstat: ${escapeHtml(statCheck.shortstat)}">${ok ? '✓ matches git diff --stat' : '✗ differs from git diff --stat'}</span>`
 }
 
 export function legendHtml(withRisk = false) {
-  const line = (/** @type {string} */ dash, /** @type {string} */ color = 'var(--edge)', w = 1.4) =>
-    `<svg width="26" height="8"><path d="M0,4 H26" stroke="${color}"${dash ? ` stroke-dasharray="${dash}"` : ''} stroke-width="${w}"/></svg>`
+  const line = (/** @type {string} */ dash, /** @type {string} */ color = 'var(--edge)', width = 1.4) =>
+    `<svg width="26" height="8"><path d="M0,4 H26" stroke="${color}"${dash ? ` stroke-dasharray="${dash}"` : ''} stroke-width="${width}"/></svg>`
   return `<span><span class="sw" style="background:var(--add)"></span>added</span><span><span class="sw" style="background:var(--chg)"></span>changed</span><span><span class="sw" style="background:var(--del)"></span>deleted</span><span><span class="sw" style="background:var(--ren)"></span>renamed</span><span><span class="sw" style="background:var(--unc)"></span>unchanged (imported)</span><span>${line('')} import</span><span>${line('5 3')} type import</span><span>${line('8 2 2 2')} re-export</span><span>${line('1 3', 'var(--edge)', 1.8)} template/style</span><span>${line('', 'var(--ren)')} uses selector</span>${withRisk ? '<span><span class="sw risk-sw-high"></span>high risk</span><span><span class="sw risk-sw-medium"></span>medium risk</span>' : ''}<span><span class="cm-badge-sw">💬</span> open / ✓ resolved threads</span><span class="hint">Arrow: importer → imported · #n review order · click selects (Esc / empty click clears) · wheel zoom, drag pan</span>`
 }
 
@@ -663,8 +729,8 @@ export function hostWords(provider) {
     ? { host: 'GitHub', request: 'pull request', short: 'PR', sign: '#', cli: 'gh', drafts: 'a pending review' }
     : { host: 'GitLab', request: 'merge request', short: 'MR', sign: '!', cli: 'glab', drafts: 'draft notes' }
 }
-/** `!7` (GitLab) or `#7` (GitHub). @param {string|null|undefined} provider @param {number|string|null|undefined} n */
-export const reqRef = (provider, n) => `${hostWords(provider).sign}${n ?? '?'}`
+/** `!7` (GitLab) or `#7` (GitHub). @param {string|null|undefined} provider @param {number|string|null|undefined} requestNumber */
+export const requestRef = (provider, requestNumber) => `${hostWords(provider).sign}${requestNumber ?? '?'}`
 
 // ---------- workspace picker ----------
 /**
@@ -674,66 +740,79 @@ export const reqRef = (provider, n) => `${hostWords(provider).sign}${n ?? '?'}`
 /** Finds a workspace by id, or by folder when Orca's id changed. @param {PickWs[]} list @param {{id?:string|null,path?:string|null}|null|undefined} ref */
 export function findWorkspace(list, ref) {
   if (!ref) return null
-  return list.find((w) => w.id === ref.id) ?? (ref.path ? list.find((w) => w.path === ref.path) : undefined) ?? null
+  return (
+    list.find((workspace) => workspace.id === ref.id) ??
+    (ref.path ? list.find((workspace) => workspace.path === ref.path) : undefined) ??
+    null
+  )
 }
 
 /**
  * The workspace to show when the panel opens: the last one picked, else the most recently active
  * one with an open MR, else the focused one, else the most recently active.
- * @param {PickWs[]} list @param {{ picked?: {id?:string|null,path?:string|null}|null, focusedId?: string|null }} opts
+ * @param {PickWs[]} list @param {{ picked?: {id?:string|null,path?:string|null}|null, focusedId?: string|null }} options
  */
-export function chooseWorkspace(list, opts) {
-  const picked = findWorkspace(list, opts.picked)
+export function chooseWorkspace(list, options) {
+  const picked = findWorkspace(list, options.picked)
   if (picked) return picked.id
-  const recent = [...list].sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))
-  const withMr = recent.find((w) => w.mr)
+  const recent = [...list].sort((left, right) => (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0))
+  const withMr = recent.find((workspace) => workspace.mr)
   if (withMr) return withMr.id
-  if (opts.focusedId && list.some((w) => w.id === opts.focusedId)) return opts.focusedId
+  if (options.focusedId && list.some((workspace) => workspace.id === options.focusedId)) return options.focusedId
   return recent[0]?.id ?? null
 }
 
-/** @param {PickWs} w @param {string} q */
-const wsMatches = (w, q) =>
-  !q ||
-  [w.name, w.branch ?? '', w.project, baseName(w.path), w.mr ? `${reqRef(w.provider, w.mr.iid)} ${w.mr.iid} ${w.mr.title}` : ''].some((x) =>
-    x.toLowerCase().includes(q)
-  )
+/** @param {PickWs} workspace @param {string} query */
+const workspaceMatches = (workspace, query) =>
+  !query ||
+  [
+    workspace.name,
+    workspace.branch ?? '',
+    workspace.project,
+    baseName(workspace.path),
+    workspace.mr ? `${requestRef(workspace.provider, workspace.mr.iid)} ${workspace.mr.iid} ${workspace.mr.title}` : ''
+  ].some((text) => text.toLowerCase().includes(query))
 
-/** @param {PickWs|null|undefined} w */
-export function workspaceLabel(w) {
-  if (!w) return 'Pick a workspace'
-  return `${w.name}${w.branch ? ` · ${w.branch}` : ''}${w.mr ? ` · ${reqRef(w.provider, w.mr.iid)}` : ''}`
+/** @param {PickWs|null|undefined} workspace */
+export function workspaceLabel(workspace) {
+  if (!workspace) return 'Pick a workspace'
+  return `${workspace.name}${workspace.branch ? ` · ${workspace.branch}` : ''}${workspace.mr ? ` · ${requestRef(workspace.provider, workspace.mr.iid)}` : ''}`
 }
 
 /**
  * The picker list: grouped by project, newest activity first, filtered by the search text.
- * @param {PickWs[]} list @param {string} q @param {string|null} currentId @param {string|null} focusedId
+ * @param {PickWs[]} list @param {string} searchText @param {string|null} currentId @param {string|null} focusedId
  */
-export function workspaceMenuHtml(list, q, currentId, focusedId) {
-  const query = q.trim().toLowerCase().replace(/^[!#]/, '')
+export function workspaceMenuHtml(list, searchText, currentId, focusedId) {
+  const query = searchText.trim().toLowerCase().replace(/^[!#]/, '')
   /** @type {Map<string, PickWs[]>} */
   const groups = new Map()
-  for (const w of [...list].sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))) {
-    if (!wsMatches(w, query)) continue
-    if (!groups.has(w.project)) groups.set(w.project, [])
-    groups.get(w.project)?.push(w)
+  for (const workspace of [...list].sort((left, right) => (right.lastActivityAt ?? 0) - (left.lastActivityAt ?? 0))) {
+    if (!workspaceMatches(workspace, query)) continue
+    if (!groups.has(workspace.project)) groups.set(workspace.project, [])
+    groups.get(workspace.project)?.push(workspace)
   }
   if (!groups.size) return `<p class="hint ws-empty">${list.length ? 'No workspace matches.' : 'No Git workspaces found in Orca.'}</p>`
-  let h = ''
-  for (const [project, ws] of [...groups].sort((a, b) => a[0].localeCompare(b[0]))) {
-    h += `<div class="ws-group"><div class="ws-proj">${esc(project)} <span class="hint">${ws.length}</span></div>`
-    for (const w of ws)
-      h += `<button type="button" class="ws-item${w.id === currentId ? ' sel' : ''}" data-ws="${esc(w.id)}" title="${esc(w.path)}"><span class="ws-name">${esc(w.name)}</span>${w.mr ? ` <span class="badge ws-mr" title="${esc(`${hostWords(w.provider).short} ${reqRef(w.provider, w.mr.iid)}: ${w.mr.title}`)}">${reqRef(w.provider, w.mr.iid)}</span>` : ''}${w.id === focusedId ? ' <span class="hint">focused</span>' : ''}<span class="ws-branch mono">${esc(w.branch ?? '(detached)')}</span></button>`
-    h += '</div>'
+  let html = ''
+  for (const [project, workspacesInProject] of [...groups].sort((left, right) => left[0].localeCompare(right[0]))) {
+    html += `<div class="ws-group"><div class="ws-proj">${escapeHtml(project)} <span class="hint">${workspacesInProject.length}</span></div>`
+    for (const workspace of workspacesInProject)
+      html += `<button type="button" class="ws-item${workspace.id === currentId ? ' sel' : ''}" data-ws="${escapeHtml(workspace.id)}" title="${escapeHtml(workspace.path)}"><span class="ws-name">${escapeHtml(workspace.name)}</span>${workspace.mr ? ` <span class="badge ws-mr" title="${escapeHtml(`${hostWords(workspace.provider).short} ${requestRef(workspace.provider, workspace.mr.iid)}: ${workspace.mr.title}`)}">${requestRef(workspace.provider, workspace.mr.iid)}</span>` : ''}${workspace.id === focusedId ? ' <span class="hint">focused</span>' : ''}<span class="ws-branch mono">${escapeHtml(workspace.branch ?? '(detached)')}</span></button>`
+    html += '</div>'
   }
-  return h
+  return html
 }
 
-/** Small text naming the compiler that built the symbols. @param {{version:string,source:string,from:string}|null|undefined} t */
-export function tsSourceText(t) {
-  if (!t) return 'files only (no TypeScript found)'
-  const where = t.source === 'workspace' ? 'workspace' : t.source === 'global' ? 'global npm' : `${t.source} ${baseName(t.from)}`
-  return `TS ${esc(t.version)} from ${esc(where)}`
+/** Small text naming the compiler that built the symbols. @param {{version:string,source:string,from:string}|null|undefined} typescript */
+export function tsSourceText(typescript) {
+  if (!typescript) return 'files only (no TypeScript found)'
+  const where =
+    typescript.source === 'workspace'
+      ? 'workspace'
+      : typescript.source === 'global'
+        ? 'global npm'
+        : `${typescript.source} ${baseName(typescript.from)}`
+  return `TS ${escapeHtml(typescript.version)} from ${escapeHtml(where)}`
 }
 
 /** Which layout is used and, per column, which rules placed the files there. @param {any} data */
@@ -742,51 +821,52 @@ export function layoutRulesHtml(data) {
   if (!lay) return ''
   /** @type {Map<string, Map<string, number>>} */
   const per = new Map()
-  for (const f of data.files) {
-    const k = f.category
-    if (!per.has(k)) per.set(k, new Map())
-    const m = /** @type {Map<string, number>} */ (per.get(k))
-    m.set(f.rule ?? '?', (m.get(f.rule ?? '?') ?? 0) + 1)
+  for (const file of data.files) {
+    const category = file.category
+    if (!per.has(category)) per.set(category, new Map())
+    const ruleCounts = /** @type {Map<string, number>} */ (per.get(category))
+    ruleCounts.set(file.rule ?? '?', (ruleCounts.get(file.rule ?? '?') ?? 0) + 1)
   }
-  let h = `<div class="hint"><b>${esc(lay.label)}</b> · ${esc(lay.why)}</div>`
-  for (const w of lay.warnings ?? []) h += `<div class="note">${esc(w)}</div>`
-  h += '<table class="counts rules">'
+  let html = `<div class="hint"><b>${escapeHtml(lay.label)}</b> · ${escapeHtml(lay.why)}</div>`
+  for (const warning of lay.warnings ?? []) html += `<div class="note">${escapeHtml(warning)}</div>`
+  html += '<table class="counts rules">'
   for (const [id, label] of data.categories) {
     const rules = per.get(id)
     if (!rules) continue
-    const n = [...rules.values()].reduce((a, b) => a + b, 0)
-    h += `<tr><th class="left">${esc(label)}</th><th>${n}</th></tr>`
-    for (const [why, c] of [...rules].sort((a, b) => b[1] - a[1])) h += `<tr><td class="left rule">${esc(why)}</td><td>${c}</td></tr>`
+    const total = [...rules.values()].reduce((sum, count) => sum + count, 0)
+    html += `<tr><th class="left">${escapeHtml(label)}</th><th>${total}</th></tr>`
+    for (const [why, count] of [...rules].sort((left, right) => right[1] - left[1]))
+      html += `<tr><td class="left rule">${escapeHtml(why)}</td><td>${count}</td></tr>`
   }
-  return h + '</table><div class="hint">Tune with the plugin settings “Map layout” and “Layout rules (JSON)”.</div>'
+  return html + '</table><div class="hint">Tune with the plugin settings “Map layout” and “Layout rules (JSON)”.</div>'
 }
 
 /** The suggested-order hint, from the layout's column weights. @param {any} data */
 export function orderHint(data) {
   if (!data.layout || data.layout.id === 'frontend')
     return 'models → store / services → UI → lazy / routes / guards → templates & styles → translations → content serialization → tests. Within a step, dependencies first.'
-  const used = new Set(data.files.map((/** @type {any} */ f) => f.category))
-  const labels = (data.layoutColumns ?? data.categories.map((/** @type {any} */ c) => [c[0], c[1], 0])).filter((/** @type {any} */ c) =>
-    used.has(c[0])
+  const used = new Set(data.files.map((/** @type {any} */ file) => file.category))
+  const labels = (data.layoutColumns ?? data.categories.map((/** @type {any} */ column) => [column[0], column[1], 0])).filter(
+    (/** @type {any} */ column) => used.has(column[0])
   )
-  return `${labels.map((/** @type {any} */ c) => c[1]).join(' → ')}. Types and schemas first; within a step, dependencies first; tests last.`
+  return `${labels.map((/** @type {any} */ column) => column[1]).join(' → ')}. Types and schemas first; within a step, dependencies first; tests last.`
 }
 
-/** "fetched 1.2 s · " / "fetch failed · " for the header. @param {any} f */
-export function fetchText(f) {
-  if (!f || f.skipped) return ''
-  return f.ok
-    ? `fetched ${esc(f.what)} in ${(f.ms / 1000).toFixed(1)} s · `
-    : `<span class="st-deleted" title="${esc(f.error ?? '')}">fetch failed (using the clone as it is)</span> · `
+/** "fetched 1.2 s · " / "fetch failed · " for the header. @param {any} fetch */
+export function fetchText(fetch) {
+  if (!fetch || fetch.skipped) return ''
+  return fetch.ok
+    ? `fetched ${escapeHtml(fetch.what)} in ${(fetch.ms / 1000).toFixed(1)} s · `
+    : `<span class="st-deleted" title="${escapeHtml(fetch.error ?? '')}">fetch failed (using the clone as it is)</span> · `
 }
 
-/** The note when the workspace is on the request's branch but not at its head. @param {any} c @param {string} [short] MR or PR */
-export function checkoutNoteHtml(c, short = 'MR') {
-  if (!c || (!c.behind && !c.ahead)) return ''
-  if (!c.behind)
-    return `<div class="note">Your checkout has ${c.ahead} local commit${c.ahead > 1 ? 's' : ''} that the ${short} head does not (not pushed yet?). Files open from your checkout.</div>`
-  const n = `${c.behind} commit${c.behind > 1 ? 's' : ''}`
-  return `<div class="note behind">Your checkout is behind the ${short} head (${n}). ${c.canUpdate ? `<button class="small primary" id="updateCheckout" title="git merge --ff-only to the ${short} head: only a fast-forward, nothing local is lost">Update checkout</button>` : `<span class="hint">Cannot update here: ${esc(c.why)}.</span>`}</div>`
+/** The note when the workspace is on the request's branch but not at its head. @param {any} checkout @param {string} [short] MR or PR */
+export function checkoutNoteHtml(checkout, short = 'MR') {
+  if (!checkout || (!checkout.behind && !checkout.ahead)) return ''
+  if (!checkout.behind)
+    return `<div class="note">Your checkout has ${checkout.ahead} local commit${checkout.ahead > 1 ? 's' : ''} that the ${short} head does not (not pushed yet?). Files open from your checkout.</div>`
+  const commits = `${checkout.behind} commit${checkout.behind > 1 ? 's' : ''}`
+  return `<div class="note behind">Your checkout is behind the ${short} head (${commits}). ${checkout.canUpdate ? `<button class="small primary" id="updateCheckout" title="git merge --ff-only to the ${short} head: only a fast-forward, nothing local is lost">Update checkout</button>` : `<span class="hint">Cannot update here: ${escapeHtml(checkout.why)}.</span>`}</div>`
 }
 
 /** Orca theme variables captured for the pop-out window (it has no Orca tokens of its own). */
@@ -812,7 +892,7 @@ export const ORCA_TOKENS = [
   'radius',
   'font-sans',
   'font-mono'
-].map((n) => `--orca-${n}`)
+].map((token) => `--orca-${token}`)
 
 /**
  * Which workspace / MR an editor tab (.spyhop JSON) or the pop-out boot data points at; null when
@@ -820,19 +900,19 @@ export const ORCA_TOKENS = [
  * @returns {{workspaceId:string, mode:string, mr:number|null}|null}
  */
 export function pointerFrom(src) {
-  let o = src
+  let parsed = src
   if (typeof src === 'string') {
     try {
-      o = JSON.parse(src)
+      parsed = JSON.parse(src)
     } catch {
       return null
     }
   }
-  const p = /** @type {any} */ (o)
-  if (!p || typeof p !== 'object' || typeof p.workspaceId !== 'string' || !p.workspaceId) return null
-  const mode = ['auto', 'mr', 'branch'].includes(p.mode) ? p.mode : 'auto'
-  const mr = Number.isInteger(p.mr) && p.mr > 0 ? p.mr : null
-  return { workspaceId: p.workspaceId, mode: mode === 'mr' && !mr ? 'auto' : mode, mr }
+  const pointer = /** @type {any} */ (parsed)
+  if (!pointer || typeof pointer !== 'object' || typeof pointer.workspaceId !== 'string' || !pointer.workspaceId) return null
+  const mode = ['auto', 'mr', 'branch'].includes(pointer.mode) ? pointer.mode : 'auto'
+  const requestNumber = Number.isInteger(pointer.mr) && pointer.mr > 0 ? pointer.mr : null
+  return { workspaceId: pointer.workspaceId, mode: mode === 'mr' && !requestNumber ? 'auto' : mode, mr: requestNumber }
 }
 
 /**
@@ -841,12 +921,12 @@ export function pointerFrom(src) {
  */
 export function channelHint(err) {
   const code = String(err?.code ?? '')
-  const msg = String(err?.message ?? '')
+  const message = String(err?.message ?? '')
   if (
     /^(timeout|unavailable|unknown_method|not_permitted|consent_required|capability_denied|plugin_disabled|approval_required|bad_answer|action_failed)$/.test(
       code
     ) ||
-    /approv|disabled|not running|no handler|timed out/i.test(msg)
+    /approv|disabled|not running|no handler|timed out/i.test(message)
   )
     return 'The plugin may have been changed, stopped or need approval: reopen the panel, or run `orca plugin dev load <plugin folder> --json` and approve what it lists (Settings → Plugins works too), then Retry.'
   return ''

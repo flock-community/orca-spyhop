@@ -69,8 +69,8 @@ test('provider detection: gitlab.com, self-managed GitLab, github.com, GitHub En
   // words
   assert.equal(refText('github', 7), 'PR #7')
   assert.equal(refText('gitlab', 7), 'MR !7')
-  assert.equal(V.reqRef('github', 7), '#7')
-  assert.equal(V.reqRef(undefined, 7), '!7', 'models cached before 0.8 are GitLab')
+  assert.equal(V.requestRef('github', 7), '#7')
+  assert.equal(V.requestRef(undefined, 7), '!7', 'models cached before 0.8 are GitLab')
   assert.equal(V.hostWords('github').request, 'pull request')
 })
 

@@ -4,18 +4,18 @@
 // the whole scope on request; zoom / pan, selection with callers and callees, isolate, hide and
 // transparent with a restore list, collapse, search, and a side panel that opens the editor at the
 // line or starts a draft comment on a changed function.
-import * as FL from './flowlogic.js'
-import { esc } from './logic.js'
+import * as flowLogic from './flowlogic.js'
+import { escapeHtml } from './logic.js'
 
 const SVGNS = 'http://www.w3.org/2000/svg'
 /** @param {string} tag @param {Record<string, any>} attrs @param {Element} [parent] */
-const el = (tag, attrs = {}, parent) => {
-  const e = document.createElementNS(SVGNS, tag)
-  for (const k in attrs) e.setAttribute(k, String(attrs[k]))
-  if (parent) parent.appendChild(e)
-  return e
+const svgElement = (tag, attrs = {}, parent) => {
+  const element = document.createElementNS(SVGNS, tag)
+  for (const name in attrs) element.setAttribute(name, String(attrs[name]))
+  if (parent) parent.appendChild(element)
+  return element
 }
-const $ = (/** @type {string} */ s) => /** @type {HTMLElement} */ (document.querySelector(s))
+const getElement = (/** @type {string} */ selector) => /** @type {HTMLElement} */ (document.querySelector(selector))
 
 /**
  * @param {{
@@ -30,320 +30,330 @@ const $ = (/** @type {string} */ s) => /** @type {HTMLElement} */ (document.quer
  *   openExternal: (url: string) => void,
  *   docsUrl: () => string|null,
  *   collapseAbove: () => number
- * }} ctx
+ * }} panel
  */
-export function createFlow(ctx) {
-  const st = FL.defaultFlowState()
-  /** @type {FL.Flow|null} */ let M = null
-  /** @type {string|null} */ let fkey = null
+export function createFlow(panel) {
+  const flowState = flowLogic.defaultFlowState()
+  /** @type {flowLogic.Flow|null} */ let flow = null
+  /** @type {string|null} */ let flowKey = null
   /** @type {string|null} */ let forKey = null
-  /** @type {any} */ let L = null
+  /** @type {any} */ let layout = null
   let shown = false
   let seq = 0
   let lastMs = 0
-  const V = { x: 0, y: 0, k: 1 }
-  const svg = /** @type {SVGSVGElement} */ (/** @type {unknown} */ ($('#flSvg')))
-  const vp = $('#flVp')
-  const side = $('#flSide')
-  const menu = $('#flMenu')
+  const viewport = { x: 0, y: 0, k: 1 }
+  const svg = /** @type {SVGSVGElement} */ (/** @type {unknown} */ (getElement('#flSvg')))
+  const viewportGroup = getElement('#flVp')
+  const side = getElement('#flSide')
+  const menu = getElement('#flMenu')
 
   // ---------- saved choices ----------
   let restored = false
   async function restore() {
     if (restored) return
     restored = true
-    const s = (await ctx.storeGet('flowView', null)) || {}
-    if (s.view === 'all' || s.view === 'chain') st.view = s.view
-    st.fade = s.fade === true
-    st.tests = s.tests === true
-    st.exts = s.exts !== false
-    if (Array.isArray(s.kindOn) && s.kindOn.length === FL.KINDS.length) st.kindOn = s.kindOn.map((/** @type {any} */ x) => x !== false)
-    if (typeof s.depth === 'number' && s.depth >= 1 && s.depth < 9) st.depth = s.depth
+    const saved = (await panel.storeGet('flowView', null)) || {}
+    if (saved.view === 'all' || saved.view === 'chain') flowState.view = saved.view
+    flowState.fade = saved.fade === true
+    flowState.tests = saved.tests === true
+    flowState.exts = saved.exts !== false
+    if (Array.isArray(saved.kindOn) && saved.kindOn.length === flowLogic.KINDS.length)
+      flowState.kindOn = saved.kindOn.map((/** @type {any} */ enabled) => enabled !== false)
+    if (typeof saved.depth === 'number' && saved.depth >= 1 && saved.depth < 9) flowState.depth = saved.depth
     syncBar()
   }
   const save = () =>
-    void ctx.storeSet('flowView', {
-      view: st.view,
-      fade: st.fade,
-      tests: st.tests,
-      exts: st.exts,
-      kindOn: st.kindOn,
-      depth: Number.isFinite(st.depth) ? st.depth : null
+    void panel.storeSet('flowView', {
+      view: flowState.view,
+      fade: flowState.fade,
+      tests: flowState.tests,
+      exts: flowState.exts,
+      kindOn: flowState.kindOn,
+      depth: Number.isFinite(flowState.depth) ? flowState.depth : null
     })
 
   // ---------- states ----------
   function setState(/** @type {string} */ html) {
-    $('#flState').innerHTML = html
-    $('#flState').hidden = !html
+    getElement('#flState').innerHTML = html
+    getElement('#flState').hidden = !html
   }
-  function progressHtml(/** @type {string} */ stage, /** @type {string} */ detail, /** @type {number} */ ms) {
-    return `<div class="box"><span class="spinner"></span>${esc(stage || 'Building the Flow graph')}…${detail ? `<div class="hint">${esc(detail)}</div>` : ''}<div class="hint">${Math.round((ms || 0) / 1000)} s · runs in the background; the map keeps working.</div><div class="retry-row"><button class="small" id="flCancel">Cancel</button></div></div>`
+  function progressHtml(/** @type {string} */ stage, /** @type {string} */ detail, /** @type {number} */ elapsedMs) {
+    return `<div class="box"><span class="spinner"></span>${escapeHtml(stage || 'Building the Flow graph')}…${detail ? `<div class="hint">${escapeHtml(detail)}</div>` : ''}<div class="hint">${Math.round((elapsedMs || 0) / 1000)} s · runs in the background; the map keeps working.</div><div class="retry-row"><button class="small" id="flCancel">Cancel</button></div></div>`
   }
-  function showProgress(/** @type {string} */ stage, /** @type {string} */ detail, /** @type {number} */ ms) {
-    setState(progressHtml(stage, detail, ms))
-    const b = document.getElementById('flCancel')
-    if (b) b.onclick = () => void cancel()
+  function showProgress(/** @type {string} */ stage, /** @type {string} */ detail, /** @type {number} */ elapsedMs) {
+    setState(progressHtml(stage, detail, elapsedMs))
+    const element = document.getElementById('flCancel')
+    if (element) element.onclick = () => void cancel()
   }
   function showError(/** @type {any} */ err, /** @type {string} */ action = 'Try again') {
     setState(
-      `<div class="box err"><b>${esc(err?.message ?? 'The Flow graph could not be built.')}</b>${err?.hint ? `<div>${esc(err.hint)}</div>` : ''}${err?.code ? `<div class="hint">${esc(err.code)}</div>` : ''}<div class="retry-row"><button class="small primary" id="flRetry">${esc(action)}</button></div></div>`
+      `<div class="box err"><b>${escapeHtml(err?.message ?? 'The Flow graph could not be built.')}</b>${err?.hint ? `<div>${escapeHtml(err.hint)}</div>` : ''}${err?.code ? `<div class="hint">${escapeHtml(err.code)}</div>` : ''}<div class="retry-row"><button class="small primary" id="flRetry">${escapeHtml(action)}</button></div></div>`
     )
-    const b = document.getElementById('flRetry')
-    if (b) b.onclick = () => void build(true)
+    const element = document.getElementById('flRetry')
+    if (element) element.onclick = () => void build(true)
   }
 
   // ---------- getting the graph ----------
   async function refresh() {
-    const key = ctx.modelKey()
-    const my = ++seq
+    const key = panel.modelKey()
+    const requestSeq = ++seq
     if (!key) {
       clear()
       setState('<div class="box">Load a review first: the Flow graph is built from the loaded merge or pull request.</div>')
       return
     }
-    if (key === forKey && M) return
+    if (key === forKey && flow) return
     await restore()
-    const res = await ctx
+    const answer = await panel
       .request('flow.get', { key }, { timeoutMs: 60000 })
-      .catch((/** @type {any} */ e) => ({ ok: false, error: { code: 'failed', message: e?.message ?? String(e) } }))
-    if (my !== seq) return
-    if (!res?.ok) return showError(res?.error)
-    if (res.state === 'off') return setState('<div class="box">Flow is turned off (Settings → Spyhop → Enable Flow (alpha)).</div>')
-    if (res.state === 'running') return showProgress(res.stage, res.detail, res.ms)
-    if (res.state === 'done') return receive(key, res, my)
-    if (res.state === 'failed') return showError(res.error)
-    if (res.state === 'cancelled') return showError({ message: 'Building the Flow graph was cancelled.' }, 'Build it')
+      .catch((/** @type {any} */ error) => ({ ok: false, error: { code: 'failed', message: error?.message ?? String(error) } }))
+    if (requestSeq !== seq) return
+    if (!answer?.ok) return showError(answer?.error)
+    if (answer.state === 'off') return setState('<div class="box">Flow is turned off (Settings → Spyhop → Enable Flow (alpha)).</div>')
+    if (answer.state === 'running') return showProgress(answer.stage, answer.detail, answer.ms)
+    if (answer.state === 'done') return receive(key, answer, requestSeq)
+    if (answer.state === 'failed') return showError(answer.error)
+    if (answer.state === 'cancelled') return showError({ message: 'Building the Flow graph was cancelled.' }, 'Build it')
     await build(false)
   }
   async function build(/** @type {boolean} */ force) {
-    const key = ctx.modelKey()
+    const key = panel.modelKey()
     if (!key) return
     showProgress('Starting', '', 0)
-    const res = await ctx
+    const answer = await panel
       .request('flow.build', { key, force }, { timeoutMs: 60000 })
-      .catch((/** @type {any} */ e) => ({ ok: false, error: { code: 'failed', message: e?.message ?? String(e) } }))
-    if (!res?.ok) return showError(res?.error)
-    if (res.cached) {
+      .catch((/** @type {any} */ error) => ({ ok: false, error: { code: 'failed', message: error?.message ?? String(error) } }))
+    if (!answer?.ok) return showError(answer?.error)
+    if (answer.cached) {
       forKey = null
-      M = null
+      flow = null
       void refresh()
     }
   }
   async function cancel() {
-    const key = ctx.modelKey()
-    if (key) await ctx.request('flow.cancel', { key }, { timeoutMs: 10000 }).catch(() => null)
+    const key = panel.modelKey()
+    if (key) await panel.request('flow.cancel', { key }, { timeoutMs: 10000 }).catch(() => null)
   }
-  async function receive(/** @type {string} */ key, /** @type {any} */ res, /** @type {number} */ my) {
+  async function receive(/** @type {string} */ key, /** @type {any} */ answer, /** @type {number} */ requestSeq) {
     setState(
-      `<div class="box"><span class="spinner"></span>Receiving the Flow graph…<div class="hint">${Math.round(res.size / 1024)} KB</div></div>`
+      `<div class="box"><span class="spinner"></span>Receiving the Flow graph…<div class="hint">${Math.round(answer.size / 1024)} KB</div></div>`
     )
     let text = ''
-    for (let i = 0; i < res.chunks; i++) {
-      const part = await ctx.request('flow.chunk', { fkey: res.fkey, index: i }, { timeoutMs: 60000 }).catch(() => null)
-      if (my !== seq) return
+    for (let i = 0; i < answer.chunks; i++) {
+      const part = await panel.request('flow.chunk', { fkey: answer.fkey, index: i }, { timeoutMs: 60000 }).catch(() => null)
+      if (requestSeq !== seq) return
       if (!part?.data) return showError(part?.error ?? { message: 'A part of the graph did not arrive.' })
       text += part.data
     }
-    M = FL.prepareFlow(JSON.parse(text))
-    fkey = res.fkey
+    flow = flowLogic.prepareFlow(JSON.parse(text))
+    flowKey = answer.fkey
     forKey = key
-    st.sel = null
-    st.focus = null
-    st.hidden.clear()
-    st.transp.clear()
-    st.rulesOff.clear()
-    FL.initialCollapse(M, st, ctx.collapseAbove())
-    setState(M.N.length ? '' : '<div class="box">No functions found in the Flow scope.</div>')
+    flowState.sel = null
+    flowState.focus = null
+    flowState.hidden.clear()
+    flowState.transp.clear()
+    flowState.rulesOff.clear()
+    flowLogic.initialCollapse(flow, flowState, panel.collapseAbove())
+    setState(flow.nodes.length ? '' : '<div class="box">No functions found in the Flow scope.</div>')
     render(false)
   }
-  ctx.on('flow.progress', (/** @type {any} */ p) => {
-    if (!p || p.key !== ctx.modelKey()) return
-    if (p.state === 'running') {
-      if (shown && !M) showProgress(p.stage, p.detail, p.ms)
-    } else if (p.state === 'done') {
+  panel.on('flow.progress', (/** @type {any} */ progress) => {
+    if (!progress || progress.key !== panel.modelKey()) return
+    if (progress.state === 'running') {
+      if (shown && !flow) showProgress(progress.stage, progress.detail, progress.ms)
+    } else if (progress.state === 'done') {
       forKey = null
-      M = null
+      flow = null
       if (shown) void refresh()
-    } else if (p.state === 'failed') {
-      if (shown) showError(p.error)
-    } else if (p.state === 'cancelled') {
+    } else if (progress.state === 'failed') {
+      if (shown) showError(progress.error)
+    } else if (progress.state === 'cancelled') {
       if (shown) showError({ message: 'Building the Flow graph was cancelled.' }, 'Build it')
     }
   })
   function clear() {
-    M = null
-    fkey = null
+    flow = null
+    flowKey = null
     forKey = null
-    L = null
-    vp.textContent = ''
+    layout = null
+    viewportGroup.textContent = ''
     side.innerHTML = ''
   }
 
   // ---------- drawing ----------
   function render(/** @type {boolean} */ keepView) {
-    if (!M) return
-    const t0 = performance.now()
-    let sc = FL.buildScene(M, st)
-    if (sc.leafFns.size > 8000) {
+    if (!flow) return
+    const startedAt = performance.now()
+    let scene = flowLogic.buildScene(flow, flowState)
+    if (scene.leafFns.size > 8000) {
       // too many rows to draw: fold every file
-      for (const [id, g] of M.groups) if (g.kind === 'file' && id !== 'F:ext') st.collapsed.add(id)
-      sc = FL.buildScene(M, st)
+      for (const [id, group] of flow.groups) if (group.kind === 'file' && id !== 'F:ext') flowState.collapsed.add(id)
+      scene = flowLogic.buildScene(flow, flowState)
     }
-    L = FL.layoutScene(M, st, sc)
-    lastMs = Math.round(performance.now() - t0)
-    draw(sc)
+    layout = flowLogic.layoutScene(flow, flowState, scene)
+    lastMs = Math.round(performance.now() - startedAt)
+    draw(scene)
     if (!keepView) fit()
     else apply()
     renderSide()
-    $('#flStat').textContent = `${L.rows.length} rows · ${L.edges.length} arrows · layout ${lastMs} ms`
-    if (!L.rows.length)
+    getElement('#flStat').textContent = `${layout.rows.length} rows · ${layout.edges.length} arrows · layout ${lastMs} ms`
+    if (!layout.rows.length)
       setState(
-        st.view === 'chain' && !M.changed.length
+        flowState.view === 'chain' && !flow.changed.length
           ? '<div class="box"><b>No changed functions in the Flow scope.</b>Switch to <i>Whole app</i> to see the scope.</div>'
           : '<div class="box">Nothing to draw with these filters.</div>'
       )
-    else if ($('#flState').querySelector('.box:not(.err)') && !$('#flState').querySelector('.spinner')) setState('')
+    else if (getElement('#flState').querySelector('.box:not(.err)') && !getElement('#flState').querySelector('.spinner')) setState('')
   }
-  function draw(/** @type {ReturnType<typeof FL.buildScene>} */ sc) {
-    if (!M || !L) return
-    vp.textContent = ''
-    const gB = el('g', {}, vp)
-    const gE = el('g', {}, vp)
-    const gN = el('g', {}, vp)
-    const fade = st.view === 'chain' && st.fade && sc.chain
+  function draw(/** @type {ReturnType<typeof flowLogic.buildScene>} */ scene) {
+    if (!flow || !layout) return
+    viewportGroup.textContent = ''
+    const boxLayer = svgElement('g', {}, viewportGroup)
+    const edgeLayer = svgElement('g', {}, viewportGroup)
+    const nodeLayer = svgElement('g', {}, viewportGroup)
+    const fade = flowState.view === 'chain' && flowState.fade && scene.chain
     svg.classList.toggle('fl-fade', !!fade)
-    for (const b of L.boxes) {
-      const g = el(
+    for (const box of layout.boxes) {
+      const group = svgElement(
         'g',
-        { class: `fl-g fl-${b.kind}${b.changed ? ` fl-d${b.changed}` : ''}${boxTransp(b.id) ? ' fl-transp' : ''}`, 'data-id': b.id },
-        gB
+        {
+          class: `fl-g fl-${box.kind}${box.changed ? ` fl-d${box.changed}` : ''}${boxTransp(box.id) ? ' fl-transp' : ''}`,
+          'data-id': box.id
+        },
+        boxLayer
       )
-      el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: b.kind === 'layer' ? 10 : 6 }, g)
-      const caret = b.kind === 'layer' ? '' : b.kind === 'class' ? '' : '▾ '
-      const t = el('text', { x: b.x + 8, y: b.y + (b.kind === 'layer' ? 20 : b.kind === 'class' ? 12 : 15) }, g)
-      t.textContent = fitText(`${caret}${b.kind === 'class' ? `class ${b.label}` : b.label}`, b.w - 14)
-      el('rect', { class: 'fl-hdr', x: b.x, y: b.y, width: b.w, height: b.kind === 'layer' ? 26 : b.kind === 'class' ? 15 : 19 }, g)
-      if (fade && !(M.groups.get(b.id)?.nodes ?? []).some((i) => sc.chain?.has(i))) g.classList.add('fl-out')
+      svgElement('rect', { x: box.x, y: box.y, width: box.w, height: box.h, rx: box.kind === 'layer' ? 10 : 6 }, group)
+      const caret = box.kind === 'layer' ? '' : box.kind === 'class' ? '' : '▾ '
+      const text = svgElement('text', { x: box.x + 8, y: box.y + (box.kind === 'layer' ? 20 : box.kind === 'class' ? 12 : 15) }, group)
+      text.textContent = fitText(`${caret}${box.kind === 'class' ? `class ${box.label}` : box.label}`, box.w - 14)
+      svgElement(
+        'rect',
+        { class: 'fl-hdr', x: box.x, y: box.y, width: box.w, height: box.kind === 'layer' ? 26 : box.kind === 'class' ? 15 : 19 },
+        group
+      )
+      if (fade && !(flow.groups.get(box.id)?.nodes ?? []).some((i) => scene.chain?.has(i))) group.classList.add('fl-out')
     }
-    for (const x of L.edges) {
-      if (!x.d) continue
-      const p = el(
+    for (const edge of layout.edges) {
+      if (!edge.d) continue
+      const pathElement = svgElement(
         'path',
-        { d: x.d, class: `fl-e fl-k${x.k}${x.chain ? ' fl-chain' : ''}`, 'marker-end': `url(#flAr${x.k})`, 'data-e': x.id },
-        gE
+        { d: edge.d, class: `fl-e fl-k${edge.k}${edge.chain ? ' fl-chain' : ''}`, 'marker-end': `url(#flAr${edge.k})`, 'data-e': edge.id },
+        edgeLayer
       )
-      if (x.n > 1) p.style.strokeWidth = String(Math.min(1.2 + Math.log2(x.n) * 0.5, 3.5))
-      el('title', {}, p).textContent = `${x.n} call${x.n > 1 ? 's' : ''} (${FL.KINDS.filter((_, i) => x.kinds & (1 << i))
-        .map((k) => FL.KLABEL[/** @type {'direct'} */ (k)])
+      if (edge.n > 1) pathElement.style.strokeWidth = String(Math.min(1.2 + Math.log2(edge.n) * 0.5, 3.5))
+      svgElement('title', {}, pathElement).textContent = `${edge.n} call${edge.n > 1 ? 's' : ''} (${flowLogic.KINDS.filter(
+        (_, i) => edge.kinds & (1 << i)
+      )
+        .map((kind) => flowLogic.KLABEL[/** @type {'direct'} */ (kind)])
         .join(', ')})`
-      if (fade && !x.chain) p.classList.add('fl-out')
+      if (fade && !edge.chain) pathElement.classList.add('fl-out')
     }
-    for (const r of L.rows) {
+    for (const row of layout.rows) {
       let cls = 'fl-n'
       let tip = ''
-      if (r.id.startsWith('n:')) {
-        const i = Number(r.id.slice(2))
-        const n = M.N[i]
-        if (n.en) cls += ' fl-entry'
-        if (n.k === 'external') cls += ' fl-ext'
-        if (n.k === 'ctor-implicit' || n.k === 'module') cls += ' fl-implicit'
-        if (n.k === 'test') cls += ' fl-test'
-        if (n.d) cls += ` fl-${n.d}`
-        if (FL.isTransparent(M, st, i)) cls += ' fl-transp'
-        if (fade && !sc.chain?.has(i)) cls += ' fl-out'
-        tip = `${FL.fullName(M, i)}\n${n.f >= 0 ? `${M.F[n.f].p}:${n.l}` : n.sig}${n.t ? `\ninfrastructure (${n.t})` : ''}`
+      if (row.id.startsWith('n:')) {
+        const i = Number(row.id.slice(2))
+        const node = flow.nodes[i]
+        if (node.en) cls += ' fl-entry'
+        if (node.k === 'external') cls += ' fl-ext'
+        if (node.k === 'ctor-implicit' || node.k === 'module') cls += ' fl-implicit'
+        if (node.k === 'test') cls += ' fl-test'
+        if (node.d) cls += ` fl-${node.d}`
+        if (flowLogic.isTransparent(flow, flowState, i)) cls += ' fl-transp'
+        if (fade && !scene.chain?.has(i)) cls += ' fl-out'
+        tip = `${flowLogic.fullName(flow, i)}\n${node.f >= 0 ? `${flow.files[node.f].p}:${node.l}` : node.sig}${node.t ? `\ninfrastructure (${node.t})` : ''}`
       } else {
         cls += ' fl-grpnode'
-        const ds = r.fns.map((/** @type {number} */ i) => M?.N[i].d).filter(Boolean)
-        if (ds.length) cls += ds.every((/** @type {string} */ d) => d === 'added') ? ' fl-added' : ' fl-changed'
-        if (r.fns.every((/** @type {number} */ i) => M && FL.isTransparent(M, st, i))) cls += ' fl-transp'
-        if (fade && !r.fns.some((/** @type {number} */ i) => sc.chain?.has(i))) cls += ' fl-out'
-        tip = `${M.groups.get(r.id)?.kind} ${M.groups.get(r.id)?.label}: ${r.fns.length} functions (double-click to expand)`
+        const diffStates = row.fns.map((/** @type {number} */ i) => flow?.nodes[i].d).filter(Boolean)
+        if (diffStates.length) cls += diffStates.every((/** @type {string} */ state) => state === 'added') ? ' fl-added' : ' fl-changed'
+        if (row.fns.every((/** @type {number} */ i) => flow && flowLogic.isTransparent(flow, flowState, i))) cls += ' fl-transp'
+        if (fade && !row.fns.some((/** @type {number} */ i) => scene.chain?.has(i))) cls += ' fl-out'
+        tip = `${flow.groups.get(row.id)?.kind} ${flow.groups.get(row.id)?.label}: ${row.fns.length} functions (double-click to expand)`
       }
-      const g = el('g', { class: cls, 'data-id': r.id }, gN)
-      el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 4 }, g)
-      el('text', { x: r.x + 7, y: r.y + r.h / 2 + 4 }, g).textContent = fitText(r.label, r.w - 12)
-      el('title', {}, g).textContent = tip
+      const group = svgElement('g', { class: cls, 'data-id': row.id }, nodeLayer)
+      svgElement('rect', { x: row.x, y: row.y, width: row.w, height: row.h, rx: 4 }, group)
+      svgElement('text', { x: row.x + 7, y: row.y + row.h / 2 + 4 }, group).textContent = fitText(row.label, row.w - 12)
+      svgElement('title', {}, group).textContent = tip
     }
     applySelection()
     applySearch()
   }
   const boxTransp = (/** @type {string} */ id) => {
-    if (!M) return false
-    if (st.transp.has(id)) return true
-    const g = M.groups.get(id)
-    if (!g || !g.nodes.length || g.kind === 'layer' || g.kind === 'project') return false
-    return g.nodes.every((i) => M && FL.isTransparent(M, st, i))
+    if (!flow) return false
+    if (flowState.transp.has(id)) return true
+    const group = flow.groups.get(id)
+    if (!group || !group.nodes.length || group.kind === 'layer' || group.kind === 'project') return false
+    return group.nodes.every((i) => flow && flowLogic.isTransparent(flow, flowState, i))
   }
-  const fitText = (/** @type {string} */ s, /** @type {number} */ w) => {
-    const max = Math.max(4, Math.floor(w / 6.4))
-    return s.length > max ? `${s.slice(0, max - 1)}…` : s
+  const fitText = (/** @type {string} */ text, /** @type {number} */ width) => {
+    const max = Math.max(4, Math.floor(width / 6.4))
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text
   }
 
   // ---------- zoom and pan ----------
   function apply() {
-    vp.setAttribute('transform', `translate(${V.x},${V.y}) scale(${V.k})`)
-    svg.classList.toggle('fl-lod-far', V.k < 0.38)
+    viewportGroup.setAttribute('transform', `translate(${viewport.x},${viewport.y}) scale(${viewport.k})`)
+    svg.classList.toggle('fl-lod-far', viewport.k < 0.38)
   }
   function fitTo(/** @type {string[]} */ ids, kmin = 0.05, kmax = 1.4) {
-    if (!L) return
-    let x0 = Infinity
-    let y0 = Infinity
-    let x1 = -Infinity
-    let y1 = -Infinity
+    if (!layout) return
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
     for (const id of ids) {
-      const p = L.pos.get(id)
-      if (!p) continue
-      x0 = Math.min(x0, p.x)
-      y0 = Math.min(y0, p.y)
-      x1 = Math.max(x1, p.x + p.w)
-      y1 = Math.max(y1, p.y + p.h)
+      const position = layout.pos.get(id)
+      if (!position) continue
+      minX = Math.min(minX, position.x)
+      minY = Math.min(minY, position.y)
+      maxX = Math.max(maxX, position.x + position.w)
+      maxY = Math.max(maxY, position.y + position.h)
     }
-    if (!Number.isFinite(x0)) return
-    const W = svg.clientWidth || 800
-    const H = svg.clientHeight || 600
-    V.k = Math.max(kmin, Math.min(W / (x1 - x0 + 60), H / (y1 - y0 + 60), kmax))
-    V.x = W / 2 - ((x0 + x1) / 2) * V.k
-    V.y = H / 2 - ((y0 + y1) / 2) * V.k
+    if (!Number.isFinite(minX)) return
+    const width = svg.clientWidth || 800
+    const height = svg.clientHeight || 600
+    viewport.k = Math.max(kmin, Math.min(width / (maxX - minX + 60), height / (maxY - minY + 60), kmax))
+    viewport.x = width / 2 - ((minX + maxX) / 2) * viewport.k
+    viewport.y = height / 2 - ((minY + maxY) / 2) * viewport.k
     apply()
   }
   function fit() {
-    if (!L) return
+    if (!layout) return
     fitTo(['root'], 0.05, 1.3)
     // tiny graphs keep a readable size
   }
-  function zoomAt(/** @type {number} */ mx, /** @type {number} */ my, /** @type {number} */ f) {
-    const k = Math.min(4, Math.max(0.03, V.k * f))
-    V.x = mx - ((mx - V.x) * k) / V.k
-    V.y = my - ((my - V.y) * k) / V.k
-    V.k = k
+  function zoomAt(/** @type {number} */ pointX, /** @type {number} */ pointY, /** @type {number} */ factor) {
+    const zoom = Math.min(4, Math.max(0.03, viewport.k * factor))
+    viewport.x = pointX - ((pointX - viewport.x) * zoom) / viewport.k
+    viewport.y = pointY - ((pointY - viewport.y) * zoom) / viewport.k
+    viewport.k = zoom
     apply()
   }
   svg.addEventListener(
     'wheel',
-    (ev) => {
-      ev.preventDefault()
-      const r = svg.getBoundingClientRect()
-      zoomAt(ev.clientX - r.left, ev.clientY - r.top, Math.exp(-ev.deltaY * (ev.ctrlKey ? 0.01 : 0.0015)))
+    (event) => {
+      event.preventDefault()
+      const rect = svg.getBoundingClientRect()
+      zoomAt(event.clientX - rect.left, event.clientY - rect.top, Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0015)))
     },
     { passive: false }
   )
   /** @type {{x:number,y:number,vx:number,vy:number,moved:boolean}|null} */ let drag = null
-  svg.addEventListener('pointerdown', (ev) => {
-    if (ev.button !== 0) return
-    drag = { x: ev.clientX, y: ev.clientY, vx: V.x, vy: V.y, moved: false }
+  svg.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return
+    drag = { x: event.clientX, y: event.clientY, vx: viewport.x, vy: viewport.y, moved: false }
   })
-  window.addEventListener('pointermove', (ev) => {
+  window.addEventListener('pointermove', (event) => {
     if (!drag) return
-    const dx = ev.clientX - drag.x
-    const dy = ev.clientY - drag.y
+    const dx = event.clientX - drag.x
+    const dy = event.clientY - drag.y
     if (Math.abs(dx) + Math.abs(dy) > 3) {
       drag.moved = true
       svg.classList.add('fl-panning')
     }
     if (drag.moved) {
-      V.x = drag.vx + dx
-      V.y = drag.vy + dy
+      viewport.x = drag.vx + dx
+      viewport.y = drag.vy + dy
       apply()
     }
   })
@@ -351,109 +361,111 @@ export function createFlow(ctx) {
     setTimeout(() => (drag = null), 0)
     svg.classList.remove('fl-panning')
   })
-  const hitId = (/** @type {Event} */ ev) => {
-    const t = /** @type {Element} */ (ev.target)?.closest?.('[data-id]')
-    return t ? t.getAttribute('data-id') : null
+  const hitId = (/** @type {Event} */ event) => {
+    const target = /** @type {Element} */ (event.target)?.closest?.('[data-id]')
+    return target ? target.getAttribute('data-id') : null
   }
-  svg.addEventListener('click', (ev) => {
+  svg.addEventListener('click', (event) => {
     if (drag?.moved) return
     hideMenu()
-    const id = hitId(ev)
+    const id = hitId(event)
     select(id && !id.startsWith('L:') ? id : null)
   })
-  svg.addEventListener('dblclick', (ev) => {
-    if (!M) return
-    const id = hitId(ev)
+  svg.addEventListener('dblclick', (event) => {
+    if (!flow) return
+    const id = hitId(event)
     if (!id) return
-    if (id.startsWith('n:')) void toggle(FL.fileG(M, Number(id.slice(2))))
-    else if (M.groups.has(id) && !id.startsWith('L:'))
-      void toggle(M.groups.get(id)?.kind === 'class' ? /** @type {string} */ (M.groups.get(id)?.parent) : id)
+    if (id.startsWith('n:')) void toggle(flowLogic.fileG(flow, Number(id.slice(2))))
+    else if (flow.groups.has(id) && !id.startsWith('L:'))
+      void toggle(flow.groups.get(id)?.kind === 'class' ? /** @type {string} */ (flow.groups.get(id)?.parent) : id)
   })
-  svg.addEventListener('contextmenu', (ev) => {
-    const id = hitId(ev)
-    if (!id || id.startsWith('L:') || !M) return
-    ev.preventDefault()
-    showMenu(id, ev.clientX, ev.clientY)
+  svg.addEventListener('contextmenu', (event) => {
+    const id = hitId(event)
+    if (!id || id.startsWith('L:') || !flow) return
+    event.preventDefault()
+    showMenu(id, event.clientX, event.clientY)
   })
 
   // ---------- selection ----------
   function select(/** @type {string|null} */ id) {
-    st.sel = id
+    flowState.sel = id
     applySelection()
     renderSide()
   }
   function applySelection() {
-    if (!L || !M) return
-    for (const e of vp.querySelectorAll('.fl-hl,.fl-sel')) e.classList.remove('fl-hl', 'fl-sel')
-    const id = st.sel && vp.querySelector(`.fl-n[data-id="${CSS.escape(st.sel)}"]`) ? st.sel : null
+    if (!layout || !flow) return
+    for (const element of viewportGroup.querySelectorAll('.fl-hl,.fl-sel')) element.classList.remove('fl-hl', 'fl-sel')
+    const id = flowState.sel && viewportGroup.querySelector(`.fl-n[data-id="${CSS.escape(flowState.sel)}"]`) ? flowState.sel : null
     svg.classList.toggle('fl-has-sel', !!id)
     if (!id) return
-    const { rowsLit, edgesLit } = FL.selectionSets(L.edges, id, st.depth)
-    for (const r of rowsLit) vp.querySelector(`.fl-n[data-id="${CSS.escape(r)}"]`)?.classList.add('fl-hl')
-    for (const e of edgesLit) vp.querySelector(`[data-e="${CSS.escape(String(e))}"]`)?.classList.add('fl-hl')
-    vp.querySelector(`.fl-n[data-id="${CSS.escape(id)}"]`)?.classList.add('fl-sel')
+    const { rowsLit, edgesLit } = flowLogic.selectionSets(layout.edges, id, flowState.depth)
+    for (const rowId of rowsLit) viewportGroup.querySelector(`.fl-n[data-id="${CSS.escape(rowId)}"]`)?.classList.add('fl-hl')
+    for (const edgeId of edgesLit) viewportGroup.querySelector(`[data-e="${CSS.escape(String(edgeId))}"]`)?.classList.add('fl-hl')
+    viewportGroup.querySelector(`.fl-n[data-id="${CSS.escape(id)}"]`)?.classList.add('fl-sel')
   }
   /** Shows function i: opens what hides it, selects and centres it. */
   function focusFn(/** @type {number} */ i) {
-    if (!M) return
+    if (!flow) return
     let need = false
-    for (const g of M.chainOf[i])
-      if (st.collapsed.has(g)) {
-        st.collapsed.delete(g)
+    for (const groupId of flow.chainOf[i])
+      if (flowState.collapsed.has(groupId)) {
+        flowState.collapsed.delete(groupId)
         need = true
       }
-    const n = M.N[i]
-    if ((n.k === 'test' || (n.f >= 0 && M.F[n.f].test)) && !st.tests) {
-      st.tests = true
+    const node = flow.nodes[i]
+    if ((node.k === 'test' || (node.f >= 0 && flow.files[node.f].test)) && !flowState.tests) {
+      flowState.tests = true
       need = true
     }
-    if (n.k === 'external' && !st.exts) {
-      st.exts = true
+    if (node.k === 'external' && !flowState.exts) {
+      flowState.exts = true
       need = true
     }
-    const chain = st.view === 'chain' ? FL.diffChain(M, st) : null
-    if (chain && !chain.has(i) && !st.fade) {
-      st.view = 'all'
+    const chain = flowState.view === 'chain' ? flowLogic.diffChain(flow, flowState) : null
+    if (chain && !chain.has(i) && !flowState.fade) {
+      flowState.view = 'all'
       need = true
     }
-    if (st.focus && !st.focus.has(i)) {
-      st.focus = null
+    if (flowState.focus && !flowState.focus.has(i)) {
+      flowState.focus = null
       need = true
     }
     if (need) {
       syncBar()
       render(true)
     }
-    st.sel = `n:${i}`
-    const p = L?.pos.get(st.sel)
-    if (p) {
-      V.k = Math.max(V.k, 0.9)
-      V.x = (svg.clientWidth || 800) / 2 - (p.x + p.w / 2) * V.k
-      V.y = (svg.clientHeight || 600) / 2 - (p.y + p.h / 2) * V.k
+    flowState.sel = `n:${i}`
+    const position = layout?.pos.get(flowState.sel)
+    if (position) {
+      viewport.k = Math.max(viewport.k, 0.9)
+      viewport.x = (svg.clientWidth || 800) / 2 - (position.x + position.w / 2) * viewport.k
+      viewport.y = (svg.clientHeight || 600) / 2 - (position.y + position.h / 2) * viewport.k
       apply()
     }
     applySelection()
     renderSide()
   }
   async function toggle(/** @type {string} */ gid) {
-    if (!gid || !M) return
-    if (st.collapsed.has(gid)) st.collapsed.delete(gid)
-    else st.collapsed.add(gid)
-    if (st.sel?.startsWith('n:') && st.collapsed.has(gid) && M.chainOf[Number(st.sel.slice(2))].includes(gid)) st.sel = gid
+    if (!gid || !flow) return
+    if (flowState.collapsed.has(gid)) flowState.collapsed.delete(gid)
+    else flowState.collapsed.add(gid)
+    if (flowState.sel?.startsWith('n:') && flowState.collapsed.has(gid) && flow.chainOf[Number(flowState.sel.slice(2))].includes(gid))
+      flowState.sel = gid
     render(true)
   }
   function isolate(/** @type {string|null} */ id) {
-    if (!M) return
+    if (!flow) return
     if (!id) {
-      st.focus = null
-      st.focusLabel = ''
+      flowState.focus = null
+      flowState.focusLabel = ''
     } else {
-      const fns = id.startsWith('n:') ? [Number(id.slice(2))] : (M.groups.get(id)?.nodes ?? [])
-      st.focus = FL.neighbourhood(M, fns, Number.isFinite(st.depth) ? st.depth : 50, st)
-      st.focusLabel = FL.nameOf(M, id)
+      const fns = id.startsWith('n:') ? [Number(id.slice(2))] : (flow.groups.get(id)?.nodes ?? [])
+      flowState.focus = flowLogic.neighbourhood(flow, fns, Number.isFinite(flowState.depth) ? flowState.depth : 50, flowState)
+      flowState.focusLabel = flowLogic.nameOf(flow, id)
       // show what the isolated chain holds, unfolded
-      if (st.focus.size < 400) for (const i of st.focus) for (const g of M.chainOf[i]) st.collapsed.delete(g)
-      st.sel = id
+      if (flowState.focus.size < 400)
+        for (const i of flowState.focus) for (const groupId of flow.chainOf[i]) flowState.collapsed.delete(groupId)
+      flowState.sel = id
     }
     render(false)
   }
@@ -461,99 +473,109 @@ export function createFlow(ctx) {
   // ---------- side panel ----------
   let chainSize = 0
   function renderSide() {
-    if (!M) return
-    if (st.view === 'chain') chainSize = FL.diffChain(M, st).size
-    side.innerHTML = `<div id="flMsg" class="hint" role="status"></div>${FL.sideHtml(M, st, { canComment: ctx.canComment(), chainSize: st.view === 'chain' ? chainSize : undefined, shown: L?.rows.length, layoutMs: lastMs })}`
+    if (!flow) return
+    if (flowState.view === 'chain') chainSize = flowLogic.diffChain(flow, flowState).size
+    side.innerHTML = `<div id="flMsg" class="hint" role="status"></div>${flowLogic.sideHtml(flow, flowState, { canComment: panel.canComment(), chainSize: flowState.view === 'chain' ? chainSize : undefined, shown: layout?.rows.length, layoutMs: lastMs })}`
   }
-  const msg = (/** @type {string} */ t, err = false) => {
-    const m = document.getElementById('flMsg')
-    if (!m) return
-    m.textContent = t
-    m.classList.toggle('err', err)
+  const showMessage = (/** @type {string} */ text, err = false) => {
+    const element = document.getElementById('flMsg')
+    if (!element) return
+    element.textContent = text
+    element.classList.toggle('err', err)
   }
-  side.addEventListener('click', (ev) => {
-    const a = /** @type {HTMLElement|null} */ (
-      /** @type {Element} */ (ev.target)?.closest('[data-fn],[data-act],[data-restore],[data-untransp],[data-rule]')
+  side.addEventListener('click', (event) => {
+    const action = /** @type {HTMLElement|null} */ (
+      /** @type {Element} */ (event.target)?.closest('[data-fn],[data-act],[data-restore],[data-untransp],[data-rule]')
     )
-    if (!a || !M) return
-    if (a.dataset.fn) return focusFn(Number(a.dataset.fn))
-    if (a.dataset.restore) {
-      st.hidden.delete(a.dataset.restore)
+    if (!action || !flow) return
+    if (action.dataset.fn) return focusFn(Number(action.dataset.fn))
+    if (action.dataset.restore) {
+      flowState.hidden.delete(action.dataset.restore)
       return render(true)
     }
-    if (a.dataset.untransp) {
-      st.transp.delete(a.dataset.untransp)
+    if (action.dataset.untransp) {
+      flowState.transp.delete(action.dataset.untransp)
       return render(true)
     }
-    if (a.dataset.rule) {
-      if (st.rulesOff.has(a.dataset.rule)) st.rulesOff.delete(a.dataset.rule)
-      else st.rulesOff.add(a.dataset.rule)
+    if (action.dataset.rule) {
+      if (flowState.rulesOff.has(action.dataset.rule)) flowState.rulesOff.delete(action.dataset.rule)
+      else flowState.rulesOff.add(action.dataset.rule)
       return render(true)
     }
-    void act(/** @type {string} */ (a.dataset.act), a.dataset.t ?? '')
+    void act(/** @type {string} */ (action.dataset.act), action.dataset.t ?? '')
   })
-  async function act(/** @type {string} */ what, /** @type {string} */ t) {
-    if (!M) return
-    if (what === 'toggle') return toggle(t)
+  async function act(/** @type {string} */ what, /** @type {string} */ target) {
+    if (!flow) return
+    if (what === 'toggle') return toggle(target)
     if (what === 'hide') {
-      st.hidden.add(t)
-      if (st.sel === t || (st.sel?.startsWith('n:') && M.chainOf[Number(st.sel.slice(2))].includes(t))) st.sel = null
+      flowState.hidden.add(target)
+      if (flowState.sel === target || (flowState.sel?.startsWith('n:') && flow.chainOf[Number(flowState.sel.slice(2))].includes(target)))
+        flowState.sel = null
       return render(true)
     }
     if (what === 'transp') {
-      if (st.transp.has(t)) st.transp.delete(t)
-      else st.transp.add(t)
+      if (flowState.transp.has(target)) flowState.transp.delete(target)
+      else flowState.transp.add(target)
       return render(true)
     }
     if (what === 'restoreAll') {
-      st.hidden.clear()
-      st.transp.clear()
+      flowState.hidden.clear()
+      flowState.transp.clear()
       return render(true)
     }
-    if (what === 'select') return select(t)
-    if (what === 'isolate') return isolate(t)
+    if (what === 'select') return select(target)
+    if (what === 'isolate') return isolate(target)
     if (what === 'unisolate') return isolate(null)
-    if (what === 'open') return openAt(Number(t))
+    if (what === 'open') return openAt(Number(target))
     if (what === 'comment') {
-      const i = Number(t)
-      const n = M.N[i]
-      if (n.f >= 0 && n.cm) ctx.comment(M.F[n.f].p, n.cm, `${FL.fullName(M, i)}()`)
+      const i = Number(target)
+      const node = flow.nodes[i]
+      if (node.f >= 0 && node.cm) panel.comment(flow.files[node.f].p, node.cm, `${flowLogic.fullName(flow, i)}()`)
     }
   }
   async function openAt(/** @type {number} */ i) {
-    if (!M) return
-    const n = M.N[i]
-    if (n.f < 0) return
-    const ld = ctx.load()
-    msg('Opening…')
+    if (!flow) return
+    const node = flow.nodes[i]
+    if (node.f < 0) return
+    const loaded = panel.load()
+    showMessage('Opening…')
     try {
-      const res = await ctx.request(
+      const answer = await panel.request(
         'mr.openFile',
-        { workspaceId: ld?.workspace?.id ?? null, path: M.F[n.f].p, line: n.l, head: ld?.target?.head ?? null },
+        { workspaceId: loaded?.workspace?.id ?? null, path: flow.files[node.f].p, line: node.l, head: loaded?.target?.head ?? null },
         { timeoutMs: 20000 }
       )
-      msg(res?.opened ? (res.message ?? `Opened ${M.F[n.f].p}.`) : `Could not open the file: ${res?.message ?? 'no answer'}`, !res?.opened)
-    } catch (e) {
-      msg(`Could not open the file: ${/** @type {any} */ (e)?.message ?? e}`, true)
+      showMessage(
+        answer?.opened
+          ? (answer.message ?? `Opened ${flow.files[node.f].p}.`)
+          : `Could not open the file: ${answer?.message ?? 'no answer'}`,
+        !answer?.opened
+      )
+    } catch (error) {
+      showMessage(`Could not open the file: ${/** @type {any} */ (error)?.message ?? error}`, true)
     }
   }
 
   // ---------- context menu ----------
   function showMenu(/** @type {string} */ id, /** @type {number} */ x, /** @type {number} */ y) {
-    if (!M) return
-    let h = `<div class="fl-mh">${esc(FL.nameOf(M, id))}</div>`
-    h += `<button data-act="select" data-t="${esc(id)}">Select (callers / callees)</button><button data-act="isolate" data-t="${esc(id)}">Isolate chain</button>`
-    if (st.focus) h += '<button data-act="unisolate">Show all (end isolation)</button>'
-    const fg = id.startsWith('n:') ? FL.fileG(M, Number(id.slice(2))) : M.groups.get(id)?.kind === 'class' ? M.groups.get(id)?.parent : id
-    if (fg && M.groups.has(fg))
-      h += `<button data-act="toggle" data-t="${esc(fg)}">${st.collapsed.has(fg) ? 'Expand' : 'Collapse'} ${esc(M.groups.get(fg)?.kind ?? '')}</button>`
-    if (id.startsWith('n:') && M.N[Number(id.slice(2))].f >= 0)
-      h += `<button data-act="open" data-t="${esc(id.slice(2))}">Open in editor</button>`
-    for (const [k, t] of FL.targetsFor(M, id))
-      h += `<button data-act="hide" data-t="${esc(t)}">Hide ${esc(k)}${k !== 'function' ? ` ${esc(M.groups.get(t)?.label ?? '')}` : ''}</button>`
-    for (const [k, t] of FL.targetsFor(M, id))
-      h += `<button data-act="transp" data-t="${esc(t)}">${st.transp.has(t) ? 'Opaque' : 'Transparent'} ${esc(k)}</button>`
-    menu.innerHTML = h
+    if (!flow) return
+    let html = `<div class="fl-mh">${escapeHtml(flowLogic.nameOf(flow, id))}</div>`
+    html += `<button data-act="select" data-t="${escapeHtml(id)}">Select (callers / callees)</button><button data-act="isolate" data-t="${escapeHtml(id)}">Isolate chain</button>`
+    if (flowState.focus) html += '<button data-act="unisolate">Show all (end isolation)</button>'
+    const fileGroup = id.startsWith('n:')
+      ? flowLogic.fileG(flow, Number(id.slice(2)))
+      : flow.groups.get(id)?.kind === 'class'
+        ? flow.groups.get(id)?.parent
+        : id
+    if (fileGroup && flow.groups.has(fileGroup))
+      html += `<button data-act="toggle" data-t="${escapeHtml(fileGroup)}">${flowState.collapsed.has(fileGroup) ? 'Expand' : 'Collapse'} ${escapeHtml(flow.groups.get(fileGroup)?.kind ?? '')}</button>`
+    if (id.startsWith('n:') && flow.nodes[Number(id.slice(2))].f >= 0)
+      html += `<button data-act="open" data-t="${escapeHtml(id.slice(2))}">Open in editor</button>`
+    for (const [kind, targetId] of flowLogic.targetsFor(flow, id))
+      html += `<button data-act="hide" data-t="${escapeHtml(targetId)}">Hide ${escapeHtml(kind)}${kind !== 'function' ? ` ${escapeHtml(flow.groups.get(targetId)?.label ?? '')}` : ''}</button>`
+    for (const [kind, targetId] of flowLogic.targetsFor(flow, id))
+      html += `<button data-act="transp" data-t="${escapeHtml(targetId)}">${flowState.transp.has(targetId) ? 'Opaque' : 'Transparent'} ${escapeHtml(kind)}</button>`
+    menu.innerHTML = html
     menu.hidden = false
     const host = /** @type {HTMLElement} */ (menu.offsetParent ?? document.body).getBoundingClientRect()
     menu.style.left = `${Math.min(x, window.innerWidth - 240) - host.left}px`
@@ -562,69 +584,69 @@ export function createFlow(ctx) {
   function hideMenu() {
     menu.hidden = true
   }
-  menu.addEventListener('click', (ev) => {
-    const b = /** @type {HTMLElement|null} */ (/** @type {Element} */ (ev.target)?.closest('button'))
-    if (!b) return
+  menu.addEventListener('click', (event) => {
+    const button = /** @type {HTMLElement|null} */ (/** @type {Element} */ (event.target)?.closest('button'))
+    if (!button) return
     hideMenu()
-    void act(/** @type {string} */ (b.dataset.act), b.dataset.t ?? '')
+    void act(/** @type {string} */ (button.dataset.act), button.dataset.t ?? '')
   })
-  document.addEventListener('keydown', (e) => {
-    if (!shown || e.key !== 'Escape') return
-    const t = /** @type {HTMLElement} */ (e.target)
-    if (t?.matches?.('textarea, input')) return
+  document.addEventListener('keydown', (event) => {
+    if (!shown || event.key !== 'Escape') return
+    const target = /** @type {HTMLElement} */ (event.target)
+    if (target?.matches?.('textarea, input')) return
     hideMenu()
-    if (st.sel) select(null)
+    if (flowState.sel) select(null)
   })
 
   // ---------- search ----------
   let matches = /** @type {number[]} */ ([])
-  let mi = -1
+  let matchIndex = -1
   function applySearch() {
-    if (!M) return
-    for (const e of vp.querySelectorAll('.fl-match')) e.classList.remove('fl-match')
-    matches = FL.searchFlow(M, st.q)
-    $('#flQn').textContent = st.q.trim() ? `${matches.length} match${matches.length === 1 ? '' : 'es'}` : ''
+    if (!flow) return
+    for (const element of viewportGroup.querySelectorAll('.fl-match')) element.classList.remove('fl-match')
+    matches = flowLogic.searchFlow(flow, flowState.q)
+    getElement('#flQn').textContent = flowState.q.trim() ? `${matches.length} match${matches.length === 1 ? '' : 'es'}` : ''
     for (const i of matches) {
-      const ch = M.chainOf[i]
-      const ids = [`n:${i}`, ...ch]
+      const chain = flow.chainOf[i]
+      const ids = [`n:${i}`, ...chain]
       for (const id of ids) {
-        const n = vp.querySelector(`.fl-n[data-id="${CSS.escape(id)}"]`)
-        if (n) {
-          n.classList.add('fl-match')
+        const element = viewportGroup.querySelector(`.fl-n[data-id="${CSS.escape(id)}"]`)
+        if (element) {
+          element.classList.add('fl-match')
           break
         }
       }
     }
   }
-  const q = /** @type {HTMLInputElement} */ ($('#flQ'))
-  q.addEventListener('input', () => {
-    st.q = q.value
-    mi = -1
+  const searchInput = /** @type {HTMLInputElement} */ (getElement('#flQ'))
+  searchInput.addEventListener('input', () => {
+    flowState.q = searchInput.value
+    matchIndex = -1
     applySearch()
   })
-  q.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && matches.length) {
-      mi = (mi + 1) % matches.length
-      focusFn(matches[mi])
+  searchInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && matches.length) {
+      matchIndex = (matchIndex + 1) % matches.length
+      focusFn(matches[matchIndex])
       applySearch()
     }
   })
 
   // ---------- toolbar ----------
-  const chk = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ ($(id))
+  const chk = (/** @type {string} */ id) => /** @type {HTMLInputElement} */ (getElement(id))
   function syncBar() {
-    $('#flChain').setAttribute('aria-pressed', String(st.view === 'chain'))
-    $('#flAll').setAttribute('aria-pressed', String(st.view === 'all'))
-    chk('#flFade').checked = st.fade
-    chk('#flFade').disabled = st.view !== 'chain'
-    chk('#flTests').checked = st.tests
-    chk('#flExts').checked = st.exts
-    const d = /** @type {HTMLInputElement} */ ($('#flDepth'))
-    d.value = String(Number.isFinite(st.depth) ? st.depth : 9)
-    $('#flDepthV').textContent = Number.isFinite(st.depth) ? String(st.depth) : 'all'
-    $('#flKinds').innerHTML = FL.KINDS.map(
-      (k, i) =>
-        `<label class="chk" title="Arrows of this kind"><input type="checkbox" data-k="${i}"${st.kindOn[i] ? ' checked' : ''} /><i class="fl-lg fl-k${i}"></i>${esc(FL.KLABEL[/** @type {'direct'} */ (k)])}</label>`
+    getElement('#flChain').setAttribute('aria-pressed', String(flowState.view === 'chain'))
+    getElement('#flAll').setAttribute('aria-pressed', String(flowState.view === 'all'))
+    chk('#flFade').checked = flowState.fade
+    chk('#flFade').disabled = flowState.view !== 'chain'
+    chk('#flTests').checked = flowState.tests
+    chk('#flExts').checked = flowState.exts
+    const depthInput = /** @type {HTMLInputElement} */ (getElement('#flDepth'))
+    depthInput.value = String(Number.isFinite(flowState.depth) ? flowState.depth : 9)
+    getElement('#flDepthV').textContent = Number.isFinite(flowState.depth) ? String(flowState.depth) : 'all'
+    getElement('#flKinds').innerHTML = flowLogic.KINDS.map(
+      (kind, i) =>
+        `<label class="chk" title="Arrows of this kind"><input type="checkbox" data-k="${i}"${flowState.kindOn[i] ? ' checked' : ''} /><i class="fl-lg fl-k${i}"></i>${escapeHtml(flowLogic.KLABEL[/** @type {'direct'} */ (kind)])}</label>`
     ).join('')
   }
   const changed = (keepView = false) => {
@@ -632,62 +654,62 @@ export function createFlow(ctx) {
     syncBar()
     render(keepView)
   }
-  $('#flChain').onclick = () => {
-    st.view = 'chain'
-    if (M) FL.initialCollapse(M, st, ctx.collapseAbove())
+  getElement('#flChain').onclick = () => {
+    flowState.view = 'chain'
+    if (flow) flowLogic.initialCollapse(flow, flowState, panel.collapseAbove())
     changed()
   }
-  $('#flAll').onclick = () => {
-    st.view = 'all'
-    if (M) FL.initialCollapse(M, st, ctx.collapseAbove())
+  getElement('#flAll').onclick = () => {
+    flowState.view = 'all'
+    if (flow) flowLogic.initialCollapse(flow, flowState, panel.collapseAbove())
     changed()
   }
   chk('#flFade').onchange = () => {
-    st.fade = chk('#flFade').checked
+    flowState.fade = chk('#flFade').checked
     changed(true)
   }
   chk('#flTests').onchange = () => {
-    st.tests = chk('#flTests').checked
+    flowState.tests = chk('#flTests').checked
     changed(true)
   }
   chk('#flExts').onchange = () => {
-    st.exts = chk('#flExts').checked
+    flowState.exts = chk('#flExts').checked
     changed(true)
   }
-  $('#flDepth').oninput = () => {
-    const v = Number(/** @type {HTMLInputElement} */ ($('#flDepth')).value)
-    st.depth = v >= 9 ? Infinity : v
-    $('#flDepthV').textContent = v >= 9 ? 'all' : String(v)
+  getElement('#flDepth').oninput = () => {
+    const depth = Number(/** @type {HTMLInputElement} */ (getElement('#flDepth')).value)
+    flowState.depth = depth >= 9 ? Infinity : depth
+    getElement('#flDepthV').textContent = depth >= 9 ? 'all' : String(depth)
     save()
-    if (st.view === 'chain') render(true)
+    if (flowState.view === 'chain') render(true)
     else applySelection()
   }
-  $('#flKinds').addEventListener('change', (ev) => {
-    const t = /** @type {HTMLInputElement} */ (ev.target)
-    st.kindOn[Number(t.dataset.k)] = t.checked
+  getElement('#flKinds').addEventListener('change', (event) => {
+    const checkbox = /** @type {HTMLInputElement} */ (event.target)
+    flowState.kindOn[Number(checkbox.dataset.k)] = checkbox.checked
     changed(true)
   })
-  $('#flFit').onclick = () => fit()
-  $('#flZin').onclick = () => zoomAt((svg.clientWidth || 800) / 2, (svg.clientHeight || 600) / 2, 1.25)
-  $('#flZout').onclick = () => zoomAt((svg.clientWidth || 800) / 2, (svg.clientHeight || 600) / 2, 0.8)
-  $('#flCollapse').onclick = () => {
-    if (!M) return
-    for (const [id, g] of M.groups) if (g.kind === 'file' && id !== 'F:ext') st.collapsed.add(id)
+  getElement('#flFit').onclick = () => fit()
+  getElement('#flZin').onclick = () => zoomAt((svg.clientWidth || 800) / 2, (svg.clientHeight || 600) / 2, 1.25)
+  getElement('#flZout').onclick = () => zoomAt((svg.clientWidth || 800) / 2, (svg.clientHeight || 600) / 2, 0.8)
+  getElement('#flCollapse').onclick = () => {
+    if (!flow) return
+    for (const [id, group] of flow.groups) if (group.kind === 'file' && id !== 'F:ext') flowState.collapsed.add(id)
     render(false)
   }
-  $('#flExpand').onclick = () => {
-    st.collapsed.clear()
+  getElement('#flExpand').onclick = () => {
+    flowState.collapsed.clear()
     render(false)
   }
-  $('#flRebuild').onclick = () => {
+  getElement('#flRebuild').onclick = () => {
     clear()
     void build(true)
   }
-  $('#flDocs').onclick = () => {
-    const u = ctx.docsUrl()
-    if (u) ctx.openExternal(u)
+  getElement('#flDocs').onclick = () => {
+    const url = panel.docsUrl()
+    if (url) panel.openExternal(url)
   }
-  $('#flLegend').innerHTML = `${FL.legendHtml()}<span id="flStat"></span>`
+  getElement('#flLegend').innerHTML = `${flowLogic.legendHtml()}<span id="flStat"></span>`
   syncBar()
 
   return {
@@ -709,6 +731,6 @@ export function createFlow(ctx) {
       return shown
     },
     // for the headless harness
-    debug: () => ({ st, M, L, V, fkey, focusFn, isolate, select, render, toggle, act, fitTo })
+    debug: () => ({ st: flowState, M: flow, L: layout, V: viewport, fkey: flowKey, focusFn, isolate, select, render, toggle, act, fitTo })
   }
 }

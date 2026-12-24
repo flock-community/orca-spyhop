@@ -290,7 +290,7 @@ test('sticky selection: click selects, another click moves it, drags / zoom / ho
 })
 
 test('markdown: escaped first, GitLab basics, links only as data attributes', () => {
-  const h = R.md(
+  const h = R.markdownHtml(
     '**b** *i* `c` ~~s~~ @dev\n\n- [x] done\n- todo\n\n```suggestion\nx < 1\n```\n> quote\n<img src=x onerror=alert(1)> [t](https://e.example/x) [bad](javascript:alert(1))'
   )
   assert.match(h, /<b>b<\/b> <i>i<\/i> <code>c<\/code> <s>s<\/s> <span class="mention">@dev<\/span>/)

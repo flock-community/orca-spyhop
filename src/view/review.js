@@ -3,11 +3,11 @@
 // drafts and risk reasons sit in a diff, the sticky map selection, and a small safe Markdown
 // renderer. No DOM, no Orca: tested in Node.
 
-/** @param {unknown} s */
-const esc = (s) =>
-  String(s ?? '').replace(
+/** @param {unknown} text */
+const escapeHtml = (text) =>
+  String(text ?? '').replace(
     /[&<>"']/g,
-    (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+    (char) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]
   )
 
 // ---------- side by side ----------
@@ -34,26 +34,26 @@ export function splitRows(entries) {
     adds = []
   }
   /** @type {number|null} */
-  let prev = null
-  for (const [i, l] of entries) {
-    if (prev !== null && i !== prev + 1) {
+  let previous = null
+  for (const [i, line] of entries) {
+    if (previous !== null && i !== previous + 1) {
       flush()
       out.push({ gap: true })
       lastSign = null
     }
-    prev = i
-    const sg = l[0]
-    if (sg === '-') {
+    previous = i
+    const sign = line[0]
+    if (sign === '-') {
       if (adds.length) flush()
       dels.push(i)
-    } else if (sg === '+') adds.push(i)
-    else if (sg === '\\' && lastSign === '-') dels.push(i)
-    else if (sg === '\\' && lastSign === '+') adds.push(i)
+    } else if (sign === '+') adds.push(i)
+    else if (sign === '\\' && lastSign === '-') dels.push(i)
+    else if (sign === '\\' && lastSign === '+') adds.push(i)
     else {
       flush()
       out.push({ l: i, r: i })
     }
-    if (sg !== '\\') lastSign = sg
+    if (sign !== '\\') lastSign = sign
   }
   flush()
   return out
@@ -64,7 +64,7 @@ export function splitRows(entries) {
 export function pairChanged(lines) {
   /** @type {Map<number, number>} */
   const pair = new Map()
-  for (const row of splitRows(lines.map((l, i) => [i, l]))) {
+  for (const row of splitRows(lines.map((line, i) => [i, line]))) {
     if ('gap' in row) continue
     if (row.l !== null && row.r !== null && row.l !== row.r && lines[row.l][0] === '-' && lines[row.r][0] === '+') {
       pair.set(row.l, row.r)
@@ -74,108 +74,122 @@ export function pairChanged(lines) {
   return pair
 }
 
-/** @param {string} s */
-const tokens = (s) => s.match(/[A-Za-z0-9_$]+|\s+|[^A-Za-z0-9_$\s]/g) ?? []
+/** @param {string} text */
+const tokens = (text) => text.match(/[A-Za-z0-9_$]+|\s+|[^A-Za-z0-9_$\s]/g) ?? []
 
 /**
  * Word-level changes between an old and a new line: tokens on each side with `ch` set when not in
  * their longest common subsequence. null when the lines are too long or too different to help.
- * @param {string} a @param {string} b
+ * @param {string} oldText @param {string} newText
  * @returns {{a:{t:string,ch:boolean}[], b:{t:string,ch:boolean}[]}|null}
  */
-export function wordDiff(a, b) {
-  const A = tokens(a)
-  const B = tokens(b)
-  if (!A.length || !B.length || A.length * B.length > 160_000) return null
-  const n = A.length
-  const m = B.length
+export function wordDiff(oldText, newText) {
+  const oldTokens = tokens(oldText)
+  const newTokens = tokens(newText)
+  if (!oldTokens.length || !newTokens.length || oldTokens.length * newTokens.length > 160_000) return null
+  const oldCount = oldTokens.length
+  const newCount = newTokens.length
   // LCS lengths, suffix form
-  const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
-  const ka = new Array(n).fill(false)
-  const kb = new Array(m).fill(false)
+  const lcsTable = Array.from({ length: oldCount + 1 }, () => new Uint16Array(newCount + 1))
+  for (let i = oldCount - 1; i >= 0; i--)
+    for (let j = newCount - 1; j >= 0; j--)
+      lcsTable[i][j] = oldTokens[i] === newTokens[j] ? lcsTable[i + 1][j + 1] + 1 : Math.max(lcsTable[i + 1][j], lcsTable[i][j + 1])
+  const keptOld = new Array(oldCount).fill(false)
+  const keptNew = new Array(newCount).fill(false)
   let i = 0
   let j = 0
-  while (i < n && j < m) {
-    if (A[i] === B[j]) {
-      ka[i++] = true
-      kb[j++] = true
-    } else if (dp[i + 1][j] >= dp[i][j + 1]) i++
+  while (i < oldCount && j < newCount) {
+    if (oldTokens[i] === newTokens[j]) {
+      keptOld[i++] = true
+      keptNew[j++] = true
+    } else if (lcsTable[i + 1][j] >= lcsTable[i][j + 1]) i++
     else j++
   }
-  const same = A.filter((t, x) => ka[x] && /\S/.test(t)).length
-  const words = Math.max(A.filter((t) => /\S/.test(t)).length, B.filter((t) => /\S/.test(t)).length)
+  const same = oldTokens.filter((token, index) => keptOld[index] && /\S/.test(token)).length
+  const words = Math.max(oldTokens.filter((token) => /\S/.test(token)).length, newTokens.filter((token) => /\S/.test(token)).length)
   if (!words || same / words < 0.3) return null
-  return { a: A.map((t, x) => ({ t, ch: !ka[x] })), b: B.map((t, x) => ({ t, ch: !kb[x] })) }
+  return {
+    a: oldTokens.map((token, index) => ({ t: token, ch: !keptOld[index] })),
+    b: newTokens.map((t, index) => ({ t, ch: !keptNew[index] }))
+  }
 }
 
 /** HTML of one side of a word diff: changed runs in <mark>. @param {{t:string,ch:boolean}[]} toks */
 export function wordHtml(toks) {
-  let h = ''
+  let html = ''
   let open = false
-  for (const t of toks) {
-    const ch = t.ch && /\S/.test(t.t)
-    if (ch && !open) {
-      h += '<mark class="wd">'
+  for (const token of toks) {
+    const changed = token.ch && /\S/.test(token.t)
+    if (changed && !open) {
+      html += '<mark class="wd">'
       open = true
-    } else if (!ch && open && /\S/.test(t.t)) {
-      h += '</mark>'
+    } else if (!changed && open && /\S/.test(token.t)) {
+      html += '</mark>'
       open = false
     }
-    h += esc(t.t)
+    html += escapeHtml(token.t)
   }
-  return open ? h + '</mark>' : h
+  return open ? html + '</mark>' : html
 }
 
 // ---------- where things sit in a diff ----------
 /** `n:<new line>` / `o:<old line>` → {h, i}. Context lines are on both sides.
- * @param {any} f */
-export function lineIndex(f) {
+ * @param {any} file */
+export function lineIndex(file) {
   /** @type {Map<string, {h:number,i:number}>} */
-  const idx = new Map()
-  ;(f.hunks || []).forEach((/** @type {any} */ hk, /** @type {number} */ h) =>
-    hk.lines.forEach((/** @type {any[]} */ l, /** @type {number} */ i) => {
-      if (l[0] === '+' || l[0] === ' ') idx.set(`n:${l[2]}`, { h, i })
-      if (l[0] === '-' || l[0] === ' ') if (!idx.has(`o:${l[1]}`)) idx.set(`o:${l[1]}`, { h, i })
+  const byLine = new Map()
+  ;(file.hunks || []).forEach((/** @type {any} */ hunk, /** @type {number} */ hunkIndex) =>
+    hunk.lines.forEach((/** @type {any[]} */ line, /** @type {number} */ i) => {
+      if (line[0] === '+' || line[0] === ' ') byLine.set(`n:${line[2]}`, { h: hunkIndex, i })
+      if (line[0] === '-' || line[0] === ' ') if (!byLine.has(`o:${line[1]}`)) byLine.set(`o:${line[1]}`, { h: hunkIndex, i })
     })
   )
-  return idx
+  return byLine
 }
 
-/** @param {any} f @param {any} p a position (GitLab's shape; GitHub's are mapped to it) */
-export const positionOnFile = (f, p) =>
-  !!p && (p.new_path === f.path || (!!f.oldPath && p.old_path === f.oldPath) || (p.old_path === f.path && f.status === 'deleted'))
+/** @param {any} file @param {any} position a position (GitLab's shape; GitHub's are mapped to it) */
+export const positionOnFile = (file, position) =>
+  !!position &&
+  (position.new_path === file.path ||
+    (!!file.oldPath && position.old_path === file.oldPath) ||
+    (position.old_path === file.path && file.status === 'deleted'))
 
 /**
  * Threads and drafts of one file, placed on diff lines when their position's line is in the diff.
- * @param {any} f @param {any[]} discussions @param {any[]} drafts @param {string} head the model's head SHA
+ * @param {any} file @param {any[]} discussions @param {any[]} drafts @param {string} head the model's head SHA
  */
-export function placeOnFile(f, discussions, drafts, head) {
-  const idx = lineIndex(f)
+export function placeOnFile(file, discussions, drafts, head) {
+  const byLine = lineIndex(file)
   /** @type {Map<string, {threads:any[], drafts:any[]}>} */
   const at = new Map()
   /** @type {any[]} */
   const fileThreads = []
   /** @type {any[]} */
   const fileDrafts = []
-  const slot = (/** @type {string} */ k) => at.get(k) ?? (at.set(k, { threads: [], drafts: [] }), /** @type {any} */ (at.get(k)))
-  const find = (/** @type {any} */ p) =>
-    p.new_line != null ? idx.get(`n:${p.new_line}`) : p.old_line != null ? idx.get(`o:${p.old_line}`) : undefined
-  for (const d of discussions) {
-    if (!positionOnFile(f, d.position)) continue
+  const slot = (/** @type {string} */ key) => at.get(key) ?? (at.set(key, { threads: [], drafts: [] }), /** @type {any} */ (at.get(key)))
+  const find = (/** @type {any} */ position) =>
+    position.new_line != null
+      ? byLine.get(`n:${position.new_line}`)
+      : position.old_line != null
+        ? byLine.get(`o:${position.old_line}`)
+        : undefined
+  for (const discussion of discussions) {
+    if (!positionOnFile(file, discussion.position)) continue
     // GitHub says itself whether a thread is outdated; GitLab: written on another head
-    const outdated = typeof d.outdated === 'boolean' ? d.outdated : !!d.position.head_sha && d.position.head_sha !== head
-    const hit = d.position.position_type === 'file' ? undefined : find(d.position)
-    const item = { ...d, outdated }
+    const outdated =
+      typeof discussion.outdated === 'boolean'
+        ? discussion.outdated
+        : !!discussion.position.head_sha && discussion.position.head_sha !== head
+    const hit = discussion.position.position_type === 'file' ? undefined : find(discussion.position)
+    const item = { ...discussion, outdated }
     if (hit) slot(`${hit.h}:${hit.i}`).threads.push(item)
     else fileThreads.push(item)
   }
-  for (const d of drafts) {
-    if (!positionOnFile(f, d.position)) continue
-    const hit = d.position.position_type === 'file' ? undefined : find(d.position)
-    if (hit) slot(`${hit.h}:${hit.i}`).drafts.push(d)
-    else fileDrafts.push(d)
+  for (const draft of drafts) {
+    if (!positionOnFile(file, draft.position)) continue
+    const hit = draft.position.position_type === 'file' ? undefined : find(draft.position)
+    if (hit) slot(`${hit.h}:${hit.i}`).drafts.push(draft)
+    else fileDrafts.push(draft)
   }
   return { at, fileThreads, fileDrafts }
 }
@@ -184,15 +198,15 @@ export function placeOnFile(f, discussions, drafts, head) {
 export function threadCounts(files, discussions) {
   /** @type {Map<string, {open:number, resolved:number}>} */
   const out = new Map()
-  for (const f of files) {
+  for (const file of files) {
     let open = 0
     let resolved = 0
-    for (const d of discussions) {
-      if (!positionOnFile(f, d.position)) continue
-      if (d.resolved) resolved++
+    for (const discussion of discussions) {
+      if (!positionOnFile(file, discussion.position)) continue
+      if (discussion.resolved) resolved++
       else open++
     }
-    if (open || resolved) out.set(f.id, { open, resolved })
+    if (open || resolved) out.set(file.id, { open, resolved })
   }
   return out
 }
@@ -202,32 +216,32 @@ export const RISK_RANK = /** @type {Record<string, number>} */ ({ high: 0, mediu
 
 /** Lines named by one reason → runs [start, end]: lines within `gap` of each other join one run. @param {number[]} lines */
 export function linesToRuns(lines, gap = 3) {
-  const ns = [...new Set((lines ?? []).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)
+  const lineNumbers = [...new Set((lines ?? []).filter((line) => Number.isInteger(line) && line > 0))].sort((left, right) => left - right)
   /** @type {[number, number][]} */
   const runs = []
-  for (const n of ns) {
+  for (const line of lineNumbers) {
     const last = runs[runs.length - 1]
-    if (last && n - last[1] <= gap) last[1] = n
-    else runs.push([n, n])
+    if (last && line - last[1] <= gap) last[1] = line
+    else runs.push([line, line])
   }
   return runs
 }
-const wordsOf = (/** @type {string} */ t) =>
+const wordsOf = (/** @type {string} */ text) =>
   new Set(
-    String(t ?? '')
+    String(text ?? '')
       .toLowerCase()
       .replace(/[^a-z0-9_ ]+/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length > 2)
+      .filter((word) => word.length > 2)
   )
-/** Near-identical texts (most words shared). @param {string} a @param {string} b */
-export function similarText(a, b, threshold = 0.7) {
-  const A = wordsOf(a)
-  const B = wordsOf(b)
-  if (!A.size || !B.size) return String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
+/** Near-identical texts (most words shared). @param {string} left @param {string} right */
+export function similarText(left, right, threshold = 0.7) {
+  const leftWords = wordsOf(left)
+  const rightWords = wordsOf(right)
+  if (!leftWords.size || !rightWords.size) return String(left).trim().toLowerCase() === String(right).trim().toLowerCase()
   let both = 0
-  for (const w of A) if (B.has(w)) both++
-  return both / (A.size + B.size - both) >= threshold
+  for (const word of leftWords) if (rightWords.has(word)) both++
+  return both / (leftWords.size + rightWords.size - both) >= threshold
 }
 
 /**
@@ -237,21 +251,21 @@ export function similarText(a, b, threshold = 0.7) {
  */
 export function normalizeRisk(result) {
   if (!result) return result
-  const files = (result.files ?? []).map((/** @type {any} */ fr) => {
+  const files = (result.files ?? []).map((/** @type {any} */ fileRisk) => {
     /** @type {any[]} */
     let list
-    if (Array.isArray(fr.findings))
-      list = fr.findings.map((/** @type {any} */ x) => ({
-        ...x,
-        side: x.lines?.side === 'old' ? 'old' : 'new',
-        runs: x.lines ? [[x.lines.start, Math.max(x.lines.start, x.lines.end)]] : []
+    if (Array.isArray(fileRisk.findings))
+      list = fileRisk.findings.map((/** @type {any} */ finding) => ({
+        ...finding,
+        side: finding.lines?.side === 'old' ? 'old' : 'new',
+        runs: finding.lines ? [[finding.lines.start, Math.max(finding.lines.start, finding.lines.end)]] : []
       }))
     else
-      list = (fr.reasons ?? []).map((/** @type {any} */ r) => {
-        const text = String(r.text ?? '')
+      list = (fileRisk.reasons ?? []).map((/** @type {any} */ reason) => {
+        const text = String(reason.text ?? '')
         const first = text.split(/(?<=[.;])\s+/)[0] ?? text
         return {
-          severity: fr.risk,
+          severity: fileRisk.risk,
           title: first
             .split(/\s+/)
             .slice(0, 8)
@@ -261,29 +275,33 @@ export function normalizeRisk(result) {
           why: '',
           check: '',
           confidence: 'medium',
-          kind: r.kind,
-          side: r.side === 'old' ? 'old' : 'new',
-          runs: linesToRuns(r.lines),
+          kind: reason.kind,
+          side: reason.side === 'old' ? 'old' : 'new',
+          runs: linesToRuns(reason.lines),
           converted: true
         }
       })
     /** @type {any[]} */
     const merged = []
-    for (const x of list) {
-      const same = merged.find((o) => o.side === x.side && similarText(`${o.title} ${o.risk}`, `${x.title} ${x.risk}`))
-      if (!same) merged.push({ ...x, runs: [...x.runs] })
+    for (const finding of list) {
+      const same = merged.find(
+        (kept) => kept.side === finding.side && similarText(`${kept.title} ${kept.risk}`, `${finding.title} ${finding.risk}`)
+      )
+      if (!same) merged.push({ ...finding, runs: [...finding.runs] })
       else {
-        if (RISK_RANK[x.severity] < RISK_RANK[same.severity]) same.severity = x.severity
+        if (RISK_RANK[finding.severity] < RISK_RANK[same.severity]) same.severity = finding.severity
         same.runs = linesToRuns(
           same.runs
-            .concat(x.runs)
-            .flatMap((/** @type {[number, number]} */ [a, b]) => Array.from({ length: Math.min(b - a + 1, 400) }, (_, i) => a + i)),
+            .concat(finding.runs)
+            .flatMap((/** @type {[number, number]} */ [start, end]) =>
+              Array.from({ length: Math.min(end - start + 1, 400) }, (_, i) => start + i)
+            ),
           3
         )
       }
     }
-    merged.sort((a, b) => RISK_RANK[a.severity] - RISK_RANK[b.severity])
-    return { ...fr, findings: merged }
+    merged.sort((left, right) => RISK_RANK[left.severity] - RISK_RANK[right.severity])
+    return { ...fileRisk, findings: merged }
   })
   return { ...result, files }
 }
@@ -292,101 +310,104 @@ export function normalizeRisk(result) {
 export function riskByPath(result) {
   /** @type {Map<string, any>} */
   const out = new Map()
-  for (const f of normalizeRisk(result)?.files ?? []) out.set(f.path, f)
+  for (const fileRisk of normalizeRisk(result)?.files ?? []) out.set(fileRisk.path, fileRisk)
   return out
 }
 
 /**
  * Where each finding of a file sits in its diff: the diff lines of each run (`keys` h:i), the anchor
  * (the last diff line of its first run that is in the diff), the other runs as "also lines".
- * @param {any} f a model file @param {any} fr a normalised file risk
+ * @param {any} file a model file @param {any} fileRisk a normalised file risk
  */
-export function placeFindings(f, fr) {
-  if (!fr) return []
-  const idx = lineIndex(f)
-  return fr.findings.map((/** @type {any} */ x, /** @type {number} */ k) => {
-    const pre = x.side === 'old' ? 'o' : 'n'
+export function placeFindings(file, fileRisk) {
+  if (!fileRisk) return []
+  const byLine = lineIndex(file)
+  return fileRisk.findings.map((/** @type {any} */ finding, /** @type {number} */ findingIndex) => {
+    const pre = finding.side === 'old' ? 'o' : 'n'
     /** @type {{start:number,end:number,at:{h:number,i:number}[]}[]} */
-    const runs = x.runs.map((/** @type {[number, number]} */ [a, b]) => {
+    const runs = finding.runs.map((/** @type {[number, number]} */ [start, end]) => {
       const at = []
-      for (let n = a; n <= b && n - a < 400; n++) {
-        const hit = idx.get(`${pre}:${n}`)
+      for (let line = start; line <= end && line - start < 400; line++) {
+        const hit = byLine.get(`${pre}:${line}`)
         if (hit) at.push(hit)
       }
-      return { start: a, end: b, at }
+      return { start: start, end: end, at }
     })
-    const inDiff = runs.filter((r) => r.at.length)
+    const inDiff = runs.filter((run) => run.at.length)
     const main = inDiff[0] ?? null
     const anchor = main ? main.at[main.at.length - 1] : null
     // a comment range must stay in one hunk: the first run's lines in the anchor's hunk
-    const sameHunk = main ? main.at.filter((p) => p.h === anchor?.h) : []
+    const sameHunk = main ? main.at.filter((place) => place.h === anchor?.h) : []
     return {
-      k,
-      finding: x,
-      keys: new Set(runs.flatMap((r) => r.at.map((p) => `${p.h}:${p.i}`))),
+      k: findingIndex,
+      finding: finding,
+      keys: new Set(runs.flatMap((run) => run.at.map((place) => `${place.h}:${place.i}`))),
       anchor,
       range: main ? { start: main.start, end: main.end } : null,
       commentRange: sameHunk.length ? { a: sameHunk[0], b: sameHunk[sameHunk.length - 1] } : null,
-      also: runs.filter((r) => r !== main).map((r) => ({ start: r.start, end: r.end, at: r.at[0] ?? null })),
-      side: x.side
+      also: runs.filter((run) => run !== main).map((run) => ({ start: run.start, end: run.end, at: run.at[0] ?? null })),
+      side: finding.side
     }
   })
 }
-/** "lines 52–55" / "line 52" / "old lines 3–4". @param {{start:number,end:number}|null} r @param {string} side */
-export const linesLabel = (r, side) =>
-  !r ? 'whole file' : `${side === 'old' ? 'old ' : ''}line${r.start === r.end ? '' : 's'} ${r.start}${r.start === r.end ? '' : `–${r.end}`}`
+/** "lines 52–55" / "line 52" / "old lines 3–4". @param {{start:number,end:number}|null} range @param {string} side */
+export const linesLabel = (range, side) =>
+  !range
+    ? 'whole file'
+    : `${side === 'old' ? 'old ' : ''}line${range.start === range.end ? '' : 's'} ${range.start}${range.start === range.end ? '' : `–${range.end}`}`
 
-/** The box of one finding (shown once, after the last line of its range). @param {any} p a placeFindings entry */
-export function findingHtml(p) {
-  const x = p.finding
-  const also = p.also.length
-    ? ` <span class="hint">also ${p.also.map((/** @type {any} */ a) => (a.at ? `<a data-goto-line="${a.at.h}:${a.at.i}">${linesLabel(a, x.side).replace(/^(old )?lines? /, '')}</a>` : linesLabel(a, x.side).replace(/^(old )?lines? /, ''))).join(', ')}</span>`
+/** The box of one finding (shown once, after the last line of its range). @param {any} placed a placeFindings entry */
+export function findingHtml(placed) {
+  const finding = placed.finding
+  const also = placed.also.length
+    ? ` <span class="hint">also ${placed.also.map((/** @type {any} */ other) => (other.at ? `<a data-goto-line="${other.at.h}:${other.at.i}">${linesLabel(other, finding.side).replace(/^(old )?lines? /, '')}</a>` : linesLabel(other, finding.side).replace(/^(old )?lines? /, ''))).join(', ')}</span>`
     : ''
   const row = (/** @type {string} */ label, /** @type {string} */ text) =>
-    text ? `<div class="fd-row"><span class="fd-label">${label}</span> ${esc(text)}</div>` : ''
-  return `<div class="finding risk-${x.severity}" data-finding="${p.k}">
-<div class="fd-head"><span class="risk-pill risk-${x.severity}">${x.severity}</span> <b class="fd-title">${esc(x.title)}</b> <span class="hint fd-lines">${linesLabel(p.range, x.side)}</span>${also}<span class="grow"></span><span class="fd-conf conf-${x.confidence}" title="How sure the model is">${esc(x.confidence)} confidence</span><button class="small" data-risk-comment="${p.k}">Make comment</button></div>
-${x.converted ? row('Risk', x.risk) : row('Risk', x.risk) + row('Why', x.why) + row('Check', x.check)}
+    text ? `<div class="fd-row"><span class="fd-label">${label}</span> ${escapeHtml(text)}</div>` : ''
+  return `<div class="finding risk-${finding.severity}" data-finding="${placed.k}">
+<div class="fd-head"><span class="risk-pill risk-${finding.severity}">${finding.severity}</span> <b class="fd-title">${escapeHtml(finding.title)}</b> <span class="hint fd-lines">${linesLabel(placed.range, finding.side)}</span>${also}<span class="grow"></span><span class="fd-conf conf-${finding.confidence}" title="How sure the model is">${escapeHtml(finding.confidence)} confidence</span><button class="small" data-risk-comment="${placed.k}">Make comment</button></div>
+${finding.converted ? row('Risk', finding.risk) : row('Risk', finding.risk) + row('Why', finding.why) + row('Check', finding.check)}
 </div>`
 }
 
-/** Files to show when "only high / medium" is on. @param {any} n @param {Map<string, any>} risks @param {boolean} only */
-export const riskVisible = (n, risks, only) => !only || (n.status !== 'unchanged' && ['high', 'medium'].includes(risks.get(n.path)?.risk))
+/** Files to show when "only high / medium" is on. @param {any} node @param {Map<string, any>} risks @param {boolean} only */
+export const riskVisible = (node, risks, only) =>
+  !only || (node.status !== 'unchanged' && ['high', 'medium'].includes(risks.get(node.path)?.risk))
 
-/** The left panel's list, most risky first. @param {any} m prepared model @param {any} result */
-export function riskListHtml(m, result) {
+/** The left panel's list, most risky first. @param {any} model prepared model @param {any} result */
+export function riskListHtml(model, result) {
   if (!result) return ''
   result = normalizeRisk(result)
-  const byPath = new Map(m.files.map((/** @type {any} */ f) => [f.path, f]))
-  const rows = [...result.files].sort((a, b) => RISK_RANK[a.risk] - RISK_RANK[b.risk] || a.path.localeCompare(b.path))
+  const byPath = new Map(model.files.map((/** @type {any} */ file) => [file.path, file]))
+  const rows = [...result.files].sort((left, right) => RISK_RANK[left.risk] - RISK_RANK[right.risk] || left.path.localeCompare(right.path))
   const counts = { high: 0, medium: 0, low: 0 }
-  for (const r of rows) counts[/** @type {'high'|'medium'|'low'} */ (r.risk)]++
-  let h = `<div class="risk-counts"><span class="risk-pill risk-high">${counts.high} high</span> <span class="risk-pill risk-medium">${counts.medium} medium</span> <span class="risk-pill risk-low">${counts.low} low</span></div>`
-  h += `<ol class="risk-list">${rows
-    .map((r) => {
-      const f = /** @type {any} */ (byPath.get(r.path))
-      return `<li data-id="${esc(f?.id ?? '')}" class="risk-${r.risk}" title="${esc(r.path)}"><span class="risk-pill risk-${r.risk}">${r.risk}</span> <b>${esc(r.path.split('/').pop())}</b> <span class="hint">${esc(m.catLabel?.[f?.category] ?? f?.category ?? '')}</span><ul>${(r.findings ?? []).map((/** @type {any} */ x) => `<li><span class="risk-pill risk-${x.severity}">${x.severity[0].toUpperCase()}</span> <b>${esc(x.title)}</b>${x.runs?.length ? ` <span class="hint">${linesLabel({ start: x.runs[0][0], end: x.runs[0][1] }, x.side)}</span>` : ''}<div class="hint">${esc(x.risk)}</div></li>`).join('')}</ul></li>`
+  for (const row of rows) counts[/** @type {'high'|'medium'|'low'} */ (row.risk)]++
+  let html = `<div class="risk-counts"><span class="risk-pill risk-high">${counts.high} high</span> <span class="risk-pill risk-medium">${counts.medium} medium</span> <span class="risk-pill risk-low">${counts.low} low</span></div>`
+  html += `<ol class="risk-list">${rows
+    .map((row) => {
+      const file = /** @type {any} */ (byPath.get(row.path))
+      return `<li data-id="${escapeHtml(file?.id ?? '')}" class="risk-${row.risk}" title="${escapeHtml(row.path)}"><span class="risk-pill risk-${row.risk}">${row.risk}</span> <b>${escapeHtml(row.path.split('/').pop())}</b> <span class="hint">${escapeHtml(model.catLabel?.[file?.category] ?? file?.category ?? '')}</span><ul>${(row.findings ?? []).map((/** @type {any} */ finding) => `<li><span class="risk-pill risk-${finding.severity}">${finding.severity[0].toUpperCase()}</span> <b>${escapeHtml(finding.title)}</b>${finding.runs?.length ? ` <span class="hint">${linesLabel({ start: finding.runs[0][0], end: finding.runs[0][1] }, finding.side)}</span>` : ''}<div class="hint">${escapeHtml(finding.risk)}</div></li>`).join('')}</ul></li>`
     })
     .join('')}</ol>`
   if (result.skipped?.length)
-    h += `<details class="skipped"><summary>${result.skipped.length} file${result.skipped.length > 1 ? 's' : ''} not analysed</summary><ul>${result.skipped.map((/** @type {any} */ s) => `<li><code>${esc(s.path)}</code> <span class="hint">${esc(s.why)}</span></li>`).join('')}</ul></details>`
+    html += `<details class="skipped"><summary>${result.skipped.length} file${result.skipped.length > 1 ? 's' : ''} not analysed</summary><ul>${result.skipped.map((/** @type {any} */ skipped) => `<li><code>${escapeHtml(skipped.path)}</code> <span class="hint">${escapeHtml(skipped.why)}</span></li>`).join('')}</ul></details>`
   if (result.failed?.length)
-    h += `<div class="note err-note">${result.failed.length} part${result.failed.length > 1 ? 's' : ''} failed (${esc(result.failed[0].error)}); ${result.failed.reduce((/** @type {number} */ n, /** @type {any} */ x) => n + x.files.length, 0)} files have no rating. Re-run to try again.</div>`
-  return h
+    html += `<div class="note err-note">${result.failed.length} part${result.failed.length > 1 ? 's' : ''} failed (${escapeHtml(result.failed[0].error)}); ${result.failed.reduce((/** @type {number} */ failure, /** @type {any} */ part) => failure + part.files.length, 0)} files have no rating. Re-run to try again.</div>`
+  return html
 }
 
 // ---------- sticky selection in the map ----------
 /**
  * The map's selection after an event. A click on a node selects it; a click on the background
  * (not the end of a drag) or Escape clears it; drags, zoom and hovers keep it.
- * @param {string|null} sel
- * @param {{type:'node', id:string}|{type:'background', moved?:boolean}|{type:'escape'}|{type:'drag'}|{type:'zoom'}|{type:'hover', id:string|null}} ev
+ * @param {string|null} selection
+ * @param {{type:'node', id:string}|{type:'background', moved?:boolean}|{type:'escape'}|{type:'drag'}|{type:'zoom'}|{type:'hover', id:string|null}} event
  */
-export function nextSelection(sel, ev) {
-  if (ev.type === 'node') return ev.id
-  if (ev.type === 'background') return ev.moved ? sel : null
-  if (ev.type === 'escape') return null
-  return sel
+export function nextSelection(selection, event) {
+  if (event.type === 'node') return event.id
+  if (event.type === 'background') return event.moved ? selection : null
+  if (event.type === 'escape') return null
+  return selection
 }
 
 /**
@@ -402,27 +423,27 @@ export function focusSet(layout, edges, id) {
   /** @type {Set<string>} */
   const boxes = new Set()
   if (!id) return { nodes, edgeIdx, boxes, active: null }
-  const mark = (/** @type {string} */ n) => {
-    if (layout.pos.has(n)) nodes.add(n)
+  const mark = (/** @type {string} */ nodeId) => {
+    if (layout.pos.has(nodeId)) nodes.add(nodeId)
     else {
-      const a = layout.anchors.get(n)
-      if (a) boxes.add(a.id)
+      const anchor = layout.anchors.get(nodeId)
+      if (anchor) boxes.add(anchor.id)
     }
   }
   mark(id)
-  edges.forEach((e, k) => {
-    if (!e.ends.includes(id)) return
-    edgeIdx.add(k)
-    for (const n of e.ends) mark(n)
+  edges.forEach((edge, edgeIndex) => {
+    if (!edge.ends.includes(id)) return
+    edgeIdx.add(edgeIndex)
+    for (const nodeId of edge.ends) mark(nodeId)
   })
   return { nodes, edgeIdx, boxes, active: id }
 }
 
 // ---------- Markdown (the GitLab / GitHub-flavoured basics), escaped first ----------
-/** @param {string} s */
-function inline(s) {
-  return s
-    .replace(/`([^`]+)`/g, (_, c) => `<code>${c}</code>`)
+/** @param {string} text */
+function inlineMarkdown(text) {
+  return text
+    .replace(/`([^`]+)`/g, (_, code) => `<code>${code}</code>`)
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
     .replace(/~~([^~]+)~~/g, '<s>$1</s>')
@@ -430,82 +451,82 @@ function inline(s) {
     .replace(/(^|\s)@([A-Za-z0-9_.-]+)/g, '$1<span class="mention">@$2</span>')
 }
 /** @param {string} text */
-export function md(text) {
-  const lines = esc(text ?? '').split('\n')
-  let h = ''
+export function markdownHtml(text) {
+  const lines = escapeHtml(text ?? '').split('\n')
+  let html = ''
   let i = 0
   while (i < lines.length) {
-    const l = lines[i]
-    const fence = /^```\s*([\w-]*)/.exec(l)
+    const line = lines[i]
+    const fence = /^```\s*([\w-]*)/.exec(line)
     if (fence) {
       const body = []
       i++
       while (i < lines.length && !/^```/.test(lines[i])) body.push(lines[i++])
       i++
       const kind = fence[1].startsWith('suggestion') ? ' class="suggestion" title="Suggested change"' : ''
-      h += `<pre${kind}><code>${body.join('\n')}</code></pre>`
+      html += `<pre${kind}><code>${body.join('\n')}</code></pre>`
       continue
     }
-    if (/^\s*[-*] /.test(l)) {
+    if (/^\s*[-*] /.test(line)) {
       const items = []
       while (i < lines.length && /^\s*[-*] /.test(lines[i]))
         items.push(lines[i++].replace(/^\s*[-*] (\[[ x]\] )?/, (_, box) => (box ? (box.includes('x') ? '☑ ' : '☐ ') : '')))
-      h += `<ul>${items.map((x) => `<li>${inline(x)}</li>`).join('')}</ul>`
+      html += `<ul>${items.map((item) => `<li>${inlineMarkdown(item)}</li>`).join('')}</ul>`
       continue
     }
-    if (/^\s*\d+\. /.test(l)) {
+    if (/^\s*\d+\. /.test(line)) {
       const items = []
       while (i < lines.length && /^\s*\d+\. /.test(lines[i])) items.push(lines[i++].replace(/^\s*\d+\. /, ''))
-      h += `<ol>${items.map((x) => `<li>${inline(x)}</li>`).join('')}</ol>`
+      html += `<ol>${items.map((item) => `<li>${inlineMarkdown(item)}</li>`).join('')}</ol>`
       continue
     }
-    const hd = /^(#{1,4}) (.*)/.exec(l)
-    if (hd) {
-      h += `<div class="md-h md-h${hd[1].length}">${inline(hd[2])}</div>`
+    const match = /^(#{1,4}) (.*)/.exec(line)
+    if (match) {
+      html += `<div class="md-h md-h${match[1].length}">${inlineMarkdown(match[2])}</div>`
       i++
       continue
     }
-    if (/^&gt; ?/.test(l)) {
-      const q = []
-      while (i < lines.length && /^&gt; ?/.test(lines[i])) q.push(lines[i++].replace(/^&gt; ?/, ''))
-      h += `<blockquote>${q.map(inline).join('<br>')}</blockquote>`
+    if (/^&gt; ?/.test(line)) {
+      const quoted = []
+      while (i < lines.length && /^&gt; ?/.test(lines[i])) quoted.push(lines[i++].replace(/^&gt; ?/, ''))
+      html += `<blockquote>${quoted.map(inlineMarkdown).join('<br>')}</blockquote>`
       continue
     }
-    if (!l.trim()) {
+    if (!line.trim()) {
       i++
       continue
     }
     const para = []
     while (i < lines.length && lines[i].trim() && !/^```|^\s*[-*] |^\s*\d+\. |^#{1,4} |^&gt;/.test(lines[i])) para.push(lines[i++])
-    h += `<p>${para.map(inline).join('<br>')}</p>`
+    html += `<p>${para.map(inlineMarkdown).join('<br>')}</p>`
   }
-  return h
+  return html
 }
 
 // ---------- thread / draft HTML ----------
 /** @param {string} iso */
 const when = (iso) => {
-  const d = new Date(iso)
-  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 16).replace('T', ' ')
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 16).replace('T', ' ')
 }
 
-/** One thread with reply / resolve buttons (GitHub conversation comments: neither). @param {any} d @param {{drafts?: any[]}} [extra] */
-export function threadHtml(d, extra = {}) {
-  const replies = (extra.drafts ?? []).filter((x) => x.replyTo === d.id)
-  return `<div class="thread ${d.resolved ? 'resolved' : 'open'}" data-thread="${esc(d.id)}">
-<div class="th-head">${d.resolvable ? `<span class="badge ${d.resolved ? 'ok' : 'warn'}">${d.resolved ? 'resolved' : 'open'}</span>` : ''}${d.outdated ? ' <span class="badge" title="Written on an older version of the MR">outdated</span>' : ''} <span class="hint">${d.notes.length} comment${d.notes.length > 1 ? 's' : ''}</span><span class="grow"></span>${
-    d.resolvable
-      ? `<button class="small" data-resolve="${esc(d.id)}" data-to="${d.resolved ? '0' : '1'}">${d.resolved ? 'Reopen' : 'Resolve'}</button>`
+/** One thread with reply / resolve buttons (GitHub conversation comments: neither). @param {any} discussion @param {{drafts?: any[]}} [extra] */
+export function threadHtml(discussion, extra = {}) {
+  const replies = (extra.drafts ?? []).filter((draft) => draft.replyTo === discussion.id)
+  return `<div class="thread ${discussion.resolved ? 'resolved' : 'open'}" data-thread="${escapeHtml(discussion.id)}">
+<div class="th-head">${discussion.resolvable ? `<span class="badge ${discussion.resolved ? 'ok' : 'warn'}">${discussion.resolved ? 'resolved' : 'open'}</span>` : ''}${discussion.outdated ? ' <span class="badge" title="Written on an older version of the MR">outdated</span>' : ''} <span class="hint">${discussion.notes.length} comment${discussion.notes.length > 1 ? 's' : ''}</span><span class="grow"></span>${
+    discussion.resolvable
+      ? `<button class="small" data-resolve="${escapeHtml(discussion.id)}" data-to="${discussion.resolved ? '0' : '1'}">${discussion.resolved ? 'Reopen' : 'Resolve'}</button>`
       : ''
-  }${d.canReply === false ? '' : `<button class="small" data-reply="${esc(d.id)}">Reply</button>`}</div>
-${d.notes.map((/** @type {any} */ n) => `<div class="note-item"><div class="note-meta"><b>${esc(n.authorName ?? n.author ?? '?')}</b> <span class="hint">@${esc(n.author ?? '')} · ${esc(when(n.createdAt))}</span></div><div class="md">${md(n.body)}</div></div>`).join('')}
-${replies.map((r) => draftHtml(r)).join('')}
+  }${discussion.canReply === false ? '' : `<button class="small" data-reply="${escapeHtml(discussion.id)}">Reply</button>`}</div>
+${discussion.notes.map((/** @type {any} */ note) => `<div class="note-item"><div class="note-meta"><b>${escapeHtml(note.authorName ?? note.author ?? '?')}</b> <span class="hint">@${escapeHtml(note.author ?? '')} · ${escapeHtml(when(note.createdAt))}</span></div><div class="md">${markdownHtml(note.body)}</div></div>`).join('')}
+${replies.map((reply) => draftHtml(reply)).join('')}
 </div>`
 }
 
-/** A draft note (only its author sees it until the review is submitted). @param {any} d */
-export function draftHtml(d) {
-  return `<div class="draft" data-draft="${d.id}"><div class="th-head"><span class="badge draft-badge">draft</span>${d.resolveDiscussion ? ' <span class="hint">resolves the thread</span>' : ''}<span class="grow"></span><button class="small" data-edit-draft="${d.id}">Edit</button><button class="small" data-del-draft="${d.id}">Delete</button></div><div class="md">${md(d.note)}</div></div>`
+/** A draft note (only its author sees it until the review is submitted). @param {any} draft */
+export function draftHtml(draft) {
+  return `<div class="draft" data-draft="${draft.id}"><div class="th-head"><span class="badge draft-badge">draft</span>${draft.resolveDiscussion ? ' <span class="hint">resolves the thread</span>' : ''}<span class="grow"></span><button class="small" data-edit-draft="${draft.id}">Edit</button><button class="small" data-del-draft="${draft.id}">Delete</button></div><div class="md">${markdownHtml(draft.note)}</div></div>`
 }
 
 /**
@@ -519,19 +540,19 @@ export function submitEventHtml(events) {
     APPROVE: 'Approve the pull request',
     REQUEST_CHANGES: 'Request changes (needs a general comment)'
   })
-  return `<fieldset class="submit-event"><legend>Submit as</legend>${events.map((e) => `<label class="chk"><input type="radio" name="reviewEvent" value="${esc(e)}" ${e === 'COMMENT' ? 'checked' : ''} /> ${esc(label[e] ?? e)}</label>`).join('')}</fieldset>`
+  return `<fieldset class="submit-event"><legend>Submit as</legend>${events.map((event) => `<label class="chk"><input type="radio" name="reviewEvent" value="${escapeHtml(event)}" ${event === 'COMMENT' ? 'checked' : ''} /> ${escapeHtml(label[event] ?? event)}</label>`).join('')}</fieldset>`
 }
 
 /**
  * The comment box. `target` says where the comment goes (shown above the text).
- * @param {{label:string, text?:string, editing?:boolean, reply?:boolean, error?:string, warning?:string, busy?:boolean}} o
+ * @param {{label:string, text?:string, editing?:boolean, reply?:boolean, error?:string, warning?:string, busy?:boolean}} options
  */
-export function composerHtml(o) {
+export function composerHtml(options) {
   return `<div class="composer" data-composer>
-<div class="cm-head"><b>${esc(o.label)}</b><span class="grow"></span><span class="cm-tabs"><button class="small sel" data-cm-tab="write">Write</button><button class="small" data-cm-tab="preview">Preview</button></span></div>
-<textarea data-cm-text rows="4" placeholder="Comment (Markdown). Saved as a draft: only you see it until you submit the review.">${esc(o.text ?? '')}</textarea>
+<div class="cm-head"><b>${escapeHtml(options.label)}</b><span class="grow"></span><span class="cm-tabs"><button class="small sel" data-cm-tab="write">Write</button><button class="small" data-cm-tab="preview">Preview</button></span></div>
+<textarea data-cm-text rows="4" placeholder="Comment (Markdown). Saved as a draft: only you see it until you submit the review.">${escapeHtml(options.text ?? '')}</textarea>
 <div class="md cm-preview" data-cm-preview hidden></div>
-${o.error ? `<div class="cm-err">${esc(o.error)}</div>` : ''}${o.warning ? `<div class="cm-warn">${esc(o.warning)}</div>` : ''}
-<div class="cm-actions">${o.reply ? '<label class="chk inline"><input type="checkbox" data-cm-resolve /> Resolve the thread when published</label>' : ''}<span class="grow"></span><button data-cm-cancel>Cancel</button><button class="primary" data-cm-save ${o.busy ? 'disabled' : ''}>${o.editing ? 'Save draft' : 'Add to review'}</button></div>
+${options.error ? `<div class="cm-err">${escapeHtml(options.error)}</div>` : ''}${options.warning ? `<div class="cm-warn">${escapeHtml(options.warning)}</div>` : ''}
+<div class="cm-actions">${options.reply ? '<label class="chk inline"><input type="checkbox" data-cm-resolve /> Resolve the thread when published</label>' : ''}<span class="grow"></span><button data-cm-cancel>Cancel</button><button class="primary" data-cm-save ${options.busy ? 'disabled' : ''}>${options.editing ? 'Save draft' : 'Add to review'}</button></div>
 </div>`
 }

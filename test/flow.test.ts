@@ -332,7 +332,7 @@ test('diff chain: entry point -> changed -> externals; stops at infrastructure; 
       assert.ok(names(chain).includes(want), `${want} in ${names(chain).join(', ')}`)
     assert.ok(!names(chain).includes('listOrders'), 'another caller of the logger is not on the chain: it stops at infrastructure')
     assert.ok(!names(chain).includes('finds an order'), 'tests are off by default')
-    assert.ok(!names(chain).includes('oldHelper') || M.N[M.changed.find((i) => M.N[i].n === 'oldHelper')!].d === 'deleted')
+    assert.ok(!names(chain).includes('oldHelper') || M.nodes[M.changed.find((i) => M.nodes[i].n === 'oldHelper')!].d === 'deleted')
     st.depth = 1
     const near = names(FL.diffChain(M, st))
     assert.ok(near.includes('GetOrderHandler.handle') && !near.includes('handler'), 'depth 1: direct callers only')
@@ -340,7 +340,7 @@ test('diff chain: entry point -> changed -> externals; stops at infrastructure; 
     st.tests = true
     assert.ok(names(FL.diffChain(M, st)).includes('finds an order'))
     st.tests = false
-    st.hidden.add(`n:${M.N.findIndex((_, i) => FL.fullName(M, i) === 'GetOrderHandler.handle')}`)
+    st.hidden.add(`n:${M.nodes.findIndex((_, i) => FL.fullName(M, i) === 'GetOrderHandler.handle')}`)
     assert.ok(!names(FL.diffChain(M, st)).includes('handler'), 'a hidden function cuts the chain')
     st.hidden.clear()
     // hide (default) draws only the chain; fade draws all and flags the chain
@@ -355,7 +355,7 @@ test('diff chain: entry point -> changed -> externals; stops at infrastructure; 
     st.view = 'all'
     assert.ok(FL.buildScene(M, st).vis.size > hide.vis.size)
     // isolate: one function's neighbourhood
-    const hnd = M.N.findIndex((_, i) => FL.fullName(M, i) === 'GetOrderHandler.handle')
+    const hnd = M.nodes.findIndex((_, i) => FL.fullName(M, i) === 'GetOrderHandler.handle')
     assert.deepEqual(names(FL.neighbourhood(M, [hnd], 1, st)), [
       'EmailNotifier.constructor',
       'GetOrderHandler.handle',
@@ -391,10 +391,10 @@ test('layout and panel: layer columns, file cards, class headers, edges, collaps
     )
     assert.ok(col('L:other'), 'models, DI and infra in Other')
     // a file card holds its functions; methods sit under their class header
-    const fileOf = (p: string) => `F:${M.F.findIndex((f) => f.p.endsWith(p))}`
+    const fileOf = (p: string) => `F:${M.files.findIndex((f) => f.p.endsWith(p))}`
     const svc = L.boxes.find((b: any) => b.id === fileOf('order.service.ts'))
     const cls = L.boxes.find((b: any) => b.kind === 'class' && b.label === 'OrderService')
-    const find = L.rows.find((r: any) => r.id === `n:${M.N.findIndex((_, i) => FL.fullName(M, i) === 'OrderService.find')}`)
+    const find = L.rows.find((r: any) => r.id === `n:${M.nodes.findIndex((_, i) => FL.fullName(M, i) === 'OrderService.find')}`)
     assert.ok(cls && svc && find)
     const inside = (a: any, b: any) => a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w + 0.01 && a.y + a.h <= b.y + b.h + 0.01
     assert.ok(inside(cls, svc) && inside(find, cls), 'row in class in file card')
