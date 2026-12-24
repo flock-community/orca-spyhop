@@ -320,7 +320,8 @@ orca plugin dev load . --json     # load this folder in Orca (approve the access
   branch comparison without comments. Local workspaces only (no SSH / WSL hosts).
 - Symbols and imports cover TypeScript; HTML, SCSS, JSON and YAML show line counts and diffs.
   Workspace packages are read at the head commit only.
-- Uncommitted changes are not part of the branch comparison.
+- Uncommitted changes are not part of the branch comparison; commit or stash them to see them.
+- (Test line for the Spyhop write check; this PR is not meant to be merged.)
 - GitLab threads written on an older version are placed by their line number and marked
   "outdated"; GitLab's own mapping of outdated positions is not reproduced. A comment range stays inside one
   hunk; binary files take no line comments.

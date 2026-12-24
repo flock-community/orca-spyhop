@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// A made-up demo repository for screenshots and manual checks: "bookshelf", a small Angular / Nx
+// A made-up demo repository for screenshots, manual checks and demos: "bookshelf", a small Angular / Nx
+// (test comment for the Spyhop write check)
 // app on a fictional GitLab (gitlab.example.com/acme/bookshelf), with a base on master and a feature
 // branch whose MR !42 touches models, store, UI, routes, translations, e2e, config and dependencies,
 // so every map column and most change-kind tags show. `demoGitlab()` answers the GET calls the
