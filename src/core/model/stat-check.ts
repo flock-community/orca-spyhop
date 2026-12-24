@@ -2,15 +2,18 @@
 // Verifies the parsed diff against `git diff --shortstat` and each file's hunks against its numstat.
 
 /** Totals of the files and the check result; a file whose hunks disagree with numstat goes to `unclassified`. */
-export function checkTotals(files, shortstat, unclassified) {
-  // ---------- verification against git diff --stat ----------
+export function checkTotals(
+  files: any[],
+  shortstat: string,
+  unclassified: { file: string; what: string }[]
+): { totals: { files: number; add: number; del: number }; statCheck: { shortstat: string; ok: boolean; hunks?: boolean } } {
   const totals = {
     files: files.length,
     add: files.reduce((sum, file) => sum + file.add, 0),
     del: files.reduce((sum, file) => sum + file.del, 0)
   }
   const shortstatMatch = /(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?/.exec(shortstat)
-  const statCheck = {
+  const statCheck: { shortstat: string; ok: boolean; hunks?: boolean } = {
     shortstat,
     ok:
       !!shortstatMatch &&

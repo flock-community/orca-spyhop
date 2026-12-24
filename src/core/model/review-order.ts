@@ -3,8 +3,11 @@
 // styles, translations, tests; within a step, a file's dependencies before the file.
 
 /** Sets `order` (1-based) on every file. `columnWeight` is each layout column's rank. */
-export function assignReviewOrder(files, edges, columnWeight) {
-  // ---------- review order ----------
+export function assignReviewOrder(
+  files: any[],
+  edges: { from: string; to: string; kind: string }[],
+  columnWeight: Record<string, number>
+): void {
   const reviewRank = (file) => {
     if (file.test) return 90
     if (file.lang === 'md') return 95

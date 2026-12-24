@@ -2,7 +2,7 @@
 // Comparing the symbols of a file's base and head versions, and spotting symbols that moved files.
 
 /** Members of a symbol's base and head versions, each added, removed, type-changed, body-changed or unchanged. */
-export function diffMembers(baseMembers = [], headMembers = []) {
+export function diffMembers(baseMembers: any[] = [], headMembers: any[] = []): any[] {
   const baseByName = new Map(baseMembers.map((member) => [member.name, member]))
   const headByName = new Map(headMembers.map((member) => [member.name, member]))
   const out = []
@@ -31,7 +31,7 @@ export function diffMembers(baseMembers = [], headMembers = []) {
 }
 
 /** Symbols of the head and the base, each with its status, member changes and metadata changes. */
-export function diffSymbols(baseAnalysis, headAnalysis) {
+export function diffSymbols(baseAnalysis: { symbols: any[] } | null, headAnalysis: { symbols: any[] } | null): any[] {
   const baseByName = new Map((baseAnalysis?.symbols ?? []).map((symbol) => [symbol.name, symbol]))
   const headByName = new Map((headAnalysis?.symbols ?? []).map((symbol) => [symbol.name, symbol]))
   const symbolChanges = []
@@ -53,7 +53,7 @@ export function diffSymbols(baseAnalysis, headAnalysis) {
       exported: symbol.exported,
       meta: symbol.meta ?? {},
       metaChanges,
-      members: status === 'added' ? members : members,
+      members,
       headRange: symbol.range,
       baseRange: baseSymbol?.range
     })
@@ -75,7 +75,7 @@ export function diffSymbols(baseAnalysis, headAnalysis) {
 }
 
 /** A symbol removed from one file and added to another (same name) gets `meta.movedTo` / `movedFrom`. */
-export function markMovedSymbols(files) {
+export function markMovedSymbols(files: any[]): void {
   for (const file of files)
     for (const symbol of file.symbols) {
       if (symbol.status !== 'removed' && symbol.status !== 'added') continue
