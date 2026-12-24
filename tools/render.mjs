@@ -6,7 +6,7 @@
 //
 // Usage: node tools/render.mjs --demo | --workspace <dir> [--mr <iid>] [--label name] [--out dir] [--theme light|dark]
 //          [--branch] [--focus-tests] [--puppeteer <node_modules dir with puppeteer>] [--shots overview,narrow,file,symbol,dark]
-//          [--review] [--select] [--risk mock|real] [--risk-out <file.json>] [--resize] [--tags] [--popout] [--tab] [--panel-doc] [--ws-fail]
+//          [--review] [--select] [--risk mock|real|show] [--risk-out <file.json>] [--risk-file <path part>] [--risk-split] [--cache-from <dir>] [--plugin <dir>] [--resize] [--tags] [--popout] [--tab] [--panel-doc] [--ws-fail]
 // --demo builds the made-up demo repository of tools/demo-repo.mjs in a temp folder and answers
 // GitLab from its mock MR !42 (no network, no real workspaces listed); without it the stand-in host
 // lists Orca's real workspaces (`orca worktree list`) and GitLab GETs go to glab.
@@ -23,7 +23,9 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const pluginDir = path.resolve(here, '..')
+const argv0 = process.argv.slice(2)
+const pi = argv0.indexOf('--plugin')
+const pluginDir = pi >= 0 ? path.resolve(argv0[pi + 1]) : path.resolve(here, '..')
 const argv = process.argv.slice(2)
 const opt = (n, d) => {
   const i = argv.indexOf(`--${n}`)
@@ -46,6 +48,8 @@ fs.mkdirSync(outDir, { recursive: true })
 // ---------- the real worker behind a stand-in host ----------
 const worker = await import(pathToFileURL(path.join(pluginDir, 'src', 'worker.ts')).href)
 worker.deps.cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-harness-'))
+// --cache-from <dir>: start from a copy of a real cache (models and risk results), never the original
+if (argv0.includes('--cache-from')) fs.cpSync(path.resolve(argv0[argv0.indexOf('--cache-from') + 1]), worker.deps.cacheDir, { recursive: true })
 const { makeRun } = await import(pathToFileURL(path.join(pluginDir, 'src', 'core', 'exec.ts')).href)
 // ---------- GitLab writes never leave this process ----------
 const realRun = makeRun()
@@ -107,10 +111,10 @@ if (riskMode === 'mock') {
     const asked = /## FILES TO RATE\n([\s\S]*?)\n\n## Diffs/.exec(stdin)[1].split('\n').map((l) => l.replace(/^- /, ''))
     const firstLine = (p) => Number(new RegExp(`### FILE ${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s\\S]*?\\n\\+(\\d+)\\|`).exec(stdin)?.[1] ?? 0)
     if (demo) {
-      const files = asked.map((p) => ({ path: p, ...(DEMO_RISK.files[p] ?? { risk: 'low', reasons: [{ text: 'Small, self-contained change.', lines: [], side: 'new', kind: 'other' }] }) }))
+      const files = asked.map((p) => ({ path: p, ...(DEMO_RISK.files[p] ?? { risk: 'low', findings: [] }) }))
       return JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, structured_output: { summary: DEMO_RISK.summary, files } })
     }
-    const files = asked.map((p, i) => ({ path: p, risk: i % 5 === 0 ? 'high' : i % 3 === 0 ? 'medium' : 'low', reasons: [{ text: `Mock reason for ${p.split('/').pop()}: check the changed condition.`, lines: firstLine(p) ? [firstLine(p)] : [], side: 'new', kind: 'logic' }] }))
+    const files = asked.map((p, i) => ({ path: p, risk: i % 5 === 0 ? 'high' : i % 3 === 0 ? 'medium' : 'low', findings: [{ severity: i % 5 === 0 ? 'high' : i % 3 === 0 ? 'medium' : 'low', lines: firstLine(p) ? { start: firstLine(p), end: firstLine(p) + 2, side: 'new' } : null, title: `Mock finding in ${p.split('/').pop()}`, risk: 'The changed condition may break callers.', why: 'The condition changed.', check: 'Check the callers.', confidence: 'medium', kind: 'logic' }] }))
     return JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, structured_output: { summary: 'Mock summary: the store and API changes carry the most risk.', files } })
   }
 }
@@ -660,15 +664,18 @@ try {
     await wait(200)
     result.riskBtnHit = await page.evaluate(() => { const r = document.querySelector('#riskBtn').getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e?.id || e?.className || e?.tagName })
     await page.click('#riskBtn')
+    if (riskMode === 'show') await page.waitForFunction(() => window.__spyhop.S.risk, { timeout: 60000 })
     result.riskDebug = await page.evaluate(() => { const b = document.querySelector('#riskRun'); const r = b.getBoundingClientRect(); return { r: [r.x, r.y, r.width, r.height], pageHidden: b.closest('.tabpage').hidden, side: document.querySelector('#app').className, modal: document.querySelector('#modal').hidden } })
+    const t0 = Date.now()
+    if (riskMode !== 'show') {
     await page.waitForFunction(() => !document.querySelector('#riskRun').disabled, { timeout: 30000 })
     await page.click('#riskRun')
     await page.waitForSelector('#modal:not([hidden])')
     await wait(150)
     result.riskConfirm = await page.$eval('#modalBody', (e) => e.innerText.slice(0, 800))
     await shot('risk-confirm')
-    const t0 = Date.now()
     await page.click('#modalOk')
+    }
     await page.waitForFunction(() => window.__spyhop.S.riskRunning, { timeout: 30000 }).catch(() => {})
     await wait(1500)
     await shot('risk-progress')
@@ -677,21 +684,31 @@ try {
     const r = await page.evaluate(() => ({ risk: window.__spyhop.S.risk, error: window.__spyhop.S.riskError }))
     result.riskError = r.error
     if (r.risk) {
-      result.risk = { model: r.risk.model, ms: r.risk.ms, chunks: r.risk.chunks, costUsd: r.risk.costUsd, skipped: r.risk.skipped.length, failed: r.risk.failed, summary: r.risk.summary, files: r.risk.files.map((f) => `${f.risk.toUpperCase().padEnd(6)} ${f.path} — ${f.reasons.map((x) => x.text + (x.lines.length ? ` [${x.side === 'old' ? 'old ' : ''}L${x.lines.join(',')}]` : '')).join(' | ')}`) }
+      result.risk = { model: r.risk.model, ms: r.risk.ms, chunks: r.risk.chunks, costUsd: r.risk.costUsd, skipped: r.risk.skipped.length, failed: r.risk.failed, summary: r.risk.summary, files: r.risk.files.map((f) => `${f.risk.toUpperCase().padEnd(6)} ${f.path} — ${(f.findings ?? f.reasons ?? []).map((x) => x.title ? `[${x.severity}] ${x.title}${x.lines ? ` (${x.lines.side === 'old' ? 'old ' : ''}L${x.lines.start}-${x.lines.end})` : ''}: ${x.risk} Check: ${x.check}` : x.text).join(' | ')}`) }
       const ro = opt('risk-out', null)
       if (ro) fs.writeFileSync(ro, JSON.stringify(r.risk, null, 1))
       await page.click('#fit')
       await wait(200)
       await shot('risk-map')
       // a high (or medium) file's drawer with its reasons and markers, then "Make comment"
-      const hot = r.risk.files.find((f) => f.risk === 'high' && f.reasons.some((x) => x.lines.length)) ?? r.risk.files.find((f) => f.risk !== 'low') ?? r.risk.files[0]
+      const want = opt('risk-file', null)
+      const hot = (want && r.risk.files.find((f) => f.path.includes(want))) || r.risk.files.find((f) => f.risk === 'high' && (f.findings ?? f.reasons ?? []).some((x) => x.lines?.start || x.lines?.length)) || r.risk.files.find((f) => f.risk !== 'low') || r.risk.files[0]
       const id = await page.evaluate((p) => window.__spyhop.S.m.files.find((f) => f.path === p)?.id, hot.path)
       await page.evaluate((x) => { window.__spyhop.select(x); window.__spyhop.openFile(x) }, id)
       await wait(250)
-      result.riskDrawer = await page.evaluate(() => ({ box: !!document.querySelector('#pBody .risk-box'), markers: document.querySelectorAll('#pBody .risk-mark').length, notes: document.querySelectorAll('#pBody .risk-note').length }))
+      result.riskDrawer = await page.evaluate(() => ({ file: document.querySelector('#pTitle b')?.textContent, box: !!document.querySelector('#pBody .risk-box'), markers: document.querySelectorAll('#pBody .risk-mark, #pBody td.risk-mark').length, notes: document.querySelectorAll('#pBody .risk-note, #pBody .finding').length, texts: [...document.querySelectorAll('#pBody .risk-note, #pBody .finding')].map((e) => e.innerText.replace(/\s+/g, ' ').slice(0, 160)) }))
       await shot('risk-file')
+      if (argv.includes('--risk-split')) {
+        await page.click('#vSplit')
+        await wait(300)
+        const firstBox = await page.$('#pBody .risk-note, #pBody .finding')
+        if (firstBox) await firstBox.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+        await wait(200)
+        await shot('risk-file-split')
+        await page.click('#vUnified')
+      }
       if (argv.includes('--review')) {
-        await page.click('#pBody .risk-box [data-risk-comment]')
+        await page.click('#pBody [data-risk-comment]')
         await wait(200)
         result.riskComment = await page.$eval('[data-composer] textarea', (t) => t.value).catch(() => null)
         await shot('risk-comment')

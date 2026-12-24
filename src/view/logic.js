@@ -240,7 +240,7 @@ export const rangeKeep = (hr, br) => (/** @type {any[]} */ l) =>
  * @param {any} f @param {((l:any[]) => boolean)|null} keep
  * `opts.chip(h, i)` puts change-kind chips at the start of a line, `opts.gut(h, i)` a class on its
  * gutter cell (the coloured bar), and `opts.collapse(h)` replaces a whole hunk by one row of HTML.
- * @param {{view?: 'unified'|'split', after?: (h:number, i:number) => string, cls?: (h:number, i:number) => string, chip?: (h:number, i:number) => string, gut?: (h:number, i:number) => string, collapse?: (h:number) => string|null}} [opts]
+ * @param {{view?: 'unified'|'split', after?: (h:number, i:number) => string|{full?:string,left?:string,right?:string}, cls?: (h:number, i:number) => string, chip?: (h:number, i:number) => string, gut?: (h:number, i:number) => string, collapse?: (h:number) => string|null}} [opts]
  */
 export function diffTable(f, keep, opts = {}) {
   const split = opts.view === 'split'
@@ -277,9 +277,23 @@ export function diffTable(f, keep, opts = {}) {
       const w = l[0] === '+' || l[0] === '-' ? words(i) : null
       return chip(h, i) + (w ? R.wordHtml(w) : hl(l[3], f.lang))
     }
+    /** after(h, i) may give { full, left, right }: split view puts left / right on their own side */
     const extra = (/** @type {number[]} */ ...is) => {
-      const html = [...new Set(is)].map((i) => after(h, i)).join('')
-      return html ? `<tr class="extra"><td colspan="${cols}">${html}</td></tr>` : ''
+      let full = ''
+      let left = ''
+      let right = ''
+      for (const i of new Set(is)) {
+        const x = /** @type {any} */ (after(h, i))
+        if (typeof x === 'string') full += x
+        else if (x) {
+          full += x.full ?? ''
+          left += x.left ?? ''
+          right += x.right ?? ''
+        }
+      }
+      let out = full ? `<tr class="extra"><td colspan="${cols}">${full}</td></tr>` : ''
+      if (left || right) out += split ? `<tr class="extra side"><td colspan="2">${left}</td><td class="mid"></td><td colspan="2">${right}</td></tr>` : `<tr class="extra"><td colspan="${cols}">${left}${right}</td></tr>`
+      return out
     }
     if (!split) {
       let prev = null

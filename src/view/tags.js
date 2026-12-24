@@ -1,7 +1,7 @@
 // @ts-check
 // Change kinds in the panel: labels and colours, AI "logic" tags merged from a risk run, where tags
 // sit on diff lines, which hunks collapse, the per-tag filter and counts. Pure: tested in Node.
-import { lineIndex } from './review.js'
+import { lineIndex, normalizeRisk } from './review.js'
 
 /** id → short chip label, name, description. Colours are CSS variables --t-<id>. */
 export const TAGS = /** @type {const} */ ([
@@ -32,15 +32,19 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => /** @type {Record<
 export function effectiveTags(f, fileRisk) {
   const base = f?.tags ?? { blocks: [], fileTags: [] }
   const blocks = base.blocks.map((/** @type {any} */ b) => ({ ...b, tags: [...b.tags] }))
-  if (fileRisk?.reasons?.length && blocks.length) {
+  // findings of kind "logic" (older results: reasons) add AI logic tags to the blocks of their lines
+  const fr = fileRisk && (fileRisk.findings ? fileRisk : normalizeRisk({ files: [fileRisk] }).files[0])
+  if (fr?.findings?.length && blocks.length) {
     const idx = lineIndex(f)
-    for (const r of fileRisk.reasons) {
-      if (r.kind !== 'logic') continue
-      for (const n of r.lines ?? []) {
-        const at = idx.get(`${r.side === 'old' ? 'o' : 'n'}:${n}`)
-        const b = at && blocks.find((/** @type {any} */ x) => x.h === at.h && at.i >= x.from && at.i <= x.to)
-        if (b && !b.tags.some((/** @type {any} */ t) => t.source === 'ai' && t.why === r.text)) b.tags.push({ tag: 'logic', source: 'ai', why: r.text })
-      }
+    for (const x of fr.findings) {
+      if (x.kind !== 'logic') continue
+      const why = x.converted ? x.risk : `${x.title}: ${x.risk}`
+      for (const [a, b] of x.runs ?? [])
+        for (let n = a; n <= b && n - a < 400; n++) {
+          const at = idx.get(`${x.side === 'old' ? 'o' : 'n'}:${n}`)
+          const blk = at && blocks.find((/** @type {any} */ q) => q.h === at.h && at.i >= q.from && at.i <= q.to)
+          if (blk && !blk.tags.some((/** @type {any} */ t) => t.source === 'ai' && t.why === why)) blk.tags.push({ tag: 'logic', source: 'ai', why })
+        }
     }
   }
   return { blocks, fileTags: base.fileTags }

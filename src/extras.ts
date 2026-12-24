@@ -283,7 +283,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       const plan = planChunks(m, s)
       const job = jobs.get(rkey)
       return {
-        result: riskCache.get(rkey),
+        // the current format, else an older result for the same head and model (the panel converts it)
+        result: riskCache.get(rkey) ?? [2, 1].map((v) => riskCache.get(riskKey(m.mr?.projectPath ?? input.key.split('|')[0], m, s, v))).find(Boolean) ?? null,
         running: job ? job.progress : null,
         error: lastError.get(rkey) ?? null,
         plan: { files: plan.chunks.reduce((n, ch) => n + ch.length, 0), chunks: plan.chunks.length, chars: plan.chars, skipped: plan.skipped },

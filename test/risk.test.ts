@@ -32,7 +32,7 @@ function fakeModel(n = 6, linesEach = 20): ReviewModel {
 const settings = (over: Partial<RK.RiskSettings> = {}): RK.RiskSettings => ({ ...RK.DEFAULT_RISK_SETTINGS, ...over })
 const asked = (stdin: string) => /## FILES TO RATE\n([\s\S]*?)\n\n## Diffs/.exec(stdin)![1].split('\n').map((l) => l.replace(/^- /, ''))
 const good = (stdin: string, risk: RK.Risk = 'high') =>
-  JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.01, structured_output: { summary: 'Watch the API.', files: asked(stdin).map((p) => ({ path: p, risk, reasons: [{ text: `Because of ${p}`, lines: [3], side: 'new' }] })) } })
+  JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0.01, structured_output: { summary: 'Watch the API.', files: asked(stdin).map((p) => ({ path: p, risk, findings: [{ severity: risk, lines: { start: 3, end: 3, side: 'new' }, title: `Because of ${p}`, risk: 'It may break.', why: 'line 3', check: 'look at line 3', confidence: 'high', kind: 'logic' }] })) } })
 
 test('input: numbered diff with column, symbols and imports; lockfiles skipped; chunks by column within limits', () => {
   const m = fakeModel(7)
@@ -77,17 +77,40 @@ test('claude command: print mode, JSON output with a schema, no tools, no MCP, n
   assert.deepEqual(RK.riskSettingsFrom({ riskModel: '', riskEffort: 'default', riskMaxChars: 5, riskTimeoutSec: 99999 }), { ...RK.DEFAULT_RISK_SETTINGS, maxChars: 10_000, timeoutSec: 1800 })
 })
 
-test('output: validation keeps asked files, caps reasons, clean lines; claude result parsing', () => {
-  const v = RK.validateAnswer({ summary: ' s ', files: [{ path: 'a.ts', risk: 'high', reasons: [{ text: 'x', lines: [1, -2, 1.5, 'q'], side: 'old', kind: 'logic' }, { text: 'y' }, { text: 'z' }, { text: 'w' }] }, { path: 'other.ts', risk: 'low', reasons: [{ text: 'n' }] }] }, ['src/a.ts'])
+test('output: findings validated, ranges cleaned, one finding per distinct risk, file risk at least its worst finding; claude result parsing', () => {
+  const fd = (o: Record<string, unknown>) => ({ severity: 'medium', lines: { start: 52, end: 55, side: 'new' }, title: 't', risk: 'r', why: 'w', check: 'c', confidence: 'high', kind: 'logic', ...o })
+  const v = RK.validateAnswer({ summary: ' s ', files: [
+    { path: 'a.ts', risk: 'low', findings: [
+      fd({ severity: 'high', title: 'Maps Shelf done to finished', risk: 'Value must match the catalog-client ShelfStatus exactly; a mismatch causes upstream errors.' }),
+      fd({ severity: 'medium', lines: { start: 58, end: 60, side: 'new' }, title: 'Maps Shelf done to finished', risk: 'The value must match the catalog-client ShelfStatus exactly, a mismatch causes upstream errors.' }),
+      fd({ title: 'A very long title with many more words than eight words allowed here', lines: { start: 9, end: 3, side: 'old' }, confidence: 'sure', kind: 'nope' }),
+      fd({ title: 'Whole file', lines: null })
+    ] },
+    { path: 'other.ts', risk: 'low', findings: [] }] }, ['src/a.ts'])
   assert.equal(v.summary, 's')
   assert.equal(v.files.length, 1)
-  assert.equal(v.files[0].path, 'src/a.ts', 'a suffix match maps to the asked path')
-  assert.equal(v.files[0].reasons.length, 3)
-  assert.deepEqual(v.files[0].reasons[0], { text: 'x', lines: [1], side: 'old', kind: 'logic' })
-  assert.equal(v.files[0].reasons[1].kind, undefined, 'kind is optional on old answers')
+  const f = v.files[0]
+  assert.equal(f.path, 'src/a.ts')
+  assert.equal(f.risk, 'high', 'the file risk follows its worst finding')
+  assert.equal(f.findings!.length, 3, 'the near-identical Shelf findings merged')
+  assert.deepEqual(f.findings![0].lines, { start: 52, end: 60, side: 'new' }, 'merged into one wider range, highest severity kept')
+  assert.equal(f.findings![0].severity, 'high')
+  const odd = f.findings!.find((x) => x.title.startsWith('A very long'))!
+  assert.deepEqual(odd.lines, { start: 9, end: 9, side: 'old' }, 'end before start: one line')
+  assert.ok(odd.title.split(' ').length <= 10)
+  assert.equal(odd.confidence, 'medium')
+  assert.equal(odd.kind, undefined)
+  assert.equal(f.findings!.find((x) => x.title === 'Whole file')!.lines, null)
   assert.throws(() => RK.validateAnswer({ files: [] }, ['a']), /summary/)
-  assert.throws(() => RK.validateAnswer({ summary: '', files: [{ path: 'a', risk: 'huge', reasons: [{ text: 'x' }] }] }, ['a']), /bad risk/)
+  assert.throws(() => RK.validateAnswer({ summary: '', files: [{ path: 'a', risk: 'huge', findings: [] }] }, ['a']), /bad risk/)
+  assert.throws(() => RK.validateAnswer({ summary: '', files: [{ path: 'a', risk: 'low', findings: [fd({ title: '' })] }] }, ['a']), /no title/)
+  assert.throws(() => RK.validateAnswer({ summary: '', files: [{ path: 'a', risk: 'low' }] }, ['a']), /no findings list/)
   assert.throws(() => RK.validateAnswer({ summary: '', files: [] }, ['a']), /no file/)
+  // the schema asks for exactly these fields
+  const item = (RK.RISK_SCHEMA as any).properties.files.items.properties.findings.items
+  assert.deepEqual(item.required, ['severity', 'lines', 'title', 'risk', 'why', 'check', 'confidence', 'kind'])
+  assert.match(RK.SYSTEM_PROMPT, /one per DISTINCT risk/)
+  assert.match(RK.SYSTEM_PROMPT, /say exactly what to look up and where/)
   assert.deepEqual(RK.parseClaudeOutput('{"subtype":"success","result":"```json\\n{\\"summary\\":\\"s\\",\\"files\\":[]}\\n```"}').answer, { summary: 's', files: [] })
   assert.throws(() => RK.parseClaudeOutput('not json'), /did not print JSON/)
   assert.throws(() => RK.parseClaudeOutput('{"is_error":true,"subtype":"error_max_turns","result":"x"}'), /claude: x/)
@@ -101,7 +124,7 @@ test('analyse: good output, then bad JSON is retried once with the reason, twice
   const progress: string[] = []
   const r = await RK.analyse({ model: fakeModel(), mr: { title: 'T', description: '' }, settings: settings(), runner: async (_a, stdin) => good(stdin), signal: new AbortController().signal, key: 'k', onProgress: (p) => progress.push(`${p.done}/${p.total}`) })
   assert.equal(r.files.length, 5)
-  assert.ok(r.files.every((f) => f.risk === 'high' && f.reasons[0].lines[0] === 3))
+  assert.ok(r.files.every((f) => f.risk === 'high' && f.findings![0].lines!.start === 3))
   assert.equal(r.summary, 'Watch the API.')
   assert.equal(r.costUsd, 0.01)
   assert.deepEqual(r.skipped.map((s) => s.path), ['pnpm-lock.yaml'])
@@ -120,7 +143,7 @@ test('analyse: good output, then bad JSON is retried once with the reason, twice
   await assert.rejects(
     run(async () => {
       calls++
-      return '{"subtype":"success","structured_output":{"summary":"s","files":[{"path":"src/api/file0.ts","risk":"extreme","reasons":[{"text":"x"}]}]}}'
+      return '{"subtype":"success","structured_output":{"summary":"s","files":[{"path":"src/api/file0.ts","risk":"extreme","findings":[]}]}}'
     }),
     (e: any) => e.code === 'claude_bad_output' && /twice/.test(e.message)
   )
@@ -243,5 +266,21 @@ test('worker: mr.risk.run only on request, progress events, result cached per he
     main.deps.claude = null
     fx.dispose()
     fs.rmSync(cacheDir, { recursive: true, force: true })
+  }
+})
+
+test('older cached results stay readable: mr.risk.get falls back to the previous prompt format for the same head', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-oldrisk-'))
+  try {
+    const m = fakeModel()
+    const s = settings()
+    const cache = new RK.RiskCache(dir)
+    const old = { version: 2, key: RK.riskKey('g/p', m, s, 2), model: s.model, effort: '', head: m.refs.head, base: m.refs.base, ranAt: '', ms: 1, summary: 'old', files: [{ path: 'src/api/file0.ts', risk: 'high' as const, reasons: [{ text: 'Old reason.', lines: [3, 4], side: 'new' as const }] }], skipped: [], failed: [], chunks: 1, costUsd: null }
+    cache.set(old)
+    assert.equal(cache.get(RK.riskKey('g/p', m, s)), null, 'the current format is not there')
+    assert.equal(cache.get(RK.riskKey('g/p', m, s, 2))?.summary, 'old')
+    assert.notEqual(RK.riskKey('g/p', m, s), RK.riskKey('g/p', m, s, 2))
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })

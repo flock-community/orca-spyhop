@@ -398,20 +398,22 @@ export function demoGitlab(repo) {
 export const DEMO_RISK = {
   summary: 'Two changes deserve a close look: the long-read threshold in the store moved, and Book.author became authors[], which breaks every reader of the old field.',
   files: {
-    'libs/bookshelf/store/src/lib/reading-list.store.ts': { risk: 'high', reasons: [
-      { text: 'longReads now uses >= 400 instead of > 500 pages: books of 400 to 500 pages move into the long reads list.', lines: [11], side: 'new', kind: 'logic' },
-      { text: 'rate() returns silently on an invalid rating, so a wrong value from the UI is lost without a message.', lines: [22], side: 'new', kind: 'logic' }
+    'libs/bookshelf/store/src/lib/reading-list.store.ts': { risk: 'high', findings: [
+      { severity: 'high', lines: { start: 11, end: 12, side: 'new' }, title: 'Long-read threshold lowered to 400 pages', risk: 'Books of 400 to 500 pages now show up as long reads, and favourites use the same filter style.', why: 'The filter changed from b.pages > 500 to b.pages >= 400.', check: 'Confirm the new threshold in the ticket, and look at the longReads snapshot in reading-list.store.spec.ts.', confidence: 'high', kind: 'logic' },
+      { severity: 'medium', lines: { start: 21, end: 24, side: 'new' }, title: 'rate() drops invalid ratings silently', risk: 'A wrong value from the UI is lost without any message or log.', why: 'if (!isRating(rating)) return; has no else branch.', check: 'Check what RatingStarsComponent can emit, and whether the UI should show an error.', confidence: 'medium', kind: 'logic' }
     ] },
-    'libs/bookshelf/models/src/lib/book.model.ts': { risk: 'high', reasons: [
-      { text: 'Book.author is removed in favour of authors: string[]; stored books and API responses with the old field no longer type-check or render a byline.', lines: [6], side: 'new', kind: 'api' }
+    'libs/bookshelf/models/src/lib/book.model.ts': { risk: 'high', findings: [
+      { severity: 'high', lines: { start: 6, end: 6, side: 'new' }, title: 'Book.author replaced by authors[]', risk: 'Stored books and API responses that still send author no longer render a byline.', why: 'author: string is removed and authors: string[] is required.', check: 'Look up the /api/books response in the catalog service and any saved reading lists for the old field.', confidence: 'high', kind: 'api' }
     ] },
-    'apps/bookshelf/src/app/app.routes.ts': { risk: 'medium', reasons: [
-      { text: 'The favourites route reuses ReadingListPage, but the page never reads data.only, so it shows all books.', lines: [5], side: 'new', kind: 'logic' }
+    'apps/bookshelf/src/app/app.routes.ts': { risk: 'medium', findings: [
+      { severity: 'medium', lines: { start: 5, end: 5, side: 'new' }, title: 'Favourites route shows all books', risk: 'The page never reads data.only, so /favourites lists every book.', why: 'ReadingListPage is reused with data: { only: "favourites" }.', check: 'Search ReadingListPage for ActivatedRoute data; nothing reads it yet.', confidence: 'medium', kind: 'logic' }
     ] },
-    'libs/bookshelf/ui/src/lib/rating-stars/rating-stars.component.ts': { risk: 'medium', reasons: [
-      { text: 'Star buttons have no accessible label; screen readers announce only the star characters.', lines: [5], side: 'new', kind: 'other' }
+    'libs/bookshelf/ui/src/lib/rating-stars/rating-stars.component.ts': { risk: 'medium', findings: [
+      { severity: 'medium', lines: { start: 5, end: 5, side: 'new' }, title: 'Star buttons have no accessible label', risk: 'Screen readers announce only the star characters.', why: 'The buttons contain only ★ / ☆.', check: 'Add an aria-label such as "Rate 4 of 5" and check with a screen reader.', confidence: 'high', kind: 'other' }
     ] },
-    'package.json': { risk: 'low', reasons: [{ text: 'Angular minor upgrade (19.1 to 19.2); no breaking changes expected.', lines: [10], side: 'new', kind: 'other' }] }
+    'package.json': { risk: 'low', findings: [
+      { severity: 'low', lines: { start: 10, end: 11, side: 'new' }, title: 'Angular minor upgrade', risk: 'A minor upgrade (19.1 to 19.2); no breaking changes expected.', why: 'Both @angular packages move together.', check: 'Run the e2e suite once.', confidence: 'medium', kind: 'other' }
+    ] }
   }
 }
 

@@ -390,3 +390,18 @@ ol.order li { padding-left: 4px; margin-left: -4px; }
 .bulk-mixed.on::before { content: '◐ '; }
 table.tagfilter tr.off td:not(.seg) { opacity: .5; text-decoration: line-through; }
 .tchip.t-untagged { color: var(--muted); }
+
+/* ---------- risk findings: one box per distinct risk ---------- */
+.finding { font-family: var(--font); font-size: 11.5px; white-space: normal; border: 1px solid var(--line); border-left: 3px solid var(--risk-low); border-radius: var(--radius); background: var(--panel); padding: 4px 8px; margin: 3px 0; }
+.finding.risk-high { border-left-color: var(--risk-high); } .finding.risk-medium { border-left-color: var(--risk-med); }
+.fd-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fd-title { font-size: 12px; }
+.fd-lines { font-family: var(--mono); }
+.fd-row { margin: 2px 0 0; line-height: 1.35; }
+.fd-label { display: inline-block; min-width: 40px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.fd-conf { font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 0 5px; }
+.fd-conf.conf-high { color: var(--fg); }
+ul.fd-index { margin: 4px 0; padding-left: 4px; list-style: none; }
+ul.fd-index li { margin: 2px 0; }
+table.diff tr.extra.side > td { padding: 2px 6px 4px; background: var(--panel); white-space: normal; word-break: normal; vertical-align: top; }
+table.diff tr.extra.side > td.mid { padding: 0; background: var(--line); }

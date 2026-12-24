@@ -512,7 +512,7 @@ function render() {
     el('text', { x: r.x + 12, y: r.y + 28, class: 'n-sub' }, g).textContent =
       n.status === 'renamed' ? V.trunc(`from ${n.oldPath}`, subMax) : V.trunc(n.status === 'unchanged' && n.names?.length ? 'uses: ' + n.names.join(', ') : '…' + dir.slice(-(subMax - 1)), subMax)
     const cc = S.counts.get(n.id)
-    el('title', {}, g).textContent = `${n.path}\n${n.status}${n.status !== 'unchanged' ? ` · +${n.add} −${n.del}` : ''}${n.test ? ' · test' : ''}\nproject: ${n.project}${cc ? `\nthreads: ${cc.open} open, ${cc.resolved} resolved` : ''}${fr ? `\n\n${fr.risk.toUpperCase()} risk:\n${fr.reasons.map((/** @type {any} */ x) => `• ${x.text}`).join('\n')}` : ''}`
+    el('title', {}, g).textContent = `${n.path}\n${n.status}${n.status !== 'unchanged' ? ` · +${n.add} −${n.del}` : ''}${n.test ? ' · test' : ''}\nproject: ${n.project}${cc ? `\nthreads: ${cc.open} open, ${cc.resolved} resolved` : ''}${fr ? `\n\n${fr.risk.toUpperCase()} risk:\n${(fr.findings ?? []).map((/** @type {any} */ x) => `• ${x.title}: ${x.risk}`).join('\n')}` : ''}`
     if (risk) {
       const bw = risk === 'high' ? 38 : 34
       const bg = el('g', { class: `risk-badge risk-${risk}` }, g)
@@ -922,16 +922,18 @@ function threadsHtml(/** @type {any[]} */ list, /** @type {string} */ place) {
     .map((t) => R.threadHtml(t, { drafts: S.review?.drafts ?? [] }) + (S.cm?.kind === 'reply' && S.cm.discussionId === t.id ? cmHtml(place) : ''))
     .join('')
 }
-function riskNote(/** @type {any} */ fr, /** @type {number[]} */ ks) {
-  return ks
-    .map((k) => `<div class="risk-note risk-${fr.risk}"><span class="risk-pill risk-${fr.risk}">${fr.risk}</span> ${V.esc(fr.reasons[k].text)} <button class="small" data-risk-comment="${k}">Make comment</button></div>`)
-    .join('')
-}
 function diffOpts(/** @type {any} */ f) {
   const head = S.m?.data.refs.head
   const place = S.review ? R.placeOnFile(f, S.review.discussions, S.review.drafts.filter((d) => !d.replyTo), head) : null
   const fr = S.riskMap.get(f.path)
-  const rl = R.riskLines(f, fr)
+  // each finding once: its box after the last line of its range, a bar over all its lines
+  const placed = /** @type {any[]} */ (R.placeFindings(f, fr))
+  /** @type {Map<string, string>} */
+  const markCls = new Map()
+  for (const p of [...placed].reverse()) for (const key of p.keys) markCls.set(key, `risk-mark risk-${p.finding.severity}`)
+  /** @type {Map<string, any[]>} */
+  const boxesAt = new Map()
+  for (const p of placed) if (p.anchor) boxesAt.set(hk(p.anchor.h, p.anchor.i), [...(boxesAt.get(hk(p.anchor.h, p.anchor.i)) ?? []), p])
   const sel = selKeys(f.id)
   const cmKey = S.cm?.kind === 'line' && S.cm.fileId === f.id && S.cm.place === 'drawer' ? hk(S.cm.b.h, S.cm.b.i) : null
   const te = f.tagsEff ?? T.effectiveTags(f, fr)
@@ -940,9 +942,12 @@ function diffOpts(/** @type {any} */ f) {
   const resolvedHidden = place ? [...place.at.values()].reduce((n, x) => n + x.threads.filter((t) => !threadVisible(t)).length, 0) + place.fileThreads.filter((t) => !threadVisible(t)).length : 0
   let top = ''
   if (fr) {
-    top += `<div class="risk-box risk-${fr.risk}"><div><span class="risk-pill risk-${fr.risk}">${fr.risk} risk</span> <span class="hint">AI analysis (${V.esc(S.risk?.model ?? '')}), may be wrong</span></div><ul>${fr.reasons
-      .map((/** @type {any} */ r, /** @type {number} */ k) => `<li>${V.esc(r.text)}${r.lines?.length ? ` <a data-risk-goto="${k}">${r.side === 'old' ? 'old ' : ''}L${r.lines.slice(0, 4).join(', ')}</a>` : ''} <button class="small" data-risk-comment="${k}">Make comment</button></li>`)
-      .join('')}</ul></div>`
+    // an overview with links; the full boxes sit on their lines (or here, when not on a line of this diff)
+    top += `<div class="risk-box risk-${fr.risk}"><div><span class="risk-pill risk-${fr.risk}">${fr.risk} risk</span> <span class="hint">AI analysis (${V.esc(S.risk?.model ?? '')}), may be wrong</span></div>${
+      placed.length
+        ? `<ul class="fd-index">${placed.map((p) => `<li><span class="risk-pill risk-${p.finding.severity}">${p.finding.severity[0].toUpperCase()}</span> ${p.anchor ? `<a data-goto-line="${p.anchor.h}:${p.anchor.i}">${V.esc(p.finding.title)}</a>` : V.esc(p.finding.title)} <span class="hint">${R.linesLabel(p.range ?? (p.finding.runs[0] ? { start: p.finding.runs[0][0], end: p.finding.runs[0][1] } : null), p.side)}${p.anchor ? '' : p.finding.runs.length ? ' (not in this diff)' : ''}</span></li>`).join('')}</ul>${placed.filter((p) => !p.anchor).map((p) => R.findingHtml(p)).join('')}`
+        : '<div class="hint">No findings for this file.</div>'
+    }</div>`
   }
   if (place) {
     const ft = threadsHtml(place.fileThreads, 'drawer')
@@ -972,16 +977,19 @@ function diffOpts(/** @type {any} */ f) {
     },
     cls: (/** @type {number} */ h, /** @type {number} */ i) => {
       const k = hk(h, i)
-      return [rl.has(k) ? `risk-mark risk-${fr.risk}` : '', sel.has(k) ? 'lsel' : ''].filter(Boolean).join(' ')
+      return [markCls.get(k) ?? '', sel.has(k) ? 'lsel' : ''].filter(Boolean).join(' ')
     },
     after: (/** @type {number} */ h, /** @type {number} */ i) => {
       const k = hk(h, i)
       let x = ''
       const at = place?.at.get(k)
       if (at) x += threadsHtml(at.threads, 'drawer') + at.drafts.map((d) => (S.cm?.draftId === d.id ? cmHtml('drawer') : R.draftHtml(d))).join('')
-      if (rl.has(k)) x += riskNote(fr, /** @type {number[]} */ (rl.get(k)))
       if (cmKey === k && !S.cm.draftId) x += cmHtml('drawer')
-      return x
+      // findings on the side their lines are on (split view: not across both sides)
+      const fb = boxesAt.get(k) ?? []
+      const left = fb.filter((p) => p.side === 'old').map(R.findingHtml).join('')
+      const right = fb.filter((p) => p.side !== 'old').map(R.findingHtml).join('')
+      return left || right ? { full: x, left, right } : x
     }
   }
 }
@@ -1036,10 +1044,10 @@ function wireDetail(/** @type {any} */ f, /** @type {any} */ s) {
   body.querySelectorAll('[data-risk-comment]').forEach((b) => {
     /** @type {HTMLElement} */ (b).onclick = () => riskComment(f, Number(/** @type {HTMLElement} */ (b).dataset.riskComment))
   })
-  body.querySelectorAll('[data-risk-goto]').forEach((b) => {
+  body.querySelectorAll('[data-goto-line]').forEach((b) => {
     /** @type {HTMLElement} */ (b).onclick = () => {
-      const at = R.reasonLine(f, S.riskMap.get(f.path)?.reasons[Number(/** @type {HTMLElement} */ (b).dataset.riskGoto)])
-      if (at) scrollToLine(at)
+      const [h, i] = String(/** @type {HTMLElement} */ (b).dataset.gotoLine).split(':').map(Number)
+      scrollToLine({ h, i })
     }
   })
   body.querySelectorAll('[data-show-hunk]').forEach((a) => {
@@ -1102,15 +1110,17 @@ function lineLabel(/** @type {any} */ f, /** @type {{h:number,i:number}} */ a, /
   return `${V.baseName(f.path)} line${a.i === b.i ? '' : 's'} ${one(a)}${a.i === b.i ? '' : `–${one(b)}`}`
 }
 function riskComment(/** @type {any} */ f, /** @type {number} */ k) {
-  const fr = S.riskMap.get(f.path)
-  const reason = fr?.reasons[k]
-  if (!reason || !S.m?.data.mr) return
-  const prefill = `${reason.text}`
-  const at = R.reasonLine(f, reason)
+  const p = R.placeFindings(f, S.riskMap.get(f.path))[k]
+  if (!p || !S.m?.data.mr) return
+  const x = p.finding
+  const prefill = [`**${x.title}**`, x.risk, x.check ? `Please check: ${x.check}` : ''].filter(Boolean).join('\n\n')
+  // the whole range (one hunk) as a GitLab line_range comment
+  const r = p.commentRange
+  const at = r ? r.b : null
   if (S.detail?.fileId !== f.id) openFile(f.id)
-  if (at) {
-    S.lineSel = { fileId: f.id, a: at, b: at }
-    S.cm = { kind: 'line', place: 'drawer', fileId: f.id, a: at, b: at, label: `Comment on ${lineLabel(f, at, at)} (from the risk analysis)`, text: prefill }
+  if (r) {
+    S.lineSel = { fileId: f.id, a: r.a, b: r.b }
+    S.cm = { kind: 'line', place: 'drawer', fileId: f.id, a: r.a, b: r.b, label: `Comment on ${lineLabel(f, r.a, r.b)} (from the risk analysis)`, text: prefill }
   } else S.cm = { kind: 'file', place: 'drawer', fileId: f.id, label: `Comment on ${V.baseName(f.path)} (whole file, from the risk analysis)`, text: prefill }
   drawDetail()
   if (at) scrollToLine(at)
@@ -1476,6 +1486,7 @@ function renderRisk(/** @type {any} */ info) {
   else if (S.riskError?.code === 'cancelled') st = '<div class="note">Cancelled.</div>'
   if (r) st += `<div class="hint">Ran ${V.esc(new Date(r.ranAt).toLocaleString())} · ${V.esc(r.model)}${r.effort ? ` · effort ${V.esc(r.effort)}` : ''} · ${(r.ms / 1000).toFixed(0)} s · ${r.chunks} part${r.chunks > 1 ? 's' : ''}${r.costUsd != null ? ` · ~$${r.costUsd.toFixed(2)}` : ''} · head <code>${V.shortSha(r.head)}</code></div>`
   else if (!run) st += `<div class="hint">Not run for this head. Would send ${info?.plan ? `${info.plan.files} files (${Math.round(info.plan.chars / 1000)}k characters, ${info.plan.chunks} part${info.plan.chunks > 1 ? 's' : ''})` : 'the diff'} to ${V.esc(model)}.</div>`
+  if (r && (r.version ?? 1) < 3) st += '<div class="note">This analysis is in the older format (one text per reason). Re-run for findings with Risk / Why / Check and line ranges.</div>'
   $('#riskStatus').innerHTML = st
   $('#riskSummary').innerHTML = r?.summary ? `<div class="risk-summary">${R.md(r.summary)}</div>` : ''
   $('#riskList').innerHTML = S.m && r ? R.riskListHtml(S.m, r) : ''

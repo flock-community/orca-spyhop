@@ -193,39 +193,119 @@ export function threadCounts(files, discussions) {
 // ---------- risk ----------
 export const RISK_RANK = /** @type {Record<string, number>} */ ({ high: 0, medium: 1, low: 2 })
 
-/** path → file risk. @param {any} result */
+/** Lines named by one reason → runs [start, end]: lines within `gap` of each other join one run. @param {number[]} lines */
+export function linesToRuns(lines, gap = 3) {
+  const ns = [...new Set((lines ?? []).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b)
+  /** @type {[number, number][]} */
+  const runs = []
+  for (const n of ns) {
+    const last = runs[runs.length - 1]
+    if (last && n - last[1] <= gap) last[1] = n
+    else runs.push([n, n])
+  }
+  return runs
+}
+const wordsOf = (/** @type {string} */ t) => new Set(String(t ?? '').toLowerCase().replace(/[^a-z0-9_ ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2))
+/** Near-identical texts (most words shared). @param {string} a @param {string} b */
+export function similarText(a, b, threshold = 0.7) {
+  const A = wordsOf(a)
+  const B = wordsOf(b)
+  if (!A.size || !B.size) return String(a).trim().toLowerCase() === String(b).trim().toLowerCase()
+  let both = 0
+  for (const w of A) if (B.has(w)) both++
+  return both / (A.size + B.size - both) >= threshold
+}
+
+/**
+ * A risk result in the current shape: every file has `findings` { severity, title, risk, why, check,
+ * confidence, kind, side, runs }. Older results (prompt 1-2: `reasons` with a text and line numbers)
+ * are converted; identical or near-identical findings of a file merge into one. @param {any} result
+ */
+export function normalizeRisk(result) {
+  if (!result) return result
+  const files = (result.files ?? []).map((/** @type {any} */ fr) => {
+    /** @type {any[]} */
+    let list
+    if (Array.isArray(fr.findings))
+      list = fr.findings.map((/** @type {any} */ x) => ({ ...x, side: x.lines?.side === 'old' ? 'old' : 'new', runs: x.lines ? [[x.lines.start, Math.max(x.lines.start, x.lines.end)]] : [] }))
+    else
+      list = (fr.reasons ?? []).map((/** @type {any} */ r) => {
+        const text = String(r.text ?? '')
+        const first = text.split(/(?<=[.;])\s+/)[0] ?? text
+        return { severity: fr.risk, title: first.split(/\s+/).slice(0, 8).join(' ').replace(/[.;,:]$/, ''), risk: text, why: '', check: '', confidence: 'medium', kind: r.kind, side: r.side === 'old' ? 'old' : 'new', runs: linesToRuns(r.lines), converted: true }
+      })
+    /** @type {any[]} */
+    const merged = []
+    for (const x of list) {
+      const same = merged.find((o) => o.side === x.side && similarText(`${o.title} ${o.risk}`, `${x.title} ${x.risk}`))
+      if (!same) merged.push({ ...x, runs: [...x.runs] })
+      else {
+        if (RISK_RANK[x.severity] < RISK_RANK[same.severity]) same.severity = x.severity
+        same.runs = linesToRuns(same.runs.concat(x.runs).flatMap((/** @type {[number, number]} */ [a, b]) => Array.from({ length: Math.min(b - a + 1, 400) }, (_, i) => a + i)), 3)
+      }
+    }
+    merged.sort((a, b) => RISK_RANK[a.severity] - RISK_RANK[b.severity])
+    return { ...fr, findings: merged }
+  })
+  return { ...result, files }
+}
+
+/** path → file risk (normalised). @param {any} result */
 export function riskByPath(result) {
   /** @type {Map<string, any>} */
   const out = new Map()
-  for (const f of result?.files ?? []) out.set(f.path, f)
+  for (const f of normalizeRisk(result)?.files ?? []) out.set(f.path, f)
   return out
 }
 
-/** Diff lines a file's reasons point at: `h:i` → reason indices. @param {any} f @param {any} fr */
-export function riskLines(f, fr) {
-  /** @type {Map<string, number[]>} */
-  const out = new Map()
-  if (!fr) return out
+/**
+ * Where each finding of a file sits in its diff: the diff lines of each run (`keys` h:i), the anchor
+ * (the last diff line of its first run that is in the diff), the other runs as "also lines".
+ * @param {any} f a model file @param {any} fr a normalised file risk
+ */
+export function placeFindings(f, fr) {
+  if (!fr) return []
   const idx = lineIndex(f)
-  fr.reasons.forEach((/** @type {any} */ r, /** @type {number} */ k) => {
-    for (const n of r.lines ?? []) {
-      const hit = idx.get(`${r.side === 'old' ? 'o' : 'n'}:${n}`)
-      if (!hit) continue
-      const key = `${hit.h}:${hit.i}`
-      out.set(key, [...(out.get(key) ?? []), k])
+  return fr.findings.map((/** @type {any} */ x, /** @type {number} */ k) => {
+    const pre = x.side === 'old' ? 'o' : 'n'
+    /** @type {{start:number,end:number,at:{h:number,i:number}[]}[]} */
+    const runs = x.runs.map((/** @type {[number, number]} */ [a, b]) => {
+      const at = []
+      for (let n = a; n <= b && n - a < 400; n++) {
+        const hit = idx.get(`${pre}:${n}`)
+        if (hit) at.push(hit)
+      }
+      return { start: a, end: b, at }
+    })
+    const inDiff = runs.filter((r) => r.at.length)
+    const main = inDiff[0] ?? null
+    const anchor = main ? main.at[main.at.length - 1] : null
+    // a comment range must stay in one hunk: the first run's lines in the anchor's hunk
+    const sameHunk = main ? main.at.filter((p) => p.h === anchor?.h) : []
+    return {
+      k,
+      finding: x,
+      keys: new Set(runs.flatMap((r) => r.at.map((p) => `${p.h}:${p.i}`))),
+      anchor,
+      range: main ? { start: main.start, end: main.end } : null,
+      commentRange: sameHunk.length ? { a: sameHunk[0], b: sameHunk[sameHunk.length - 1] } : null,
+      also: runs.filter((r) => r !== main).map((r) => ({ start: r.start, end: r.end, at: r.at[0] ?? null })),
+      side: x.side
     }
   })
-  return out
 }
+/** "lines 52–55" / "line 52" / "old lines 3–4". @param {{start:number,end:number}|null} r @param {string} side */
+export const linesLabel = (r, side) => (!r ? 'whole file' : `${side === 'old' ? 'old ' : ''}line${r.start === r.end ? '' : 's'} ${r.start}${r.start === r.end ? '' : `–${r.end}`}`)
 
-/** The first diff line of a reason, for "Make comment". @param {any} f @param {any} reason */
-export function reasonLine(f, reason) {
-  const idx = lineIndex(f)
-  for (const n of reason?.lines ?? []) {
-    const hit = idx.get(`${reason.side === 'old' ? 'o' : 'n'}:${n}`)
-    if (hit) return hit
-  }
-  return null
+/** The box of one finding (shown once, after the last line of its range). @param {any} p a placeFindings entry */
+export function findingHtml(p) {
+  const x = p.finding
+  const also = p.also.length ? ` <span class="hint">also ${p.also.map((/** @type {any} */ a) => (a.at ? `<a data-goto-line="${a.at.h}:${a.at.i}">${linesLabel(a, x.side).replace(/^(old )?lines? /, '')}</a>` : linesLabel(a, x.side).replace(/^(old )?lines? /, ''))).join(', ')}</span>` : ''
+  const row = (/** @type {string} */ label, /** @type {string} */ text) => (text ? `<div class="fd-row"><span class="fd-label">${label}</span> ${esc(text)}</div>` : '')
+  return `<div class="finding risk-${x.severity}" data-finding="${p.k}">
+<div class="fd-head"><span class="risk-pill risk-${x.severity}">${x.severity}</span> <b class="fd-title">${esc(x.title)}</b> <span class="hint fd-lines">${linesLabel(p.range, x.side)}</span>${also}<span class="grow"></span><span class="fd-conf conf-${x.confidence}" title="How sure the model is">${esc(x.confidence)} confidence</span><button class="small" data-risk-comment="${p.k}">Make comment</button></div>
+${x.converted ? row('Risk', x.risk) : row('Risk', x.risk) + row('Why', x.why) + row('Check', x.check)}
+</div>`
 }
 
 /** Files to show when "only high / medium" is on. @param {any} n @param {Map<string, any>} risks @param {boolean} only */
@@ -234,6 +314,7 @@ export const riskVisible = (n, risks, only) => !only || (n.status !== 'unchanged
 /** The left panel's list, most risky first. @param {any} m prepared model @param {any} result */
 export function riskListHtml(m, result) {
   if (!result) return ''
+  result = normalizeRisk(result)
   const byPath = new Map(m.files.map((/** @type {any} */ f) => [f.path, f]))
   const rows = [...result.files].sort((a, b) => RISK_RANK[a.risk] - RISK_RANK[b.risk] || a.path.localeCompare(b.path))
   const counts = { high: 0, medium: 0, low: 0 }
@@ -242,7 +323,7 @@ export function riskListHtml(m, result) {
   h += `<ol class="risk-list">${rows
     .map((r) => {
       const f = /** @type {any} */ (byPath.get(r.path))
-      return `<li data-id="${esc(f?.id ?? '')}" class="risk-${r.risk}" title="${esc(r.path)}"><span class="risk-pill risk-${r.risk}">${r.risk}</span> <b>${esc(r.path.split('/').pop())}</b> <span class="hint">${esc(m.catLabel?.[f?.category] ?? f?.category ?? '')}</span><ul>${r.reasons.map((/** @type {any} */ x) => `<li>${esc(x.text)}${x.lines?.length ? ` <span class="hint">${x.side === 'old' ? 'old ' : ''}L${x.lines.slice(0, 4).join(', ')}</span>` : ''}</li>`).join('')}</ul></li>`
+      return `<li data-id="${esc(f?.id ?? '')}" class="risk-${r.risk}" title="${esc(r.path)}"><span class="risk-pill risk-${r.risk}">${r.risk}</span> <b>${esc(r.path.split('/').pop())}</b> <span class="hint">${esc(m.catLabel?.[f?.category] ?? f?.category ?? '')}</span><ul>${(r.findings ?? []).map((/** @type {any} */ x) => `<li><span class="risk-pill risk-${x.severity}">${x.severity[0].toUpperCase()}</span> <b>${esc(x.title)}</b>${x.runs?.length ? ` <span class="hint">${linesLabel({ start: x.runs[0][0], end: x.runs[0][1] }, x.side)}</span>` : ''}<div class="hint">${esc(x.risk)}</div></li>`).join('')}</ul></li>`
     })
     .join('')}</ol>`
   if (result.skipped?.length) h += `<details class="skipped"><summary>${result.skipped.length} file${result.skipped.length > 1 ? 's' : ''} not analysed</summary><ul>${result.skipped.map((/** @type {any} */ s) => `<li><code>${esc(s.path)}</code> <span class="hint">${esc(s.why)}</span></li>`).join('')}</ul></details>`

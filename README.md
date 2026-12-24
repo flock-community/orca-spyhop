@@ -41,8 +41,13 @@ the change as a map, and then takes you down to the line that matters.
   docs, API contract (breaking or additive), business logic, rename / move, tests, config / build,
   dependencies, generated. Filter on them (Only / Hide), and fold formatting-only hunks.
 - **AI risk analysis, on request.** *Analyse risks* asks your local Claude Code to rate each file
-  high / medium / low with short reasons and line numbers. High and medium files are outlined on
-  the map, the reasons sit on their lines, and *Make comment* turns a reason into a draft.
+  high / medium / low and list its findings: one per distinct risk, each with a short title, the
+  line range it is about, *Risk* (what can go wrong), *Why* (what in the diff shows it), *Check*
+  (what to look up and where) and a confidence. High and medium files are outlined on the map.
+  In the diff each finding is one box after the last line of its range, with a bar over the
+  range and "also lines" links to other places, on the old or new side in split view. Near-
+  identical findings are merged. *Make comment* opens a draft on the whole range, prefilled with
+  the title, risk and check (never posted by itself).
 - **Comments as a GitLab draft review.** Comment on a line, a range, a file or the MR, reply to
   and resolve threads. Comments are GitLab draft notes, visible only to you until you submit the
   review, which shows exactly what will be posted first.
@@ -65,7 +70,7 @@ mocked risk analysis.
 |---|---|---|
 | Overview map | ![overview, light](docs/screenshots/overview-light.png) | ![overview, dark](docs/screenshots/overview-dark.png) |
 | Change-kind tags in the split diff | ![tags, light](docs/screenshots/tags-split-light.png) | ![tags, dark](docs/screenshots/tags-split-dark.png) |
-| Risk highlights (mocked result) | ![risks, light](docs/screenshots/risk-light.png) | ![risks, dark](docs/screenshots/risk-dark.png) |
+| Risk findings in the split diff (mocked result) | ![risks, light](docs/screenshots/risk-light.png) | ![risks, dark](docs/screenshots/risk-dark.png) |
 | Comment composer | ![composer, light](docs/screenshots/composer-light.png) | ![composer, dark](docs/screenshots/composer-dark.png) |
 
 ## Requirements
@@ -205,8 +210,11 @@ and the file drawer names the rule for each file.
   `frontend` and `backend` layouts, tunable with `layoutRules`.
 - **Tags** (`src/core/tags.ts`): token- and AST-level comparison per change block (formatting,
   comments, API contract, logic, …); the risk analysis can add AI logic tags on top.
-- **Risk** (`src/core/risk.ts`): builds the prompt, splits big MRs, runs `claude -p` with a JSON
-  schema, validates and retries once, caches the result.
+- **Risk** (`src/core/risk.ts`, `src/view/review.js`): builds the prompt, splits big MRs, runs
+  `claude -p` with a JSON schema (prompt version 3: findings with severity, lines, title, risk,
+  why, check, confidence, kind), validates, de-duplicates and retries once, and caches the result.
+  Results cached by an earlier version (reasons with line numbers) stay readable: they are
+  converted to findings (lines merged into ranges, repeated reasons shown once) until you re-run.
 - **GitLab** (`src/core/gitlab.ts`): threads, draft notes and positions (`diff_refs`, line codes
   for ranges, file positions), with an allowlist for the few write endpoints.
 - **Panel** (`src/panel.html`, `src/view/`; the editor tab opens `src/tab.html`, the same page with a surface marker): an HTML panel that draws the map (SVG), lists and the
