@@ -34,7 +34,8 @@ export function renderStatusFilters() {
       const box = /** @type {HTMLInputElement} */ (checkbox)
       box.onchange = () => {
         const status = /** @type {string} */ (box.dataset.st)
-        box.checked ? state.filters.statuses.add(status) : state.filters.statuses.delete(status)
+        if (box.checked) state.filters.statuses.add(status)
+        else state.filters.statuses.delete(status)
         changed()
       }
     })

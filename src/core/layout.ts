@@ -208,7 +208,7 @@ export function classify(file: FileFacts, layout: Layout): Placement {
       for (let ruleIndex = i; ruleIndex < j; ruleIndex++) {
         for (let depth = folders.length - 1; depth >= 0; depth--) {
           if (rules[ruleIndex].patterns.dir!.test(folders[depth])) {
-            if (!best || depth > best.depth) best = { depth: depth, c: rules[ruleIndex], seg: folders[depth] }
+            if (!best || depth > best.depth) best = { depth, c: rules[ruleIndex], seg: folders[depth] }
             break
           }
         }
@@ -299,8 +299,7 @@ export function chooseLayout(paths: string[], projectPath: string | null, settin
   if (projectPath) {
     for (const [pattern, id] of byProject) {
       const layout = byId(id)
-      if (layout && pattern.test(projectPath))
-        return { layout: layout, why: `project ${projectPath} uses the ${layout.id} layout`, warnings }
+      if (layout && pattern.test(projectPath)) return { layout, why: `project ${projectPath} uses the ${layout.id} layout`, warnings }
     }
   }
   const frontendCount = paths.filter((path) => FRONTEND_HINT.test(path)).length

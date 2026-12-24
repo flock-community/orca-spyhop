@@ -34,7 +34,7 @@ export function registerWorkspaceHandlers(
       .map((workspace) => ({ ...workspace, lastActivityAt: activity.get(workspace.id) ?? workspace.lastActivityAt }))
     if (input?.withMrs && (input?.refresh || !openRequestCache || now - openRequestCache.at > 120_000))
       openRequestCache = { at: now, ...openMrsByProject(list, run) }
-    let focusedId: string | null = null
+    let focusedId: string | null
     try {
       const focused = await orca.host.call('workspace.readContext', {})
       const id = focused?.workspaceId ?? null

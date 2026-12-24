@@ -179,7 +179,8 @@ test('worker: pop out opens the browser at the local URL, runs the same handlers
   main.deps.cacheDir = null
   const host = mockHost({ results: { 'workspace.readContext': null, 'workspace.list': { workspaces: [], truncated: false } } })
   const worker = await mountWorker(main, { host })
-  let port = 0
+  // the server's port, read after the finally block (the server must be gone by then)
+  let port: number
   try {
     const answer = (await worker.request('mr.popout.open', {
       workspaceId: 'w1',

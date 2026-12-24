@@ -1,5 +1,5 @@
 // Lint: naming rules (no cryptic short names) and a few correctness checks. Formatting is prettier's.
-import js from '@eslint/js'
+import eslintJs from '@eslint/js'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
@@ -8,7 +8,7 @@ const ALLOWED_SHORT_NAMES = ['i', 'j', 'x', 'y', 'dx', 'dy', 'id', 'ok', 'ts', '
 
 export default tseslint.config(
   { ignores: ['node_modules/**', '.orca/**', 'docs/**'] },
-  js.configs.recommended,
+  eslintJs.configs.recommended,
   ...tseslint.configs.recommended,
   {
     languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.node, ...globals.browser } },
@@ -30,10 +30,6 @@ export default tseslint.config(
         'val',
         'cnt',
         'idx',
-        'fp',
-        'ws',
-        'el',
-        'ev',
         'msg',
         'opt',
         'opts',
@@ -43,10 +39,10 @@ export default tseslint.config(
         'tok',
         'pos',
         'len',
-        'buf',
-        'cb',
-        'fn'
+        'buf'
       ],
+      // `{ file: file }` → `{ file }` (the renames left some of these)
+      'object-shorthand': ['error', 'properties'],
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
       '@typescript-eslint/ban-ts-comment': 'off'

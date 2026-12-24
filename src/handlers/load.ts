@@ -144,7 +144,7 @@ export function registerLoadHandlers(orca: OrcaWorkerApi, services: LoadServices
         size: json.length,
         cached,
         ms: Date.now() - startedAt,
-        workspace: workspace,
+        workspace,
         repo: { root: repo.root, branch: repo.branch, head: repo.headSha },
         remote: remote ? { host: remote.host, projectPath: remote.projectPath, provider: remote.provider ?? null } : null,
         target: {
@@ -162,7 +162,7 @@ export function registerLoadHandlers(orca: OrcaWorkerApi, services: LoadServices
       }
     } catch (error) {
       orca.log(`mr.load failed: ${(error as Error).message}`)
-      return { ok: false, error: asError(error), workspace: workspace }
+      return { ok: false, error: asError(error), workspace }
     }
   })
 

@@ -79,7 +79,7 @@ export function registerFlow(
     const scope: FlowScope = flowScope(loaded.root, model, flowSettings.scope)
     const rawKey = flowRawKey(loaded.project, loaded.target.head, loaded.ts.version, scope)
     const flowKey = `${rawKey}|${createKeyPart(key, flowSettings.layoutRules)}`
-    return { loaded: loaded, settings: flowSettings, model, scope, rawKey, flowKey: flowKey }
+    return { loaded, settings: flowSettings, model, scope, rawKey, flowKey }
   }
   const createKeyPart = (key: string, rules: string) => {
     let hash = 0

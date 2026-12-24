@@ -370,7 +370,7 @@ export function githubProvider(
           comment.state === 'PENDING' &&
           (comment.pullRequestReview?.databaseId == null || comment.pullRequestReview.databaseId === review.id)
         )
-          out.push({ id: comment.databaseId, nodeId: comment.id, body: comment.body, thread: thread, first: i === 0 })
+          out.push({ id: comment.databaseId, nodeId: comment.id, body: comment.body, thread, first: i === 0 })
       })
     return out
   }
@@ -384,7 +384,7 @@ export function githubProvider(
     if (hit) return hit
     if (![base, head].every((sha) => /^[0-9a-f]{7,64}$/.test(sha)))
       throw new ReviewError('no_diff_refs', 'GitHub gave no valid base and head commits for the PR.')
-    let mergeBaseSha: string | null = null
+    let mergeBaseSha: string | null
     try {
       mergeBaseSha = run('git', ['merge-base', base, head], cwd).trim() || null
     } catch {

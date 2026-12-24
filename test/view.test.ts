@@ -101,16 +101,16 @@ test('side by side: context on both sides, removed next to added, fillers for th
 test('word highlights inside a changed pair; none for unrelated lines', () => {
   const words = reviewView.wordDiff('const total = price * 2;', 'const total = price * qty;')!
   assert.deepEqual(
-    words.a.filter((token) => token.ch).map((token) => token.t),
+    words.removed.filter((token) => token.changed).map((token) => token.text),
     ['2']
   )
   assert.deepEqual(
-    words.b.filter((token) => token.ch).map((token) => token.t),
+    words.added.filter((token) => token.changed).map((token) => token.text),
     ['qty']
   )
-  assert.equal(reviewView.wordHtml(words.b), 'const total = price * <mark class="wd">qty</mark>;')
+  assert.equal(reviewView.wordHtml(words.added), 'const total = price * <mark class="wd">qty</mark>;')
   assert.equal(reviewView.wordDiff('import a from "b"', 'totally different words here now'), null)
-  assert.equal(reviewView.wordHtml([{ t: '<b>', ch: true }]), '<mark class="wd">&lt;b&gt;</mark>')
+  assert.equal(reviewView.wordHtml([{ text: '<b>', changed: true }]), '<mark class="wd">&lt;b&gt;</mark>')
 })
 
 const file = {
@@ -294,7 +294,7 @@ test('sticky selection: click selects, another click moves it, drags / zoom / ho
   assert.equal(selected, null)
   // what is emphasised: the node, its edges, the other ends; a collapsed group stands in for its nodes
   const layout = {
-    pos: new Map([
+    positions: new Map([
       ['a', {}],
       ['b', {}],
       ['x', {}]

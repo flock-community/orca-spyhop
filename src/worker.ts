@@ -238,7 +238,7 @@ export default function activate(hostOrca: OrcaWorkerApi): void {
   })
   /** What this build offers (the editor tab needs its custom editor in the manifest). */
   orca.panels.handle('mr.surfaces', async () => {
-    let editorTab = false
+    let editorTab: boolean
     let flowDocs: string | null = null
     try {
       const manifest = JSON.parse(fs.readFileSync(nodePath.join(pluginRoot, 'orca-plugin.json'), 'utf8'))

@@ -2,7 +2,6 @@
 // Spyhop panel: talks to the plugin worker through Orca's frame API (global `orca`). This entry
 // wires the parts of the page (one module each, see docs/ARCHITECTURE.md) in page order and starts.
 import * as viewLogic from './logic.js'
-import * as resize from './resize.js'
 import { getElement } from './dom.js'
 import { host, state, storeGet } from './panel-state.js'
 import { applyTheme, THEMES, wireTheme } from './theme.js'

@@ -73,10 +73,10 @@ export function pairChanged(lines) {
 const tokens = (text) => text.match(/[A-Za-z0-9_$]+|\s+|[^A-Za-z0-9_$\s]/g) ?? []
 
 /**
- * Word-level changes between an old and a new line: tokens on each side with `ch` set when not in
+ * Word-level changes between an old and a new line: tokens on each side with `changed` set when not in
  * their longest common subsequence. null when the lines are too long or too different to help.
  * @param {string} oldText @param {string} newText
- * @returns {{a:{t:string,ch:boolean}[], b:{t:string,ch:boolean}[]}|null}
+ * @returns {{removed:{text:string,changed:boolean}[], added:{text:string,changed:boolean}[]}|null}
  */
 export function wordDiff(oldText, newText) {
   const oldTokens = tokens(oldText)
@@ -104,25 +104,25 @@ export function wordDiff(oldText, newText) {
   const words = Math.max(oldTokens.filter((token) => /\S/.test(token)).length, newTokens.filter((token) => /\S/.test(token)).length)
   if (!words || same / words < 0.3) return null
   return {
-    a: oldTokens.map((token, index) => ({ t: token, ch: !keptOld[index] })),
-    b: newTokens.map((t, index) => ({ t, ch: !keptNew[index] }))
+    removed: oldTokens.map((token, index) => ({ text: token, changed: !keptOld[index] })),
+    added: newTokens.map((token, index) => ({ text: token, changed: !keptNew[index] }))
   }
 }
 
-/** HTML of one side of a word diff: changed runs in <mark>. @param {{t:string,ch:boolean}[]} toks */
-export function wordHtml(toks) {
+/** HTML of one side of a word diff: changed runs in <mark>. @param {{text:string,changed:boolean}[]} wordTokens */
+export function wordHtml(wordTokens) {
   let html = ''
   let open = false
-  for (const token of toks) {
-    const changed = token.ch && /\S/.test(token.t)
+  for (const token of wordTokens) {
+    const changed = token.changed && /\S/.test(token.text)
     if (changed && !open) {
       html += '<mark class="wd">'
       open = true
-    } else if (!changed && open && /\S/.test(token.t)) {
+    } else if (!changed && open && /\S/.test(token.text)) {
       html += '</mark>'
       open = false
     }
-    html += escapeHtml(token.t)
+    html += escapeHtml(token.text)
   }
   return open ? html + '</mark>' : html
 }
@@ -326,7 +326,7 @@ export function placeFindings(file, fileRisk) {
         const hit = byLine.get(`${pre}:${line}`)
         if (hit) at.push(hit)
       }
-      return { start: start, end: end, at }
+      return { start, end, at }
     })
     const inDiff = runs.filter((run) => run.at.length)
     const main = inDiff[0] ?? null
@@ -335,7 +335,7 @@ export function placeFindings(file, fileRisk) {
     const sameHunk = main ? main.at.filter((place) => place.h === anchor?.h) : []
     return {
       k: findingIndex,
-      finding: finding,
+      finding,
       keys: new Set(runs.flatMap((run) => run.at.map((place) => `${place.h}:${place.i}`))),
       anchor,
       range: main ? { start: main.start, end: main.end } : null,
@@ -419,7 +419,7 @@ export function focusSet(layout, edges, id) {
   const boxes = new Set()
   if (!id) return { nodes, edgeIdx, boxes, active: null }
   const mark = (/** @type {string} */ nodeId) => {
-    if (layout.pos.has(nodeId)) nodes.add(nodeId)
+    if (layout.positions.has(nodeId)) nodes.add(nodeId)
     else {
       const anchor = layout.anchors.get(nodeId)
       if (anchor) boxes.add(anchor.id)

@@ -255,7 +255,7 @@ const run = (
   model = fakeModel(),
   signal = new AbortController().signal,
   over: Partial<riskModule.RiskSettings> = {}
-) => riskModule.analyse({ model: model, mr: { title: 'T', description: 'D' }, settings: settings(over), runner, signal, key: 'k' })
+) => riskModule.analyse({ model, mr: { title: 'T', description: 'D' }, settings: settings(over), runner, signal, key: 'k' })
 
 test('analyse: good output, then bad JSON is retried once with the reason, twice bad fails the part', async () => {
   const progress: string[] = []

@@ -168,7 +168,7 @@ export function registerReviewHandlers(orca: OrcaWorkerApi, kit: HandlerKit) {
     } catch (error) {
       throw target.provider.error(error, 'Could not read your drafts')
     }
-    let model: ReviewModel | null = null
+    let model: ReviewModel | null
     try {
       model = input.key ? modelFor(input.key) : null
     } catch {

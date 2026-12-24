@@ -20,7 +20,7 @@ export function registerRiskHandlers(orca: OrcaWorkerApi, context: HandlerContex
     const model = modelFor(input.key)
     const riskSettings = riskSettingsFrom(await settings())
     const project = model.mr?.projectPath ?? input.key.split('|')[0]
-    return { model: model, settings: riskSettings, riskCacheKey: riskKey(project, model, riskSettings) }
+    return { model, settings: riskSettings, riskCacheKey: riskKey(project, model, riskSettings) }
   }
   orca.panels.handle(
     'mr.risk.get',
@@ -79,7 +79,7 @@ export function registerRiskHandlers(orca: OrcaWorkerApi, context: HandlerContex
       job.promise = (async () => {
         try {
           const result: RiskResult = await analyse({
-            model: model,
+            model,
             mr: mrText,
             settings: riskSettings,
             runner: context.deps.claude ?? makeClaudeRunner(riskSettings.claudePath),

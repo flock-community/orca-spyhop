@@ -59,7 +59,8 @@ export function render() {
     text.addEventListener('click', (event) => {
       event.stopPropagation()
       if (moved) return
-      state.collapsed.has(box.id) ? state.collapsed.delete(box.id) : state.collapsed.add(box.id)
+      if (state.collapsed.has(box.id)) state.collapsed.delete(box.id)
+      else state.collapsed.add(box.id)
       render()
     })
     if (box.collapsed && box.kind === 'g')
@@ -67,7 +68,7 @@ export function render() {
   }
   const maxLines = Math.max(...model.files.map((/** @type {any} */ file) => file.add + file.del), 1)
   for (const node of model.all) {
-    const rect = state.layout.pos.get(node.id)
+    const rect = state.layout.positions.get(node.id)
     if (!rect) continue
     const fileRisk = node.status !== 'unchanged' ? state.riskMap.get(node.path) : null
     const risk = fileRisk && fileRisk.risk !== 'low' ? fileRisk.risk : null
@@ -135,7 +136,7 @@ export function render() {
         const label = tagView.TAG_LABEL[id]
         const width = label.length * 5.6 + 8
         const pill = svgElement('g', { class: `tpill t-${id}` }, group)
-        svgElement('rect', { x: right - width, y: rect.y + 20, width: width, height: 11, rx: 5.5 }, pill)
+        svgElement('rect', { x: right - width, y: rect.y + 20, width, height: 11, rx: 5.5 }, pill)
         svgElement('text', { x: right - width / 2, y: rect.y + 28.5, 'text-anchor': 'middle' }, pill).textContent = label
         right -= width + 3
       }
@@ -283,7 +284,7 @@ export function renderSelNote() {
   const node = state.selected ? state.model?.byId.get(state.selected) : null
   const shown = state.detail?.fileId
   getElement('#pSel').innerHTML = node
-    ? `Selected in the map: <b>${viewLogic.escapeHtml(viewLogic.baseName(node.path))}</b>${state.detail?.sym && shown === node.id ? ` · symbol <code>${viewLogic.escapeHtml(state.detail.sym)}</code>` : ''}${shown && shown !== node.id ? ' <span class="hint">(this drawer shows another file)</span>' : ''}${!state.layout?.pos.has(node.id) ? ' <span class="hint">(inside a collapsed group, which is highlighted)</span>' : ''}`
+    ? `Selected in the map: <b>${viewLogic.escapeHtml(viewLogic.baseName(node.path))}</b>${state.detail?.symbolName && shown === node.id ? ` · symbol <code>${viewLogic.escapeHtml(state.detail.symbolName)}</code>` : ''}${shown && shown !== node.id ? ' <span class="hint">(this drawer shows another file)</span>' : ''}${!state.layout?.positions.has(node.id) ? ' <span class="hint">(inside a collapsed group, which is highlighted)</span>' : ''}`
     : shown
       ? '<span class="hint">Nothing selected in the map (click a node to select it).</span>'
       : ''
@@ -330,7 +331,7 @@ export function focusNode(/** @type {string} */ id) {
     state.collapsed.delete(`p:${node.category}:${node.project}`)
     render()
   }
-  const rect = state.layout?.pos.get(id)
+  const rect = state.layout?.positions.get(id)
   if (!rect) return
   const svgRect = svg.getBoundingClientRect()
   const panel = getElement('#panel')

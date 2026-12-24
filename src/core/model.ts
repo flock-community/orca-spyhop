@@ -102,7 +102,7 @@ export function buildModel(input: BuildInput): ReviewModel {
         externalNodes.set(toPath, {
           id: `u${externalNodes.size}`,
           path: toPath,
-          project: project,
+          project,
           category: 'unchanged',
           status: 'unchanged',
           add: 0,
@@ -162,7 +162,7 @@ export function buildModel(input: BuildInput): ReviewModel {
           if (assetPath) addEdge(file, assetPath, 'asset', [asset])
         }
         if (symbol.meta?.selector)
-          for (const selector of symbol.meta.selector.split(',')) selectorOwners.set(selector.trim(), { file: file, name: symbol.name })
+          for (const selector of symbol.meta.selector.split(',')) selectorOwners.set(selector.trim(), { file, name: symbol.name })
       }
     }
   }
@@ -211,7 +211,7 @@ export function buildModel(input: BuildInput): ReviewModel {
     refs: { base, head, mergeBase, start: input.startSha ?? base },
     totals,
     statCheck,
-    categories: categories,
+    categories,
     // columns in review order (weight), for the order hint
     layoutColumns: [...layout.columns].sort((left, right) => left[2] - right[2]),
     layout: {

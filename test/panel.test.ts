@@ -47,7 +47,7 @@ test('layout, filters, collapse and edges on the fixture model', () => {
   const filt = viewLogic.defaultFilters()
   const all = viewLogic.computeLayout(model, filt, new Set())
   // every changed file and every imported unchanged file gets a node
-  assert.equal(all.pos.size, model.all.length)
+  assert.equal(all.positions.size, model.all.length)
   const groups = all.boxes.filter((box: any) => box.kind === 'g').map((box: any) => box.cat)
   assert.deepEqual(groups, ['models', 'store', 'ui', 'translations', 'e2e'])
   // columns go left to right in COLS order
@@ -56,16 +56,18 @@ test('layout, filters, collapse and edges on the fixture model', () => {
 
   // filters
   const noTests = { ...viewLogic.defaultFilters(), hideTests: true }
-  assert.equal(viewLogic.computeLayout(model, noTests, new Set()).pos.size, all.pos.size - 2)
+  assert.equal(viewLogic.computeLayout(model, noTests, new Set()).positions.size, all.positions.size - 2)
   const onlyAdded = { ...viewLogic.defaultFilters(), statuses: new Set(['added']) }
-  assert.ok([...viewLogic.computeLayout(model, onlyAdded, new Set()).pos.keys()].every((id) => model.byId.get(id).status === 'added'))
+  assert.ok([...viewLogic.computeLayout(model, onlyAdded, new Set()).positions.keys()].every((id) => model.byId.get(id).status === 'added'))
   const noI18n = { ...viewLogic.defaultFilters(), hideI18n: true }
-  assert.ok(![...viewLogic.computeLayout(model, noI18n, new Set()).pos.keys()].some((id) => model.byId.get(id).category === 'translations'))
+  assert.ok(
+    ![...viewLogic.computeLayout(model, noI18n, new Set()).positions.keys()].some((id) => model.byId.get(id).category === 'translations')
+  )
 
   // collapse a group: its nodes disappear but stay anchored for edges
   const collapsed = viewLogic.computeLayout(model, filt, new Set(['g:models']))
   const item = model.files.find((file: any) => file.path.endsWith('models/src/lib/item.ts'))
-  assert.equal(collapsed.pos.has(item.id), false)
+  assert.equal(collapsed.positions.has(item.id), false)
   assert.equal(collapsed.anchors.get(item.id)?.id, 'g:models')
   const edges = viewLogic.edgePaths(model, collapsed, filt)
   assert.ok(

@@ -207,7 +207,7 @@ await page.exposeFunction('__bridge', async (name, input) => {
 await page.exposeFunction('__storeGet', async (key) => storage.get(key) ?? null)
 await page.exposeFunction('__storeSet', async (key, value) => void storage.set(key, value))
 await page.addInitScript(
-  ({ tokens, ctx: context }) => {
+  ({ tokens, context }) => {
     const listeners = {}
     window.__emit = (eventName, payload) => (listeners[eventName] ?? []).forEach((listener) => listener(payload))
     window.__post = (eventName, payload) => (listeners['post:' + eventName] ?? []).forEach((listener) => listener(payload))
@@ -268,7 +268,7 @@ await page.addInitScript(
       locale: 'en',
       on(event, handler) {
         ;(listeners[event] ??= []).push(handler)
-        if (event === 'workspace.changed') setTimeout(() => handler({ context: context }), 0)
+        if (event === 'workspace.changed') setTimeout(() => handler({ context }), 0)
         return { dispose() {} }
       },
       plugin: {
@@ -288,16 +288,14 @@ await page.addInitScript(
       shell: { openExternal: async () => ({ opened: false, reason: 'cancelled' }) }
     }
   },
-  { tokens: TOKENS, ctx: { workspaceId: wsId, branch: DEMO.branch, displayName: 'bookshelf', terminals: [] } }
+  { tokens: TOKENS, context: { workspaceId: wsId, branch: DEMO.branch, displayName: 'bookshelf', terminals: [] } }
 )
 
 // ---------- helpers: paced like a person ----------
 const wait = (delayMs) => page.waitForTimeout(delayMs)
-let pointer = { x: WIDTH / 2, y: HEIGHT / 2 }
 async function moveTo(x, y, delayMs = 600) {
   const steps = Math.max(8, Math.round(delayMs / 16))
   await page.mouse.move(x, y, { steps })
-  pointer = { x, y }
 }
 async function centerOf(sel) {
   const locator = page.locator(sel).first()

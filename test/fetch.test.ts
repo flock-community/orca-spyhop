@@ -11,8 +11,8 @@ import * as fetchModule from '../src/core/fetch.ts'
 import { gitlabRemote, resolveRepo, resolveTarget } from '../src/core/load.ts'
 
 test('fetch command: remote-tracking refspecs only, no tags, no FETCH_HEAD, a timeout; failures are reported, not thrown', () => {
-  const calls: { args: string[]; opts?: { timeoutMs?: number } }[] = []
-  const ok = (_command: string, args: string[], _cwd: string, options?: { timeoutMs?: number }) => (calls.push({ args, opts: options }), '')
+  const calls: { args: string[]; options?: { timeoutMs?: number } }[] = []
+  const ok = (_command: string, args: string[], _cwd: string, options?: { timeoutMs?: number }) => (calls.push({ args, options }), '')
   const result = fetchModule.fetchRefs(ok, '/r', 'origin', { branches: ['feat/x', 'master', 'feat/x'] }, 5000)
   assert.equal(result.ok, true)
   assert.deepEqual(calls[0].args, [
@@ -25,9 +25,9 @@ test('fetch command: remote-tracking refspecs only, no tags, no FETCH_HEAD, a ti
     '+refs/heads/feat/x:refs/remotes/origin/feat/x',
     '+refs/heads/master:refs/remotes/origin/master'
   ])
-  assert.deepEqual(calls[0].opts, { timeoutMs: 5000 })
+  assert.deepEqual(calls[0].options, { timeoutMs: 5000 })
   assert.ok(
-    calls[0].args.every((a) => !a.startsWith('refs/heads/') && !/:refs\/heads\//.test(a)),
+    calls[0].args.every((arg) => !arg.startsWith('refs/heads/') && !/:refs\/heads\//.test(arg)),
     'never writes a local branch'
   )
   // a fork MR: the target branch plus GitLab's merge-request ref

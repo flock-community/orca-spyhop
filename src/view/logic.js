@@ -206,7 +206,7 @@ export function computeLayout(model, filters, collapsed) {
     }
     if (used) x += NODE_W + PAD * 2 + COL_GAP
   }
-  return { pos: positions, boxes, anchors }
+  return { positions, boxes, anchors }
 }
 
 /**
@@ -415,8 +415,8 @@ export function diffTable(file, keep, options = {}) {
         j === undefined
           ? null
           : line[0] === '-'
-            ? (reviewView.wordDiff(line[3], hunk.lines[j][3])?.a ?? null)
-            : (reviewView.wordDiff(hunk.lines[j][3], line[3])?.b ?? null)
+            ? (reviewView.wordDiff(line[3], hunk.lines[j][3])?.removed ?? null)
+            : (reviewView.wordDiff(hunk.lines[j][3], line[3])?.added ?? null)
       wordDiffCache.set(i, result)
       return result
     }

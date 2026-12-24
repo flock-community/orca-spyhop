@@ -76,7 +76,7 @@ export function prepareFlow(/** @type {any} */ graph) {
     per.set(key, folderInfo)
   })
   /** @type {Map<number, Set<string>>} */ const fileClasses = new Map()
-  nodes.forEach((node, i) => {
+  nodes.forEach((node) => {
     if (node.f < 0 || node.k === 'test') return
     const classes = fileClasses.get(node.f) ?? new Set()
     classes.add(node.c)
@@ -116,10 +116,10 @@ export function prepareFlow(/** @type {any} */ graph) {
   const changed = nodes.map((node, i) => (node.d ? i : -1)).filter((i) => i >= 0)
   const entries = nodes.map((node, i) => (node.en ? i : -1)).filter((i) => i >= 0)
   return {
-    graph: graph,
-    nodes: nodes,
-    files: files,
-    edges: edges,
+    graph,
+    nodes,
+    files,
+    edges,
     out,
     inn: incoming,
     groups,
@@ -419,7 +419,7 @@ export function layoutScene(
     const measure = (/** @type {string} */ id) => {
       const container = /** @type {NonNullable<ReturnType<typeof containers.get>>} */ (containers.get(id))
       /** @type {{id:string,x:number,y:number}[]} */ const items = []
-      let width = 0
+      let width
       let height = 0
       if (container.kind === 'file' || container.kind === 'class') {
         // a card: header, rows, class sections
@@ -580,7 +580,7 @@ export function layoutScene(
   return {
     boxes,
     rows: rowList,
-    pos: positions,
+    positions,
     bbox: { x: 0, y: 0, w: rootPos.w, h: rootPos.h },
     edges: scene.edges.map((edge) => ({ ...edge, k: kindOfMask(edge.kinds), d: edgePath(positions, edge.a, edge.b, rows) }))
   }

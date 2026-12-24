@@ -134,7 +134,7 @@ export function planChunks(model: ReviewModel, settings: Pick<RiskSettings, 'chu
     else if (GENERATED.test(file.path)) skipped.push({ path: file.path, why: 'generated / snapshot' })
     else if (file.binary) skipped.push({ path: file.path, why: 'binary' })
     else if (!(file.hunks ?? []).length && file.status !== 'renamed') skipped.push({ path: file.path, why: 'no diff' })
-    else candidates.push({ file: file, text: fileText(model, file, catLabel) })
+    else candidates.push({ file, text: fileText(model, file, catLabel) })
   }
   const isLowPriority = (candidate: ChunkFile) =>
     candidate.file.test || ['translations', 'serialization', 'mock', 'e2e', 'tests'].includes(candidate.file.category) ? 1 : 0

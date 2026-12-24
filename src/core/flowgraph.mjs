@@ -28,6 +28,8 @@ export function globToRegExp(glob) {
     .replace(/\*\*\/?/g, '\u0000')
     .replace(/\*/g, '[^/]*')
     .replace(/\?/g, '[^/]')
+    // \u0000 stands in for ** while the single * and ? are replaced
+    // eslint-disable-next-line no-control-regex
     .replace(/\u0000/g, '.*')
   return new RegExp('^' + body + (pattern.includes('*') ? '$' : '(/|$)'))
 }
@@ -1023,7 +1025,7 @@ export function buildFlowGraph(ts, input) {
     meta: {
       tsconfigs: parsedConfigs.used,
       configProblems: parsedConfigs.problems.slice(0, 10),
-      timings: timings,
+      timings,
       headFromGit: view.count,
       counts: {
         programFiles: program.getSourceFiles().length,

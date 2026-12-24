@@ -105,7 +105,7 @@ export function fetchForMr(
   run: Run,
   root: string,
   remote: string,
-  mr: {
+  mergeRequest: {
     iid: number
     source_branch: string
     target_branch: string
@@ -116,10 +116,11 @@ export function fetchForMr(
   shas: string[],
   timeoutMs?: number
 ): FetchResult {
-  const fork = mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
+  const fork =
+    mergeRequest.source_project_id != null && mergeRequest.source_project_id !== (mergeRequest.target_project_id ?? mergeRequest.project_id)
   const plan = {
-    branches: fork ? [mr.target_branch] : [mr.source_branch, mr.target_branch],
-    requestRef: { src: `refs/merge-requests/${mr.iid}/head`, dst: `refs/remotes/${remote}/merge-requests/${mr.iid}` }
+    branches: fork ? [mergeRequest.target_branch] : [mergeRequest.source_branch, mergeRequest.target_branch],
+    requestRef: { src: `refs/merge-requests/${mergeRequest.iid}/head`, dst: `refs/remotes/${remote}/merge-requests/${mergeRequest.iid}` }
   }
   return fetchForRequest(run, root, remote, plan, fork, shas, timeoutMs)
 }

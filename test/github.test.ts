@@ -137,7 +137,7 @@ test('remotes: origin on GitHub; with an upstream remote (fork set-up) the PR is
 
 test('gh writes: body through a private temp file, only the pending review endpoints and fixed GraphQL operations', () => {
   const seen: { args: string[]; body: string | null; mode: number | null }[] = []
-  const gh = makeGh(
+  const ghApi = makeGh(
     (cmd, args) => {
       const i = args.indexOf('--input')
       const inputStat = i >= 0 ? fs.statSync(args[i + 1]) : null
@@ -147,15 +147,15 @@ test('gh writes: body through a private temp file, only the pending review endpo
     '/tmp',
     'ghe.example.invalid'
   )
-  gh.send('POST', 'repos/a/b/pulls/7/reviews', { commit_id: 'c', body: 'hi "there"' })
+  ghApi.send('POST', 'repos/a/b/pulls/7/reviews', { commit_id: 'c', body: 'hi "there"' })
   assert.deepEqual(seen[0].args.slice(0, 5), ['api', '--hostname', 'ghe.example.invalid', '-X', 'POST'])
   assert.equal(seen[0].args[seen[0].args.length - 1], 'repos/a/b/pulls/7/reviews')
   assert.equal(seen[0].mode, 0o600)
   assert.ok(!fs.existsSync(seen[0].args[seen[0].args.indexOf('--input') + 1]), 'temp body removed')
   assert.ok(!seen[0].args.some((arg) => arg.includes('there')), 'the text never goes on the command line')
-  gh.send('PUT', 'repos/a/b/pulls/7/reviews/12', { body: 'x' })
-  gh.send('POST', 'repos/a/b/pulls/7/reviews/12/events', { event: 'COMMENT' })
-  gh.send('DELETE', 'repos/a/b/pulls/7/reviews/12')
+  ghApi.send('PUT', 'repos/a/b/pulls/7/reviews/12', { body: 'x' })
+  ghApi.send('POST', 'repos/a/b/pulls/7/reviews/12/events', { event: 'COMMENT' })
+  ghApi.send('DELETE', 'repos/a/b/pulls/7/reviews/12')
   for (const [method, bad] of [
     ['POST', 'repos/a/b/pulls/7/comments'],
     ['POST', 'repos/a/b/issues/7/comments'],
@@ -165,11 +165,11 @@ test('gh writes: body through a private temp file, only the pending review endpo
     ['PUT', 'repos/a/b/pulls/7/reviews/12/events'],
     ['POST', 'repos/a/../b/pulls/7/reviews']
   ] as const) {
-    assert.throws(() => gh.send(method, bad, {}), /Refusing/)
+    assert.throws(() => ghApi.send(method, bad, {}), /Refusing/)
   }
-  assert.throws(() => gh.get('graphql'), /Refusing/)
-  assert.throws(() => gh.graphql('mergePullRequest' as never, {}), /Refusing/)
-  const data = gh.graphql('resolve', { input: { threadId: 'PRRT_x' } })
+  assert.throws(() => ghApi.get('graphql'), /Refusing/)
+  assert.throws(() => ghApi.graphql('mergePullRequest' as never, {}), /Refusing/)
+  const data = ghApi.graphql('resolve', { input: { threadId: 'PRRT_x' } })
   assert.deepEqual(data, { ok: true })
   const query = JSON.parse(seen[seen.length - 1].body!)
   assert.match(query.query, /^mutation\(\$input:ResolveReviewThreadInput!\)\{resolveReviewThread/)
@@ -481,7 +481,7 @@ async function loadModel(worker: Awaited<ReturnType<typeof mountWorker>>) {
   assert.equal(answer.ok, true, JSON.stringify(answer.error))
   let text = ''
   for (let i = 0; i < answer.chunks; i++) text += ((await worker.request('mr.chunk', { key: answer.key, index: i })) as any).data
-  return { res: answer, key: answer.key, model: JSON.parse(text) }
+  return { answer, key: answer.key, model: JSON.parse(text) }
 }
 const at = (file: any, sign: string, nth = 0) => {
   let count = 0
@@ -495,7 +495,7 @@ test('mr.load and review state on GitHub: PR #7, threads (pending ones dropped),
   const env = setup()
   const worker = await mountWorker(main, { host: env.host })
   try {
-    const { res: answer, model } = await loadModel(worker)
+    const { answer, model } = await loadModel(worker)
     assert.deepEqual(answer.remote, { host: 'github.com', projectPath: 'shop/web', provider: 'github' })
     assert.equal(answer.target.mr, 7)
     assert.equal(model.mr.provider, 'github')

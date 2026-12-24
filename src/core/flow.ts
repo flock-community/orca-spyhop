@@ -214,7 +214,7 @@ export function flowScope(
 /** Files whose checkout content differs from `head` (`git diff --name-status <head>`): read at the head instead. */
 export function headOverlay(run: Run, root: string, head: string) {
   const out = { changed: [] as string[], added: [] as string[], gone: [] as string[] }
-  let raw = ''
+  let raw: string
   try {
     raw = run('git', ['diff', '--name-status', '--no-renames', head, '--'], root)
   } catch {
@@ -484,7 +484,7 @@ export function finishGraph(
   const baseFunctions = (modelFile: ModelFile) => {
     if (!ts || !options.git || !modelFile.oldPath || modelFile.status === 'added' || !/\.[cm]?tsx?$/.test(modelFile.oldPath)) return null
     if (baseCache.has(modelFile.path)) return baseCache.get(modelFile.path)!
-    let text = ''
+    let text: string
     try {
       text = options.git(['show', `${options.model.refs.mergeBase || options.model.refs.base}:${modelFile.oldPath}`])
     } catch {
@@ -496,7 +496,7 @@ export function finishGraph(
     const isFunctionInit = (initializer: any) => initializer && (ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer))
     for (const statement of sourceFile.statements) {
       if (ts.isFunctionDeclaration(statement) && statement.body && statement.name)
-        found.push({ className: '', name: statement.name.text, node: statement, sourceFile: sourceFile, text })
+        found.push({ className: '', name: statement.name.text, node: statement, sourceFile, text })
       else if (ts.isClassDeclaration(statement) && statement.name) {
         for (const member of statement.members)
           if (
@@ -516,13 +516,13 @@ export function finishGraph(
                     ? `set ${member.name.getText(sourceFile)}`
                     : member.name.getText(sourceFile),
               node: member,
-              sourceFile: sourceFile,
+              sourceFile,
               text
             })
       } else if (ts.isVariableStatement(statement))
         for (const declaration of statement.declarationList.declarations)
           if (ts.isIdentifier(declaration.name) && (isFunctionInit(declaration.initializer) || declaration.initializer))
-            found.push({ className: '', name: declaration.name.text, node: declaration, sourceFile: sourceFile, text })
+            found.push({ className: '', name: declaration.name.text, node: declaration, sourceFile, text })
     }
     const baseInfo = {
       names: new Set(found.map((baseFunction) => `${baseFunction.className}.${baseFunction.name}`)),

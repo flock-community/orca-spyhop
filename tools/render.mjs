@@ -388,7 +388,7 @@ try {
         locale: 'en',
         on(event, handler) {
           ;(listeners[event] ??= []).push(handler)
-          if (event === 'workspace.changed') setTimeout(() => handler({ context: context }), 0)
+          if (event === 'workspace.changed') setTimeout(() => handler({ context }), 0)
           return { dispose() {} }
         },
         plugin: {
@@ -518,8 +518,7 @@ try {
     const emit = async (id) => {
       focused = id
       await page.evaluate(
-        (workspaceId) =>
-          window.__emit('workspace.changed', { context: { workspaceId: workspaceId, branch: '', displayName: '', terminals: [] } }),
+        (workspaceId) => window.__emit('workspace.changed', { context: { workspaceId, branch: '', displayName: '', terminals: [] } }),
         id
       )
       await wait(400)
@@ -618,7 +617,7 @@ try {
   }))
   await page.click('#pOpen')
   await wait(150)
-  result.openFile = { msg: await page.$eval('#pMsg', (element) => element.textContent), cli: cliCalls.pop() ?? null }
+  result.openFile = { message: await page.$eval('#pMsg', (element) => element.textContent), cli: cliCalls.pop() ?? null }
   if (shots.has('file')) await shot('file')
   // the per-column rules list (Filters & stats)
   await page.click('#pClose')
@@ -824,7 +823,7 @@ try {
     const background2 = await emptySpot()
     result.bgPoint = background2 && {
       ...background2,
-      el: await page.evaluate((point) => {
+      element: await page.evaluate((point) => {
         const hit = document.elementFromPoint(point.x, point.y)
         return hit.tagName + '.' + (hit.getAttribute('class') ?? '') + '#' + hit.id
       }, background2),
@@ -875,7 +874,8 @@ try {
             (candidate) =>
               (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')) &&
               (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '-'))
-          ) ?? panelState.model.files.find((candidate) => (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')))
+          ) ??
+        panelState.model.files.find((candidate) => (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')))
       return file.id
     })
     await page.evaluate((id) => {
@@ -1182,7 +1182,8 @@ try {
     const pick = await page.evaluate(
       (want) => {
         const panelState = window.__spyhop.S
-        if (want && panelState.model.files.some((file) => file.path === want)) return panelState.model.files.find((file) => file.path === want).id
+        if (want && panelState.model.files.some((file) => file.path === want))
+          return panelState.model.files.find((file) => file.path === want).id
         const score = (file) => new Set(file.tagsEff.blocks.flatMap((block) => block.tags.map((tag) => tag.tag))).size
         return [...panelState.model.files]
           .filter((file) => !file.test)
@@ -1434,7 +1435,7 @@ try {
       surface: document.documentElement.dataset.surface,
       pinHidden: document.querySelector('#pinBtn').hidden,
       mr: window.__spyhop.S.model?.data.mr?.iid ?? null,
-      ws: window.__spyhop.S.workspaceId,
+      workspaceId: window.__spyhop.S.workspaceId,
       pinned: window.__spyhop.S.pinned
     }))
     result.tabStoredPin = storage.get('pinned') ?? null

@@ -69,10 +69,10 @@ export function createHandlerKit(orca: OrcaWorkerApi, context: HandlerContext) {
     }
     return {
       run,
-      workspace: workspace,
+      workspace,
       repo,
       remote,
-      provider: provider,
+      provider,
       words: WORDS[provider.kind],
       label: refText(provider.kind, input.mr),
       iid: input.mr

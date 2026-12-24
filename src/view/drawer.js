@@ -76,7 +76,7 @@ export function openSymbol(/** @type {string} */ fileId, /** @type {string} */ n
   const symbol = file?.symbols.find((/** @type {any} */ candidate) => candidate.name === name)
   if (!file || !symbol) return
   if (state.detail?.fileId !== fileId) state.lineSelection = null
-  state.detail = { fileId: fileId, sym: name }
+  state.detail = { fileId, symbolName: name }
   drawDetail(true)
   openDrawer()
 }
@@ -233,7 +233,9 @@ export function drawDetail(/** @type {boolean} */ fresh = false) {
   const file = state.model.byId.get(state.detail.fileId)
   if (!file) return
   const scroll = getElement('#pBody').scrollTop
-  const symbol = state.detail.sym ? file.symbols.find((/** @type {any} */ candidate) => candidate.name === state.detail?.sym) : null
+  const symbol = state.detail.symbolName
+    ? file.symbols.find((/** @type {any} */ candidate) => candidate.name === state.detail?.symbolName)
+    : null
   getElement('#pTitle').innerHTML = viewLogic.fileHeadHtml(state.model, file)
   setOpenButton(
     file,

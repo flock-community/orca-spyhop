@@ -110,7 +110,7 @@ function tokenize(ts: any, text: string): { code: Token[]; comments: string[] } 
         : kind === Kind.NumericLiteral
           ? `N:${Number(scanner.getTokenValue())}`
           : scanner.getTokenText()
-    code.push({ kind: kind, text: tokenText })
+    code.push({ kind, text: tokenText })
   }
   // trailing commas and semicolons (ASI) do not matter
   const out = code.filter(
@@ -367,7 +367,7 @@ function typeChange(symbol: TagInput['symbols'][number]): { breaking: boolean; w
 }
 
 /** Parameters of a signature string such as `(a: A, b?: B): R`, by name and optionality. */
-function parametersOf(sig: unknown): { name: string; opt: boolean }[] | null {
+function parametersOf(sig: unknown): { name: string; optional: boolean }[] | null {
   if (typeof sig !== 'string') return null
   const match = /^\((.*)\)/s.exec(sig)
   if (!match) return null
@@ -390,7 +390,7 @@ function parametersOf(sig: unknown): { name: string; opt: boolean }[] | null {
         .replace(/^(public|private|protected|readonly)\s+/, '')
         .split(/[?:=]/)[0]
         .trim(),
-      opt: /^[^:=]*\?/.test(trimmed) || trimmed.includes('=')
+      optional: /^[^:=]*\?/.test(trimmed) || trimmed.includes('=')
     }
   })
 }
@@ -405,7 +405,7 @@ function signatureChange(base: unknown, head: unknown): { breaking: boolean; wha
   if (removed.length) return { breaking: true, what: `parameter ${removed.join(', ')} removed` }
   const newRequired = headParams
     .slice(baseParams.length)
-    .filter((param) => !param.opt)
+    .filter((param) => !param.optional)
     .map((param) => param.name)
   if (newRequired.length) return { breaking: true, what: `new required parameter ${newRequired.join(', ')}` }
   if (headParams.length > baseParams.length)
@@ -595,8 +595,6 @@ export function tagFile(file: TagInput, context: TagContext): FileTags {
     // ---- symbols: api contract and business logic ----
     const newLines = block.addedLines.map((line) => line[2]!).filter((lineNumber) => lineNumber != null)
     const oldLines = block.removedLines.map((line) => line[1]!).filter((lineNumber) => lineNumber != null)
-    const baseCode = tokenize(ts, oldText).code
-    const headCode = tokenize(ts, newText).code
     const publicFile = context.entry || API_PATH.test(path) || context.rules.apiPaths.some((apiPath) => apiPath.test(path))
     for (const symbol of file.symbols) {
       if (symbol.status === 'unchanged') continue

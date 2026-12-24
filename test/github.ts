@@ -59,7 +59,7 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
         pullRequestReview: { databaseId: comment.review_id },
         author: { login: viewer }
       })
-      const strip = (thread: any) => (options.legacyThreads ? (({ subjectType, ...rest }: any) => rest)(thread) : thread)
+      const strip = (thread: any) => (options.legacyThreads ? (({ subjectType: _subjectType, ...rest }: any) => rest)(thread) : thread)
       const old = state.threads.map((thread) =>
         strip({
           ...thread,

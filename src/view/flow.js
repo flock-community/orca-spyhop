@@ -241,7 +241,7 @@ export function createFlow(panel) {
     }
     for (const row of layout.rows) {
       let cls = 'fl-n'
-      let tip = ''
+      let tip
       if (row.id.startsWith('n:')) {
         const i = Number(row.id.slice(2))
         const node = flow.nodes[i]
@@ -293,7 +293,7 @@ export function createFlow(panel) {
     let maxX = -Infinity
     let maxY = -Infinity
     for (const id of ids) {
-      const position = layout.pos.get(id)
+      const position = layout.positions.get(id)
       if (!position) continue
       minX = Math.min(minX, position.x)
       minY = Math.min(minY, position.y)
@@ -426,7 +426,7 @@ export function createFlow(panel) {
       render(true)
     }
     flowState.sel = `n:${i}`
-    const position = layout?.pos.get(flowState.sel)
+    const position = layout?.positions.get(flowState.sel)
     if (position) {
       viewport.k = Math.max(viewport.k, 0.9)
       viewport.x = (svg.clientWidth || 800) / 2 - (position.x + position.w / 2) * viewport.k

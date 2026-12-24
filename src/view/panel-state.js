@@ -24,7 +24,7 @@ export const state = {
   /** @type {Set<string>} */ collapsed: new Set(),
   /** @type {any} */ layout: null,
   /** @type {string|null} */ selected: null,
-  /** @type {{fileId:string, sym?:string}|null} */ detail: null,
+  /** @type {{fileId:string, symbolName?:string}|null} */ detail: null,
   loadSeq: 0,
   theme: 'auto',
   /** @type {any[]} */ workspaces: [],

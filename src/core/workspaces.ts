@@ -44,7 +44,7 @@ export function gitWorkspaces(rows: WorkspaceRow[], run: Run, options: RemoteOpt
     }
     const [root, ref] = lines
     if (!root) continue
-    let remote: Remote | null = null
+    let remote: Remote | null
     try {
       remote = findRemote(root, run, options)
     } catch {

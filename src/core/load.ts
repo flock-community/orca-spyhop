@@ -80,8 +80,7 @@ export function parseRemoteUrl(url: string): { host: string; projectPath: string
     const scpLike = /^(?:[^@\s]+@)?([^:\s/]+):(.+?)(?:\.git)?\/?$/.exec(trimmed)
     return scpLike ? { host: scpLike[1], projectPath: scpLike[2].replace(/^\/+/, '') } : null
   }
-  let match: RegExpExecArray | null
-  match = /^(?:ssh|https?|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/.exec(trimmed)
+  const match = /^(?:ssh|https?|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/.exec(trimmed)
   if (match) return { host: match[1], projectPath: match[2] }
   return null
 }
