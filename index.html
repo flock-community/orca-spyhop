@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spyhop - Rise above the diff.</title>
+<meta name="description" content="Spyhop is an Orca plugin that shows a GitLab merge request as a map: layers, symbols, change kinds, AI risk findings and draft review comments." />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link rel="canonical" href="https://flock-community.github.io/orca-spyhop/" />
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Spyhop" />
+<meta property="og:title" content="Spyhop - Rise above the diff." />
+<meta property="og:description" content="An Orca plugin that shows a GitLab merge request as a map, so you see the shape of the change before you read the lines." />
+<meta property="og:url" content="https://flock-community.github.io/orca-spyhop/" />
+<meta property="og:image" content="https://flock-community.github.io/orca-spyhop/poster.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="750" />
+<meta property="og:image:alt" content="The Spyhop map of a demo merge request: changed files in layer columns with imports and a review order." />
+<meta property="og:video" content="https://flock-community.github.io/orca-spyhop/spyhop-demo.mp4" />
+<meta property="og:video:secure_url" content="https://flock-community.github.io/orca-spyhop/spyhop-demo.mp4" />
+<meta property="og:video:type" content="video/mp4" />
+<meta property="og:video:width" content="1440" />
+<meta property="og:video:height" content="900" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Spyhop - Rise above the diff." />
+<meta name="twitter:description" content="An Orca plugin that shows a GitLab merge request as a map, so you see the shape of the change before you read the lines." />
+<meta name="twitter:image" content="https://flock-community.github.io/orca-spyhop/poster.png" />
+<meta name="twitter:image:alt" content="The Spyhop map of a demo merge request." />
+<style>
+  :root {
+    --bg: #f7f9fb; --fg: #0f172a; --muted: #475569; --card: #ffffff; --line: #e2e8f0;
+    --accent: #0369a1; --accent-fg: #ffffff; --code: #eef2f6; --shadow: 0 10px 30px rgba(15, 23, 42, .12);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b1220; --fg: #e5e7eb; --muted: #9ca3af; --card: #111827; --line: #1f2937;
+      --accent: #38bdf8; --accent-fg: #0b1220; --code: #1f2937; --shadow: 0 10px 30px rgba(0, 0, 0, .45);
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  a { color: var(--accent); }
+  a:focus-visible, video:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: 12px; top: 12px; background: var(--card); padding: 8px 12px; border-radius: 8px; z-index: 1; }
+  header { padding: 56px 0 24px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand img { width: 48px; height: 48px; }
+  h1 { font-size: clamp(2.2rem, 6vw, 3.4rem); line-height: 1.1; margin: 0; letter-spacing: -0.02em; }
+  .tagline { font-size: clamp(1.2rem, 3vw, 1.6rem); color: var(--accent); margin: 8px 0 0; font-weight: 600; }
+  .story { color: var(--muted); max-width: 720px; font-size: 1.05rem; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 0; }
+  .btn { display: inline-block; padding: 10px 18px; border-radius: 10px; text-decoration: none; font-weight: 600; border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+  figure { margin: 28px 0 8px; }
+  video { display: block; width: 100%; height: auto; aspect-ratio: 1440 / 900; border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow); background: #000; }
+  figcaption { color: var(--muted); font-size: .95rem; margin-top: 12px; }
+  section { padding: 28px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 1.5rem; margin: 0 0 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; padding: 0; list-style: none; margin: 0; }
+  .grid li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .grid b { display: block; margin-bottom: 4px; }
+  pre { background: var(--code); border-radius: 10px; padding: 14px 16px; overflow-x: auto; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .92em; }
+  ol li { margin: 6px 0; }
+  footer { padding: 28px 0 48px; color: var(--muted); font-size: .95rem; border-top: 1px solid var(--line); }
+  footer nav { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 8px; }
+  @media (max-width: 600px) { header { padding-top: 32px; } body { font-size: 16px; } }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap">
+  <div class="brand">
+    <img src="favicon.svg" alt="" width="48" height="48" />
+    <h1>Spyhop</h1>
+  </div>
+  <p class="tagline">Rise above the diff.</p>
+  <p class="story">Orcas <em>spyhop</em>: they rise straight up out of the water, head above the surface, to look around and see the whole picture before they decide where to go. Reviewing a merge request is the same. Spyhop is an <a href="https://github.com/stablyai/orca">Orca</a> plugin that lifts you above the diff, shows the shape of the change as a map, and then takes you down to the line that matters.</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/flock-community/orca-spyhop">View on GitHub</a>
+    <a class="btn" href="#install">Install</a>
+  </div>
+</header>
+
+<main id="main" class="wrap">
+  <figure>
+    <video controls playsinline preload="metadata" poster="poster.png" width="1440" height="900" aria-describedby="video-desc">
+      <source src="spyhop-demo.mp4" type="video/mp4" />
+      Your browser cannot play this video. <a href="spyhop-demo.mp4">Download the demo (MP4)</a>.
+    </video>
+    <figcaption id="video-desc">A 1.5-minute demo without sound, on a made-up demo repository with a mocked merge request and a mocked risk result. It shows the map of the merge request with zoom and pan, and a file picked from the review order with its imports highlighted. Then the unified and side-by-side diffs with change-kind tags, and filtering to API contract changes. Next an AI risk analysis after a confirmation, with findings shown as Risk, Why and Check on their lines, and a draft review comment made from a finding. It ends with the Submit review confirmation (cancelled), resizing the sidebar and dark mode.</figcaption>
+  </figure>
+
+  <section aria-labelledby="what">
+    <h2 id="what">What it does</h2>
+    <ul class="grid">
+      <li><b>A map of the merge request</b>Changed files in layer columns (frontend or backend layers), grouped by project, with imports and a suggested review order.</li>
+      <li><b>Symbols</b>The TypeScript classes, components, interfaces, functions and routes each file adds, changes or removes, and who uses them.</li>
+      <li><b>Change kinds</b>Every change block is tagged: API contract, business logic, formatting, docs, rename, tests, config, dependencies. Filter on them.</li>
+      <li><b>AI risk findings, on request</b>Your local Claude Code rates each file; each finding sits on its lines with Risk, Why, Check and a confidence.</li>
+      <li><b>Draft review comments</b>Comment on lines, ranges, files or the MR as GitLab draft notes, private until you submit the review.</li>
+      <li><b>Unified or side by side</b>Word-level highlights, threads and findings in both, an editor tab, and a pop-out window on 127.0.0.1.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="install">
+    <h2 id="install">Install</h2>
+    <p>You need Orca 1.4.291 or newer, git, and <a href="https://gitlab.com/gitlab-org/cli">glab</a> signed in to your GitLab. Claude Code is optional, for the risk analysis.</p>
+    <ol>
+      <li>In Orca, open Settings → Plugins and install <code>flock-community/orca-spyhop</code>. Or run it from a terminal:
+<pre><code>orca plugin install flock-community/orca-spyhop --json
+# review the access it lists, then approve with the fingerprint it prints
+orca plugin install flock-community/orca-spyhop --approve &lt;fingerprint&gt; --json</code></pre></li>
+      <li>Open the <b>Spyhop</b> panel in the right sidebar and pick a Git workspace with an open merge request.</li>
+    </ol>
+    <p>What the plugin may access and what is sent where is in the README under <a href="https://github.com/flock-community/orca-spyhop#access-it-asks-for-and-why">Access</a> and <a href="https://github.com/flock-community/orca-spyhop#privacy">Privacy</a>. In short: no telemetry, GitLab only through glab, and the diff goes to Anthropic only when you click Analyse risks and confirm.</p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <nav aria-label="Project links">
+    <a href="https://github.com/flock-community/orca-spyhop">Repository</a>
+    <a href="https://github.com/flock-community/orca-spyhop#readme">README</a>
+    <a href="https://github.com/flock-community/orca-spyhop/blob/main/LICENSE">MIT license</a>
+    <a href="spyhop-demo.mp4">Demo video (MP4)</a>
+  </nav>
+  © 2026 the orca-spyhop contributors (flock-community). Released under the MIT license.
+</footer>
+</body>
+</html>
