@@ -21,12 +21,7 @@ export const TAG_NAME = Object.fromEntries(TAGS.map((tag) => [tag[0], tag[2]]))
 /** A block shows one gutter colour: the first of its tags in this order. */
 const PRIORITY = ['api', 'logic', 'deps', 'config', 'comments', 'formatting', 'generated', 'rename', 'tests']
 
-/** @param {unknown} text */
-const escapeHtml = (text) =>
-  String(text ?? '').replace(
-    /[&<>"']/g,
-    (char) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]
-  )
+import { escapeHtml } from './html.js'
 
 /**
  * The file's tags with the AI's "logic" reasons of a risk run added to the blocks they point at.

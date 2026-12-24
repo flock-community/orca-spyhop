@@ -3,13 +3,9 @@
 // from the review model, so it runs (and is tested) in Node as well as in the panel frame.
 import * as reviewView from './review.js'
 import * as tagView from './tags.js'
+import { escapeHtml } from './html.js'
 
-/** @param {unknown} text */
-export const escapeHtml = (text) =>
-  String(text ?? '').replace(
-    /[&<>"']/g,
-    (char) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]
-  )
+export { escapeHtml }
 /** @param {string} filePath */
 export const baseName = (filePath) => filePath.split('/').pop() ?? filePath
 /** @param {string} sha */

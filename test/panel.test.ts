@@ -12,6 +12,19 @@ import { findTypescriptDir, makeFixtureRepo } from './fixture.ts'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const noMatch = (text: string, pattern: RegExp, message?: string) => assert.ok(!pattern.test(text), message ?? `unexpected ${pattern}`)
 const read = (relativePath: string) => fs.readFileSync(path.join(root, relativePath), 'utf8')
+/** The panel's own scripts and styles (src/view). */
+const viewFiles = () =>
+  fs
+    .readdirSync(path.join(root, 'src/view'))
+    .filter((name) => /\.(js|css)$/.test(name))
+    .sort()
+    .map((name) => `src/view/${name}`)
+/** All panel scripts as one text, for checks that do not depend on which module holds the code. */
+const readView = () =>
+  viewFiles()
+    .filter((name) => name.endsWith('.js'))
+    .map(read)
+    .join('\n')
 
 function fixtureModel() {
   const fixtureRepo = makeFixtureRepo()
@@ -112,7 +125,7 @@ test('panel page: own files only, plugin storage only, no network', () => {
     []
   )
   for (const ref of refs.filter((candidate) => candidate.startsWith('./'))) assert.ok(fs.existsSync(path.join(root, 'src', ref)), ref)
-  for (const filePath of ['src/view/main.js', 'src/view/logic.js', 'src/view/review.js', 'src/view/resize.js', 'src/view/panel.css']) {
+  for (const filePath of viewFiles()) {
     const src = read(filePath)
     noMatch(src, /\blocalStorage\b|\bsessionStorage\b|indexedDB|document\.cookie/, `${filePath}: sandboxed frames block browser storage`)
     noMatch(src, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\/(?!www\.w3\.org)/, `${filePath}: no network`)
@@ -205,7 +218,7 @@ test('workspace picker: default choice, grouping, search, labels', () => {
 })
 
 test('lists: the selected entry is marked for eyes and screen readers, distinct from hover', () => {
-  const main = read('src/view/main.js')
+  const main = readView()
   assert.match(main, /setAttribute\('aria-selected', 'true'\)/)
   assert.match(main, /setAttribute\('aria-current', 'true'\)/)
   assert.match(main, /markListSelection\(true\)/, 'a map selection scrolls the entry into view')
@@ -223,7 +236,7 @@ test('editor tab page: the panel page plus only the surface marker (Orca gives t
   const tab = read('src/tab.html')
   assert.equal(tab.replace('\n<meta name="spyhop-surface" content="tab" />', ''), panel, 'src/tab.html must stay a copy of src/panel.html')
   assert.ok(!panel.includes('spyhop-surface'), 'the sidebar page has no tab marker')
-  const main = read('src/view/main.js')
+  const main = readView()
   assert.match(main, /tabPage && host\.orca\.document \? 'tab' : 'panel'/, 'orca.document alone does not make a tab')
   assert.match(main, /Promise\.race\(\[\s*host\.orca\.document\.get\(\)/, 'a missing document never stalls the page')
   const manifest = JSON.parse(read('orca-plugin.json'))
@@ -239,7 +252,7 @@ test('panel: a failed or timed-out workspace list / load shows the real error, a
   )
   assert.match(viewModule.channelHint({ code: 'x', message: 'local.spyhop needs approval before it can run' }), /approve/)
   assert.equal(viewModule.channelHint({ code: 'mr_not_found', message: 'MR !9 was not found' }), '', 'review errors keep their own hint')
-  const main = read('src/view/main.js')
+  const main = readView()
   assert.match(main, /workspaceList\.error = \{ code: err\?\.code \?\? 'failed', message: `Could not read the workspace list: /)
   assert.match(main, /if \(workspaceList\.error\) showError\(workspaceList\.error, retryStart\)/, 'no "Pick a workspace" when the list failed')
   assert.match(main, /id="retryBtn">Retry</)

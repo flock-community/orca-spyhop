@@ -3,12 +3,7 @@
 // drafts and risk reasons sit in a diff, the sticky map selection, and a small safe Markdown
 // renderer. No DOM, no Orca: tested in Node.
 
-/** @param {unknown} text */
-const escapeHtml = (text) =>
-  String(text ?? '').replace(
-    /[&<>"']/g,
-    (char) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]
-  )
+import { escapeHtml } from './html.js'
 
 // ---------- side by side ----------
 /**

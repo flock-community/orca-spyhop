@@ -2,7 +2,7 @@
 // Flow tab (alpha): the call graph's view model, a small layered layout of its own (no library:
 // columns per layer, file cards with function rows, stacks ordered by their connections) and the
 // side panel's HTML. Pure functions, so the tests run them in Node; flow.js draws and wires them.
-import { escapeHtml } from './logic.js'
+import { escapeHtml } from './html.js'
 
 export const KINDS = ['direct', 'di', 'interface', 'callback', 'external']
 export const KLABEL = { direct: 'direct', di: 'via DI', interface: 'via interface', callback: 'callback', external: 'external' }
