@@ -67,7 +67,7 @@ export const FRONTEND: Layout = {
   fallback: 'other'
 }
 
-const IMPORT = (mods: string) => `(from|require\\()\\s*['"](${mods})`
+const importFrom = (modules: string) => `(from|require\\()\\s*['"](${modules})`
 
 export const BACKEND: Layout = {
   id: 'backend',
@@ -147,7 +147,7 @@ export const BACKEND: Layout = {
     // by content
     {
       column: 'repository',
-      content: IMPORT(
+      content: importFrom(
         '@aws-sdk/(client|lib)-dynamodb|dynamodb-onetable|dynamodb-toolbox|dynamoose|pg|mysql2?|knex|typeorm|@prisma/client|kysely|mongodb|mongoose|oracledb'
       ),
       why: 'imports a DynamoDB / SQL client'
@@ -155,7 +155,7 @@ export const BACKEND: Layout = {
     { column: 'api', content: 'export\\s+(const|async\\s+function|function)\\s+(handler|main)\\b', why: 'exports handler(event)' },
     {
       column: 'services',
-      content: IMPORT('@aws-sdk/client-(lambda|sqs|sns|eventbridge|s3|secrets-manager)|axios|got|node-fetch|undici'),
+      content: importFrom('@aws-sdk/client-(lambda|sqs|sns|eventbridge|s3|secrets-manager)|axios|got|node-fetch|undici'),
       why: 'imports a client for another system'
     },
     { column: 'other', name: '\\.(md|mdx|svg|png|drawio)$', why: 'docs and images' }
@@ -165,50 +165,50 @@ export const BACKEND: Layout = {
 
 export const BUILTIN_LAYOUTS: Layout[] = [FRONTEND, BACKEND]
 
-type Compiled = { rule: LayoutRule; re: Partial<Record<'name' | 'path' | 'dir' | 'project' | 'root' | 'content', RegExp>> }
-const compileCache = new WeakMap<Layout, Compiled[]>()
-function compiled(layout: Layout): Compiled[] {
-  let c = compileCache.get(layout)
-  if (!c) {
-    c = layout.rules.map((rule) => {
-      const re: Compiled['re'] = {}
-      for (const k of ['name', 'path', 'dir', 'project', 'root', 'content'] as const)
-        if (rule[k]) re[k] = new RegExp(rule[k] as string, 'i')
-      return { rule, re }
+type CompiledRule = { rule: LayoutRule; patterns: Partial<Record<'name' | 'path' | 'dir' | 'project' | 'root' | 'content', RegExp>> }
+const compileCache = new WeakMap<Layout, CompiledRule[]>()
+function compiledRules(layout: Layout): CompiledRule[] {
+  let compiledList = compileCache.get(layout)
+  if (!compiledList) {
+    compiledList = layout.rules.map((rule) => {
+      const patterns: CompiledRule['patterns'] = {}
+      for (const field of ['name', 'path', 'dir', 'project', 'root', 'content'] as const)
+        if (rule[field]) patterns[field] = new RegExp(rule[field] as string, 'i')
+      return { rule, patterns }
     })
-    compileCache.set(layout, c)
+    compileCache.set(layout, compiledList)
   }
-  return c
+  return compiledList
 }
 
 export type FileFacts = { path: string; project: string; root: string; content?: () => string | null }
 export type Placement = { column: string; why: string }
 
 /** The column of one file: rules in order; consecutive dir-only rules compete on the deepest folder. */
-export function classify(f: FileFacts, layout: Layout): Placement {
-  const rules = compiled(layout)
-  const segs = f.path.split('/').slice(0, -1)
-  const name = f.path.split('/').pop() ?? f.path
-  let text: string | null | undefined
-  const content = () => (text === undefined ? (text = f.content?.() ?? null) : text)
-  const others = (c: Compiled, skipDir: boolean) =>
-    (!c.re.name || c.re.name.test(name)) &&
-    (!c.re.path || c.re.path.test(f.path)) &&
-    (!c.re.project || c.re.project.test(f.project)) &&
-    (!c.re.root || c.re.root.test(`${f.root}/`)) &&
-    (skipDir || !c.re.dir || segs.some((s) => c.re.dir!.test(s))) &&
-    (!c.re.content || (content() != null && c.re.content.test(content()!)))
+export function classify(file: FileFacts, layout: Layout): Placement {
+  const rules = compiledRules(layout)
+  const folders = file.path.split('/').slice(0, -1)
+  const fileName = file.path.split('/').pop() ?? file.path
+  let cachedContent: string | null | undefined
+  const readContent = () => (cachedContent === undefined ? (cachedContent = file.content?.() ?? null) : cachedContent)
+  const matchesOtherFields = (compiledRule: CompiledRule, skipDir: boolean) =>
+    (!compiledRule.patterns.name || compiledRule.patterns.name.test(fileName)) &&
+    (!compiledRule.patterns.path || compiledRule.patterns.path.test(file.path)) &&
+    (!compiledRule.patterns.project || compiledRule.patterns.project.test(file.project)) &&
+    (!compiledRule.patterns.root || compiledRule.patterns.root.test(`${file.root}/`)) &&
+    (skipDir || !compiledRule.patterns.dir || folders.some((folder) => compiledRule.patterns.dir!.test(folder))) &&
+    (!compiledRule.patterns.content || (readContent() != null && compiledRule.patterns.content.test(readContent()!)))
   for (let i = 0; i < rules.length; i++) {
-    const c = rules[i]
-    if (c.re.dir && Object.keys(c.re).length === 1) {
+    const compiledRule = rules[i]
+    if (compiledRule.patterns.dir && Object.keys(compiledRule.patterns).length === 1) {
       // a run of folder-only rules: the deepest matching folder decides
       let j = i
-      while (j < rules.length && rules[j].re.dir && Object.keys(rules[j].re).length === 1) j++
-      let best: { depth: number; c: Compiled; seg: string } | null = null
-      for (let k = i; k < j; k++) {
-        for (let d = segs.length - 1; d >= 0; d--) {
-          if (rules[k].re.dir!.test(segs[d])) {
-            if (!best || d > best.depth) best = { depth: d, c: rules[k], seg: segs[d] }
+      while (j < rules.length && rules[j].patterns.dir && Object.keys(rules[j].patterns).length === 1) j++
+      let best: { depth: number; c: CompiledRule; seg: string } | null = null
+      for (let ruleIndex = i; ruleIndex < j; ruleIndex++) {
+        for (let depth = folders.length - 1; depth >= 0; depth--) {
+          if (rules[ruleIndex].patterns.dir!.test(folders[depth])) {
+            if (!best || depth > best.depth) best = { depth: depth, c: rules[ruleIndex], seg: folders[depth] }
             break
           }
         }
@@ -217,7 +217,7 @@ export function classify(f: FileFacts, layout: Layout): Placement {
       i = j - 1
       continue
     }
-    if (others(c, false)) return { column: c.rule.column, why: c.rule.why }
+    if (matchesOtherFields(compiledRule, false)) return { column: compiledRule.rule.column, why: compiledRule.rule.why }
   }
   return { column: layout.fallback, why: 'no rule matched' }
 }
@@ -234,48 +234,56 @@ export type ChosenLayout = { layout: Layout; why: string; warnings: string[] }
  *  `{ id, label?, columns?, cols?, rules?, prependRules?, fallback?, projects? }`; `projects` lists
  *  GitLab project paths (or regexes) that always use that layout. */
 export function layoutsFrom(settingsJson?: string | null): { layouts: Layout[]; byProject: [RegExp, string][]; warnings: string[] } {
-  const layouts = BUILTIN_LAYOUTS.map((l) => ({ ...l }))
+  const layouts = BUILTIN_LAYOUTS.map((layout) => ({ ...layout }))
   const byProject: [RegExp, string][] = [] // no built-in project mapping: map yours with `projects` in layoutRules
   const warnings: string[] = []
   if (!settingsJson?.trim()) return { layouts, byProject, warnings }
   let parsed: unknown
   try {
     parsed = JSON.parse(settingsJson)
-  } catch (e) {
-    return { layouts, byProject, warnings: [`layoutRules setting is not JSON (${(e as Error).message}); using the built-in layouts.`] }
+  } catch (error) {
+    return { layouts, byProject, warnings: [`layoutRules setting is not JSON (${(error as Error).message}); using the built-in layouts.`] }
   }
-  for (const o of (Array.isArray(parsed) ? parsed : [parsed]) as Record<string, unknown>[]) {
-    if (o && typeof o === 'object' && 'tags' in o && typeof o.id !== 'string') continue // change-kind rules: core/tags.ts
-    if (!o || typeof o.id !== 'string') {
+  for (const entry of (Array.isArray(parsed) ? parsed : [parsed]) as Record<string, unknown>[]) {
+    if (entry && typeof entry === 'object' && 'tags' in entry && typeof entry.id !== 'string') continue // change-kind rules: core/tags.ts
+    if (!entry || typeof entry.id !== 'string') {
       warnings.push('layoutRules: every entry needs an "id" (frontend, backend or a new one).')
       continue
     }
-    const rulesOk = (x: unknown): x is LayoutRule[] => Array.isArray(x) && x.every((r) => r && typeof r.column === 'string')
+    const isRuleList = (value: unknown): value is LayoutRule[] =>
+      Array.isArray(value) && value.every((rule) => rule && typeof rule.column === 'string')
     try {
-      for (const r of [...((o.rules as LayoutRule[]) ?? []), ...((o.prependRules as LayoutRule[]) ?? [])])
-        for (const k of ['name', 'path', 'dir', 'project', 'root', 'content'] as const) if (r[k]) new RegExp(r[k] as string)
-    } catch (e) {
-      warnings.push(`layoutRules "${o.id}": bad regex (${(e as Error).message}).`)
+      for (const rule of [...((entry.rules as LayoutRule[]) ?? []), ...((entry.prependRules as LayoutRule[]) ?? [])])
+        for (const field of ['name', 'path', 'dir', 'project', 'root', 'content'] as const)
+          if (rule[field]) new RegExp(rule[field] as string)
+    } catch (error) {
+      warnings.push(`layoutRules "${entry.id}": bad regex (${(error as Error).message}).`)
       continue
     }
-    const base = layouts.find((l) => l.id === o.id)
+    const base = layouts.find((layout) => layout.id === entry.id)
     const next: Layout = {
-      id: o.id,
-      label: typeof o.label === 'string' ? o.label : (base?.label ?? o.id),
-      columns: Array.isArray(o.columns) ? (o.columns as LayoutColumn[]) : (base?.columns ?? [['other', 'Other', 80]]),
-      cols: Array.isArray(o.cols) ? (o.cols as string[][]) : (base?.cols ?? [['other'], ['unchanged']]),
-      rules: [...(rulesOk(o.prependRules) ? o.prependRules : []), ...(rulesOk(o.rules) ? o.rules : (base?.rules ?? []))].map((r) => ({
-        ...r,
-        why: r.why || 'custom rule'
+      id: entry.id,
+      label: typeof entry.label === 'string' ? entry.label : (base?.label ?? entry.id),
+      columns: Array.isArray(entry.columns) ? (entry.columns as LayoutColumn[]) : (base?.columns ?? [['other', 'Other', 80]]),
+      cols: Array.isArray(entry.cols) ? (entry.cols as string[][]) : (base?.cols ?? [['other'], ['unchanged']]),
+      rules: [
+        ...(isRuleList(entry.prependRules) ? entry.prependRules : []),
+        ...(isRuleList(entry.rules) ? entry.rules : (base?.rules ?? []))
+      ].map((rule) => ({
+        ...rule,
+        why: rule.why || 'custom rule'
       })),
-      fallback: typeof o.fallback === 'string' ? o.fallback : (base?.fallback ?? 'other')
+      fallback: typeof entry.fallback === 'string' ? entry.fallback : (base?.fallback ?? 'other')
     }
     if (base) layouts[layouts.indexOf(base)] = next
     else layouts.push(next)
-    if (Array.isArray(o.projects))
-      for (const p of o.projects)
-        if (typeof p === 'string')
-          byProject.unshift([new RegExp(p.includes('/') && !/[\\^$*+?()[\]{}|]/.test(p) ? `^${p.replace(/[.]/g, '\\.')}$` : p, 'i'), o.id])
+    if (Array.isArray(entry.projects))
+      for (const project of entry.projects)
+        if (typeof project === 'string')
+          byProject.unshift([
+            new RegExp(project.includes('/') && !/[\\^$*+?()[\]{}|]/.test(project) ? `^${project.replace(/[.]/g, '\\.')}$` : project, 'i'),
+            entry.id
+          ])
   }
   return { layouts, byProject, warnings }
 }
@@ -283,19 +291,20 @@ export function layoutsFrom(settingsJson?: string | null): { layouts: Layout[]; 
 /** Picks the layout: the `layout` setting, else a project mapping, else by the MR's changed files. */
 export function chooseLayout(paths: string[], projectPath: string | null, settings: LayoutSettings = {}): ChosenLayout {
   const { layouts, byProject, warnings } = layoutsFrom(settings.layoutRules)
-  const byId = (id: string) => layouts.find((l) => l.id === id)
+  const byId = (id: string) => layouts.find((layout) => layout.id === id)
   const forced = settings.layout && settings.layout !== 'auto' ? byId(settings.layout) : undefined
   if (settings.layout && settings.layout !== 'auto' && !forced)
     warnings.push(`layout setting "${settings.layout}" is not a known layout; choosing automatically.`)
   if (forced) return { layout: forced, why: `layout setting: ${forced.id}`, warnings }
   if (projectPath) {
-    for (const [re, id] of byProject) {
-      const l = byId(id)
-      if (l && re.test(projectPath)) return { layout: l, why: `project ${projectPath} uses the ${l.id} layout`, warnings }
+    for (const [pattern, id] of byProject) {
+      const layout = byId(id)
+      if (layout && pattern.test(projectPath))
+        return { layout: layout, why: `project ${projectPath} uses the ${layout.id} layout`, warnings }
     }
   }
-  const fe = paths.filter((p) => FRONTEND_HINT.test(p)).length
-  const be = paths.filter((p) => BACKEND_HINT.test(p)).length
-  const layout = be > fe ? byId('backend')! : byId('frontend')!
-  return { layout, why: `changed files look ${layout.id} (${fe} frontend-like, ${be} backend-like)`, warnings }
+  const frontendCount = paths.filter((path) => FRONTEND_HINT.test(path)).length
+  const backendCount = paths.filter((path) => BACKEND_HINT.test(path)).length
+  const layout = backendCount > frontendCount ? byId('backend')! : byId('frontend')!
+  return { layout, why: `changed files look ${layout.id} (${frontendCount} frontend-like, ${backendCount} backend-like)`, warnings }
 }

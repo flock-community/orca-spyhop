@@ -33,26 +33,31 @@ export function tagRulesFrom(settingsJson?: string | null): { rules: TagRules; w
   } catch {
     return { rules, warnings } // layout.ts reports the bad JSON
   }
-  for (const o of (Array.isArray(parsed) ? parsed : [parsed]) as Record<string, any>[]) {
-    const t = o?.tags
-    if (!t || typeof t !== 'object') continue
-    for (const d of Array.isArray(t.disable) ? t.disable : []) if ((TAG_IDS as readonly string[]).includes(d)) rules.disable.push(d)
-    for (const r of Array.isArray(t.rules) ? t.rules : []) {
-      if (!r || !(TAG_IDS as readonly string[]).includes(r.tag) || typeof r.path !== 'string') {
+  for (const entry of (Array.isArray(parsed) ? parsed : [parsed]) as Record<string, any>[]) {
+    const tagSettings = entry?.tags
+    if (!tagSettings || typeof tagSettings !== 'object') continue
+    for (const tagId of Array.isArray(tagSettings.disable) ? tagSettings.disable : [])
+      if ((TAG_IDS as readonly string[]).includes(tagId)) rules.disable.push(tagId)
+    for (const rule of Array.isArray(tagSettings.rules) ? tagSettings.rules : []) {
+      if (!rule || !(TAG_IDS as readonly string[]).includes(rule.tag) || typeof rule.path !== 'string') {
         warnings.push('tag rules: each rule needs a known "tag" and a "path" regex.')
         continue
       }
       try {
-        rules.rules.push({ tag: r.tag, path: new RegExp(r.path), why: typeof r.why === 'string' ? r.why : `custom tag rule ${r.path}` })
-      } catch (e) {
-        warnings.push(`tag rules: bad regex ${r.path} (${(e as Error).message}).`)
+        rules.rules.push({
+          tag: rule.tag,
+          path: new RegExp(rule.path),
+          why: typeof rule.why === 'string' ? rule.why : `custom tag rule ${rule.path}`
+        })
+      } catch (error) {
+        warnings.push(`tag rules: bad regex ${rule.path} (${(error as Error).message}).`)
       }
     }
-    for (const p of Array.isArray(t.apiPaths) ? t.apiPaths : []) {
+    for (const apiPath of Array.isArray(tagSettings.apiPaths) ? tagSettings.apiPaths : []) {
       try {
-        rules.apiPaths.push(new RegExp(p))
-      } catch (e) {
-        warnings.push(`tag rules: bad apiPaths regex ${p} (${(e as Error).message}).`)
+        rules.apiPaths.push(new RegExp(apiPath))
+      } catch (error) {
+        warnings.push(`tag rules: bad apiPaths regex ${apiPath} (${(error as Error).message}).`)
       }
     }
   }
@@ -75,82 +80,87 @@ const API_PATH =
   /(^|\/)(index|public[-_]api)\.ts$|\.schema\.ts$|(^|\/)(schemas?|dtos?|contracts?|interfaces?)\/|[-_]api[-_]models\/|(^|\/)handlers?\/|\.routes\.ts$|(^|\/)routes?\.ts$|\.(dto|contract|model|models|types)\.ts$/
 
 // ---------- tokens ----------
-type Tok = { k: number; t: string }
+type Token = { kind: number; text: string }
 const TRIVIA = new Set<number>()
 let COMMENT_KINDS = new Set<number>()
-function tokenize(ts: any, text: string): { code: Tok[]; comments: string[] } {
+function tokenize(ts: any, text: string): { code: Token[]; comments: string[] } {
   if (!TRIVIA.size) {
-    const K = ts.SyntaxKind
-    for (const k of [K.WhitespaceTrivia, K.NewLineTrivia, K.ShebangTrivia, K.ConflictMarkerTrivia]) TRIVIA.add(k)
-    COMMENT_KINDS = new Set([K.SingleLineCommentTrivia, K.MultiLineCommentTrivia])
+    const kinds = ts.SyntaxKind
+    for (const kind of [kinds.WhitespaceTrivia, kinds.NewLineTrivia, kinds.ShebangTrivia, kinds.ConflictMarkerTrivia]) TRIVIA.add(kind)
+    COMMENT_KINDS = new Set([kinds.SingleLineCommentTrivia, kinds.MultiLineCommentTrivia])
   }
-  const K = ts.SyntaxKind
-  const sc = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text)
-  const code: Tok[] = []
+  const Kind = ts.SyntaxKind
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, text)
+  const code: Token[] = []
   const comments: string[] = []
   for (let i = 0; i < 200_000; i++) {
-    let k = sc.scan()
-    if (k === K.EndOfFileToken) break
+    let kind = scanner.scan()
+    if (kind === Kind.EndOfFileToken) break
     // the scanner returns '>' alone (for generics); combine '>=', '>>', '>>>' as the parser would
-    if (k === K.GreaterThanToken) k = sc.reScanGreaterToken()
-    if (TRIVIA.has(k)) continue
-    if (COMMENT_KINDS.has(k)) {
-      comments.push(sc.getTokenText().replace(/\s+/g, ' ').trim())
+    if (kind === Kind.GreaterThanToken) kind = scanner.reScanGreaterToken()
+    if (TRIVIA.has(kind)) continue
+    if (COMMENT_KINDS.has(kind)) {
+      comments.push(scanner.getTokenText().replace(/\s+/g, ' ').trim())
       continue
     }
     // quote style does not matter: strings compare by value
-    const t =
-      k === K.StringLiteral || k === K.NoSubstitutionTemplateLiteral
-        ? `S:${sc.getTokenValue()}`
-        : k === K.NumericLiteral
-          ? `N:${Number(sc.getTokenValue())}`
-          : sc.getTokenText()
-    code.push({ k, t })
+    const tokenText =
+      kind === Kind.StringLiteral || kind === Kind.NoSubstitutionTemplateLiteral
+        ? `S:${scanner.getTokenValue()}`
+        : kind === Kind.NumericLiteral
+          ? `N:${Number(scanner.getTokenValue())}`
+          : scanner.getTokenText()
+    code.push({ kind: kind, text: tokenText })
   }
   // trailing commas and semicolons (ASI) do not matter
   const out = code.filter(
-    (x, i) => x.t !== ';' && !(x.t === ',' && (i === code.length - 1 || [')', ']', '}', '>'].includes(code[i + 1].t)))
+    (token, i) => token.text !== ';' && !(token.text === ',' && (i === code.length - 1 || [')', ']', '}', '>'].includes(code[i + 1].text)))
   )
   return { code: out, comments }
 }
-const sameToks = (a: Tok[], b: Tok[]) => a.length === b.length && a.every((x, i) => x.t === b[i].t)
+const sameTokens = (left: Token[], right: Token[]) => left.length === right.length && left.every((token, i) => token.text === right[i].text)
 
 /** The same import statements in another order (or regrouped). */
-function sameImportSet(a: Tok[], b: Tok[]) {
-  const stmts = (ts: Tok[]) => {
+function sameImportSet(baseTokens: Token[], headTokens: Token[]) {
+  const statementsOf = (tokens: Token[]) => {
     const out: string[] = []
-    let cur: string[] = []
-    for (const x of ts) {
-      if (x.t === 'import' && cur.length) {
-        out.push(cur.join(' '))
-        cur = []
+    let current: string[] = []
+    for (const token of tokens) {
+      if (token.text === 'import' && current.length) {
+        out.push(current.join(' '))
+        current = []
       }
-      if (x.t === ';') {
-        out.push(cur.join(' '))
-        cur = []
+      if (token.text === ';') {
+        out.push(current.join(' '))
+        current = []
         continue
       }
-      cur.push(x.t)
+      current.push(token.text)
     }
-    if (cur.length) out.push(cur.join(' '))
+    if (current.length) out.push(current.join(' '))
     return out.filter(Boolean)
   }
-  const sa = stmts(a)
-  const sb = stmts(b)
-  if (!sa.length || !sa.every((s) => s.startsWith('import ')) || !sb.every((s) => s.startsWith('import '))) return false
+  const baseStatements = statementsOf(baseTokens)
+  const headStatements = statementsOf(headTokens)
+  if (
+    !baseStatements.length ||
+    !baseStatements.every((statement) => statement.startsWith('import ')) ||
+    !headStatements.every((statement) => statement.startsWith('import '))
+  )
+    return false
   // names inside braces in any order too
-  const canon = (s: string) =>
-    s.replace(
+  const canonical = (statement: string) =>
+    statement.replace(
       /\{([^}]*)\}/,
-      (_m, inner: string) =>
+      (_match, inner: string) =>
         `{ ${inner
           .split(',')
-          .map((x) => x.trim())
+          .map((name) => name.trim())
           .filter(Boolean)
           .sort()
           .join(' , ')} }`
     )
-  return JSON.stringify(sa.map(canon).sort()) === JSON.stringify(sb.map(canon).sort())
+  return JSON.stringify(baseStatements.map(canonical).sort()) === JSON.stringify(headStatements.map(canonical).sort())
 }
 
 const BEHAVIOUR = new Set([
@@ -208,42 +218,42 @@ const BEHAVIOUR = new Set([
   '?.'
 ])
 /** Tokens on one side and not the other (multiset), and whether they change behaviour. */
-function behaviourChange(a0: Tok[], b0: Tok[]): { yes: boolean; ops: boolean; sample: string[] } {
+function behaviourChange(baseTokens: Token[], headTokens: Token[]): { changed: boolean; operators: boolean; sample: string[] } {
   // import / export-from statements are wiring, not behaviour
-  const code = (list: Tok[]) => {
-    const out: Tok[] = []
+  const withoutImports = (list: Token[]) => {
+    const out: Token[] = []
     let skip = false
-    for (const x of list) {
-      if (x.t === 'import') skip = true
-      if (!skip) out.push(x)
-      else if (x.t === ';' || x.t.startsWith('S:')) skip = false
+    for (const token of list) {
+      if (token.text === 'import') skip = true
+      if (!skip) out.push(token)
+      else if (token.text === ';' || token.text.startsWith('S:')) skip = false
     }
     return out
   }
-  const a = code(a0)
-  const b = code(b0)
+  const baseCode = withoutImports(baseTokens)
+  const headCode = withoutImports(headTokens)
   const count = new Map<string, number>()
-  for (const x of a) count.set(x.t, (count.get(x.t) ?? 0) + 1)
-  for (const x of b) count.set(x.t, (count.get(x.t) ?? 0) - 1)
-  const diff = [...count.entries()].filter(([, n]) => n !== 0).map(([t]) => t)
-  const hits = diff.filter((t) => BEHAVIOUR.has(t) || t.startsWith('S:') || t.startsWith('N:') || /^\d/.test(t))
+  for (const token of baseCode) count.set(token.text, (count.get(token.text) ?? 0) + 1)
+  for (const token of headCode) count.set(token.text, (count.get(token.text) ?? 0) - 1)
+  const diff = [...count.entries()].filter(([, count]) => count !== 0).map(([token]) => token)
+  const hits = diff.filter((token) => BEHAVIOUR.has(token) || token.startsWith('S:') || token.startsWith('N:') || /^\d/.test(token))
   return {
-    yes: hits.length > 0,
-    ops: hits.some((t) => BEHAVIOUR.has(t) && !['true', 'false', 'null'].includes(t)),
-    sample: hits.slice(0, 4).map((t) => (t.startsWith('S:') ? `'${t.slice(2, 30)}'` : t.startsWith('N:') ? t.slice(2) : t))
+    changed: hits.length > 0,
+    operators: hits.some((hit) => BEHAVIOUR.has(hit) && !['true', 'false', 'null'].includes(hit)),
+    sample: hits.slice(0, 4).map((hit) => (hit.startsWith('S:') ? `'${hit.slice(2, 30)}'` : hit.startsWith('N:') ? hit.slice(2) : hit))
   }
 }
 
 // ---------- non-TS normalisation ----------
-const normLine = (l: string) => l.replace(/\s+/g, '').replace(/["'`]/g, '').replace(/,$/, '')
-const isCommentLine = (l: string) => /^\s*(\/\/|\/\*|\*|\*\/|<!--|-->|#)/.test(l) || /-->\s*$/.test(l)
-function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (typeof a !== typeof b || a === null || b === null || typeof a !== 'object') return false
-  if (Array.isArray(a) !== Array.isArray(b)) return false
-  const ka = Object.keys(a as object)
-  const kb = Object.keys(b as object)
-  return ka.length === kb.length && ka.every((k) => deepEqual((a as any)[k], (b as any)[k]))
+const normalizeLine = (line: string) => line.replace(/\s+/g, '').replace(/["'`]/g, '').replace(/,$/, '')
+const isCommentLine = (line: string) => /^\s*(\/\/|\/\*|\*|\*\/|<!--|-->|#)/.test(line) || /-->\s*$/.test(line)
+function deepEqual(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (typeof left !== typeof right || left === null || right === null || typeof left !== 'object') return false
+  if (Array.isArray(left) !== Array.isArray(right)) return false
+  const leftKeys = Object.keys(left as object)
+  const rightKeys = Object.keys(right as object)
+  return leftKeys.length === rightKeys.length && leftKeys.every((key) => deepEqual((left as any)[key], (right as any)[key]))
 }
 
 // ---------- the file ----------
@@ -283,27 +293,30 @@ export type TagInput = {
 }
 export type TagContext = { ts: unknown | null; baseText: string | null; headText: string | null; entry: boolean; rules: TagRules }
 
-function blocksOf(f: TagInput): (Block & { old: DiffLine[]; neu: DiffLine[] })[] {
-  const out: (Block & { old: DiffLine[]; neu: DiffLine[] })[] = []
-  ;(f.hunks ?? []).forEach((hk, h) => {
-    let cur: (Block & { old: DiffLine[]; neu: DiffLine[] }) | null = null
-    hk.lines.forEach((l, i) => {
-      if (l[0] === '+' || l[0] === '-' || (l[0] === '\\' && cur)) {
-        if (!cur) cur = { h, from: i, to: i, tags: [], old: [], neu: [] }
-        cur.to = i
-        if (l[0] === '-') cur.old.push(l)
-        if (l[0] === '+') cur.neu.push(l)
-      } else if (cur) {
-        out.push(cur)
-        cur = null
+/** A change block with its removed (old side) and added (new side) lines. */
+type DiffBlock = Block & { removedLines: DiffLine[]; addedLines: DiffLine[] }
+function blocksOf(file: TagInput): DiffBlock[] {
+  const out: DiffBlock[] = []
+  ;(file.hunks ?? []).forEach((hunk, hunkIndex) => {
+    let current: DiffBlock | null = null
+    hunk.lines.forEach((line, i) => {
+      if (line[0] === '+' || line[0] === '-' || (line[0] === '\\' && current)) {
+        if (!current) current = { h: hunkIndex, from: i, to: i, tags: [], removedLines: [], addedLines: [] }
+        current.to = i
+        if (line[0] === '-') current.removedLines.push(line)
+        if (line[0] === '+') current.addedLines.push(line)
+      } else if (current) {
+        out.push(current)
+        current = null
       }
     })
-    if (cur) out.push(cur)
+    if (current) out.push(current)
   })
   return out
 }
-const text = (ls: DiffLine[]) => ls.map((l) => l[3]).join('\n')
-const overlaps = (r: [number, number] | undefined, lines: number[]) => !!r && lines.some((n) => n >= r[0] && n <= r[1])
+const linesText = (lines: DiffLine[]) => lines.map((line) => line[3]).join('\n')
+const overlaps = (range: [number, number] | undefined, lines: number[]) =>
+  !!range && lines.some((line) => line >= range[0] && line <= range[1])
 
 const FN_KINDS = new Set([
   'function',
@@ -327,15 +340,17 @@ const FN_KINDS = new Set([
 const TYPE_KINDS = new Set(['interface', 'type', 'enum'])
 
 /** Removed / changed / now-required members of a type: breaking; only optional additions: additive. */
-function typeChange(s: TagInput['symbols'][number]): { breaking: boolean; what: string } {
-  const ms = (s.members ?? []).filter((m) => m.status !== 'unchanged')
-  const removed = ms.filter((m) => m.status === 'removed').map((m) => m.name)
-  const changed = ms.filter((m) => m.status === 'type-changed')
-  const nowRequired = changed.filter((m) => /\?:/.test(m.base ?? '') && !/\?:/.test(m.head ?? '')).map((m) => m.name)
-  const addedReq = ms
-    .filter((m) => m.status === 'added' && m.kind !== 'variant' && !/\?:/.test(m.head ?? '') && s.kind !== 'enum')
-    .map((m) => m.name)
-  const added = ms.filter((m) => m.status === 'added').map((m) => m.name)
+function typeChange(symbol: TagInput['symbols'][number]): { breaking: boolean; what: string } {
+  const changedMembers = (symbol.members ?? []).filter((member) => member.status !== 'unchanged')
+  const removed = changedMembers.filter((member) => member.status === 'removed').map((member) => member.name)
+  const changed = changedMembers.filter((member) => member.status === 'type-changed')
+  const nowRequired = changed
+    .filter((member) => /\?:/.test(member.base ?? '') && !/\?:/.test(member.head ?? ''))
+    .map((member) => member.name)
+  const addedReq = changedMembers
+    .filter((member) => member.status === 'added' && member.kind !== 'variant' && !/\?:/.test(member.head ?? '') && symbol.kind !== 'enum')
+    .map((member) => member.name)
+  const added = changedMembers.filter((member) => member.status === 'added').map((member) => member.name)
   if (removed.length) return { breaking: true, what: `removed ${removed.slice(0, 3).join(', ')}` }
   if (nowRequired.length) return { breaking: true, what: `${nowRequired.slice(0, 3).join(', ')} optional → required` }
   if (changed.length)
@@ -343,7 +358,7 @@ function typeChange(s: TagInput['symbols'][number]): { breaking: boolean; what: 
       breaking: true,
       what: `type of ${changed
         .slice(0, 3)
-        .map((m) => m.name)
+        .map((member) => member.name)
         .join(', ')} changed`
     }
   if (addedReq.length) return { breaking: true, what: `new required ${addedReq.slice(0, 3).join(', ')}` }
@@ -352,262 +367,294 @@ function typeChange(s: TagInput['symbols'][number]): { breaking: boolean; what: 
 }
 
 /** Parameters of a signature string such as `(a: A, b?: B): R`, by name and optionality. */
-function params(sig: unknown): { name: string; opt: boolean }[] | null {
+function parametersOf(sig: unknown): { name: string; opt: boolean }[] | null {
   if (typeof sig !== 'string') return null
-  const m = /^\((.*)\)/s.exec(sig)
-  if (!m) return null
+  const match = /^\((.*)\)/s.exec(sig)
+  if (!match) return null
   const out: string[] = []
   let depth = 0
-  let cur = ''
-  for (const ch of m[1]) {
-    if ('([{<'.includes(ch)) depth++
-    if (')]}>'.includes(ch)) depth--
-    if (ch === ',' && depth === 0) {
-      out.push(cur)
-      cur = ''
-    } else cur += ch
+  let current = ''
+  for (const char of match[1]) {
+    if ('([{<'.includes(char)) depth++
+    if (')]}>'.includes(char)) depth--
+    if (char === ',' && depth === 0) {
+      out.push(current)
+      current = ''
+    } else current += char
   }
-  if (cur.trim()) out.push(cur)
-  return out.map((p) => {
-    const t = p.trim()
+  if (current.trim()) out.push(current)
+  return out.map((part) => {
+    const trimmed = part.trim()
     return {
-      name: t
+      name: trimmed
         .replace(/^(public|private|protected|readonly)\s+/, '')
         .split(/[?:=]/)[0]
         .trim(),
-      opt: /^[^:=]*\?/.test(t) || t.includes('=')
+      opt: /^[^:=]*\?/.test(trimmed) || trimmed.includes('=')
     }
   })
 }
 function signatureChange(base: unknown, head: unknown): { breaking: boolean; what: string } {
-  const a = params(base)
-  const b = params(head)
-  if (!a || !b) return { breaking: true, what: 'signature changed' }
-  const inserted = b.findIndex((p, i) => a[i]?.name !== p.name)
-  if (b.length > a.length && inserted >= 0 && inserted < a.length)
-    return { breaking: true, what: `parameter ${b[inserted].name} inserted at position ${inserted + 1}` }
-  const removed = a.filter((p) => !b.some((q) => q.name === p.name)).map((p) => p.name)
+  const baseParams = parametersOf(base)
+  const headParams = parametersOf(head)
+  if (!baseParams || !headParams) return { breaking: true, what: 'signature changed' }
+  const inserted = headParams.findIndex((param, i) => baseParams[i]?.name !== param.name)
+  if (headParams.length > baseParams.length && inserted >= 0 && inserted < baseParams.length)
+    return { breaking: true, what: `parameter ${headParams[inserted].name} inserted at position ${inserted + 1}` }
+  const removed = baseParams.filter((param) => !headParams.some((headParam) => headParam.name === param.name)).map((param) => param.name)
   if (removed.length) return { breaking: true, what: `parameter ${removed.join(', ')} removed` }
-  const newReq = b
-    .slice(a.length)
-    .filter((p) => !p.opt)
-    .map((p) => p.name)
-  if (newReq.length) return { breaking: true, what: `new required parameter ${newReq.join(', ')}` }
-  if (b.length > a.length)
+  const newRequired = headParams
+    .slice(baseParams.length)
+    .filter((param) => !param.opt)
+    .map((param) => param.name)
+  if (newRequired.length) return { breaking: true, what: `new required parameter ${newRequired.join(', ')}` }
+  if (headParams.length > baseParams.length)
     return {
       breaking: false,
-      what: `optional parameter ${b
-        .slice(a.length)
-        .map((p) => p.name)
+      what: `optional parameter ${headParams
+        .slice(baseParams.length)
+        .map((param) => param.name)
         .join(', ')} added`
     }
   return { breaking: true, what: 'parameter or return types changed' }
 }
 
 /** A changed line of the block is part of the member's parameter list / return type. */
-function inSignature(b: { old: DiffLine[]; neu: DiffLine[] }, m: { baseSig?: string; headSig?: string }) {
-  if (!m.baseSig && !m.headSig) return true
-  const sq = (x: string) => x.replace(/\s+/g, '')
+function inSignature(block: Pick<DiffBlock, 'removedLines' | 'addedLines'>, member: { baseSig?: string; headSig?: string }) {
+  if (!member.baseSig && !member.headSig) return true
+  const withoutSpaces = (text: string) => text.replace(/\s+/g, '')
   // a parameter line has a type or default (`x: T,`); a bare `x,` is a shorthand property in the body
-  return [...b.old.map((l) => [l[3], m.baseSig]), ...b.neu.map((l) => [l[3], m.headSig])].some(([t, sig]) => {
-    const line = sq(t!).replace(/,$/, '')
-    const full = sq(sig ?? '')
+  return [
+    ...block.removedLines.map((line) => [line[3], member.baseSig]),
+    ...block.addedLines.map((line) => [line[3], member.headSig])
+  ].some(([lineText, sig]) => {
+    const line = withoutSpaces(lineText!).replace(/,$/, '')
+    const full = withoutSpaces(sig ?? '')
     return !!line && /[:=()]/.test(line) && !!full && (full.includes(line) || line.includes(full))
   })
 }
 
-export function tagFile(f: TagInput, ctx: TagContext): FileTags {
-  const off = new Set(ctx.rules.disable)
+export function tagFile(file: TagInput, context: TagContext): FileTags {
+  const disabled = new Set(context.rules.disable)
   const fileTags: Tag[] = []
-  const add = (list: Tag[], t: Tag) => {
-    if (!off.has(t.tag) && !list.some((x) => x.tag === t.tag && x.symbol === t.symbol)) list.push(t)
+  const addTag = (list: Tag[], tag: Tag) => {
+    if (!disabled.has(tag.tag) && !list.some((existing) => existing.tag === tag.tag && existing.symbol === tag.symbol)) list.push(tag)
   }
-  const rule = (tag: TagId, why: string) => add(fileTags, { tag, why, source: 'rule' })
-  const p = f.path
-  for (const r of ctx.rules.rules) if (r.path.test(p)) rule(r.tag, r.why)
-  if (LOCKFILE.test(p)) rule('deps', 'lockfile')
-  if (GENERATED.test(p)) rule('generated', 'generated file (path)')
-  if (f.test) rule('tests', 'test file')
-  if (CONFIG.test(p)) rule('config', 'config / build file')
-  if (API_FILE.test(p) || DBT_MODEL.test(p) || ctx.rules.apiPaths.some((r) => r.test(p) && !/\.tsx?$/.test(p))) {
-    const removedOnly = f.add === 0 && f.del > 0
-    add(fileTags, {
+  const rule = (tag: TagId, why: string) => addTag(fileTags, { tag, why, source: 'rule' })
+  const path = file.path
+  for (const customRule of context.rules.rules) if (customRule.path.test(path)) rule(customRule.tag, customRule.why)
+  if (LOCKFILE.test(path)) rule('deps', 'lockfile')
+  if (GENERATED.test(path)) rule('generated', 'generated file (path)')
+  if (file.test) rule('tests', 'test file')
+  if (CONFIG.test(path)) rule('config', 'config / build file')
+  if (
+    API_FILE.test(path) ||
+    DBT_MODEL.test(path) ||
+    context.rules.apiPaths.some((apiPath) => apiPath.test(path) && !/\.tsx?$/.test(path))
+  ) {
+    const removedOnly = file.add === 0 && file.del > 0
+    addTag(fileTags, {
       tag: 'api',
-      why: `${/openapi|swagger/i.test(p) ? 'OpenAPI / Swagger' : /\.avsc$|avro/.test(p) ? 'Avro / Kafka schema' : /\.proto$/.test(p) ? 'protobuf' : /graphql|\.gql$/.test(p) ? 'GraphQL schema' : DBT_MODEL.test(p) ? 'dbt model' : 'contract file'}${removedOnly || f.status === 'deleted' ? ' (lines removed: may be breaking)' : f.del === 0 ? ' (additions only)' : ''}`,
+      why: `${/openapi|swagger/i.test(path) ? 'OpenAPI / Swagger' : /\.avsc$|avro/.test(path) ? 'Avro / Kafka schema' : /\.proto$/.test(path) ? 'protobuf' : /graphql|\.gql$/.test(path) ? 'GraphQL schema' : DBT_MODEL.test(path) ? 'dbt model' : 'contract file'}${removedOnly || file.status === 'deleted' ? ' (lines removed: may be breaking)' : file.del === 0 ? ' (additions only)' : ''}`,
       source: 'rule',
-      ...(removedOnly || f.status === 'deleted' ? { breaking: true } : f.del === 0 ? { breaking: false } : {})
+      ...(removedOnly || file.status === 'deleted' ? { breaking: true } : file.del === 0 ? { breaking: false } : {})
     })
   }
-  if (DOCS.test(p) && f.lang !== 'ts') rule('comments', 'documentation file')
-  if (f.status === 'renamed' && f.add === 0 && f.del === 0) rule('rename', `moved from ${f.oldPath} (same content)`)
+  if (DOCS.test(path) && file.lang !== 'ts') rule('comments', 'documentation file')
+  if (file.status === 'renamed' && file.add === 0 && file.del === 0) rule('rename', `moved from ${file.oldPath} (same content)`)
 
-  const blocks = blocksOf(f)
-  const ts = ctx.ts as any
+  const blocks = blocksOf(file)
+  const ts = context.ts as any
   // whole-file structural compare for JSON
   let jsonSame = false
-  if (f.lang === 'json' && ctx.baseText != null && ctx.headText != null) {
+  if (file.lang === 'json' && context.baseText != null && context.headText != null) {
     try {
-      jsonSame = deepEqual(JSON.parse(ctx.baseText), JSON.parse(ctx.headText))
+      jsonSame = deepEqual(JSON.parse(context.baseText), JSON.parse(context.headText))
     } catch {
       jsonSame = false
     }
   }
   // package.json: which dependency entries changed
   let depKeys: Set<string> | null = null
-  if (/(^|\/)package\.json$/.test(p) && ctx.baseText != null && ctx.headText != null) {
+  if (/(^|\/)package\.json$/.test(path) && context.baseText != null && context.headText != null) {
     try {
-      const a = JSON.parse(ctx.baseText)
-      const b = JSON.parse(ctx.headText)
+      const baseJson = JSON.parse(context.baseText)
+      const headJson = JSON.parse(context.headText)
       depKeys = new Set()
-      for (const sec of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies', 'overrides', 'resolutions', 'pnpm'])
-        for (const k of new Set([...Object.keys(a?.[sec] ?? {}), ...Object.keys(b?.[sec] ?? {})]))
-          if (JSON.stringify(a?.[sec]?.[k]) !== JSON.stringify(b?.[sec]?.[k])) depKeys.add(k)
+      for (const section of [
+        'dependencies',
+        'devDependencies',
+        'peerDependencies',
+        'optionalDependencies',
+        'overrides',
+        'resolutions',
+        'pnpm'
+      ])
+        for (const key of new Set([...Object.keys(baseJson?.[section] ?? {}), ...Object.keys(headJson?.[section] ?? {})]))
+          if (JSON.stringify(baseJson?.[section]?.[key]) !== JSON.stringify(headJson?.[section]?.[key])) depKeys.add(key)
     } catch {
       depKeys = null
     }
   }
-  const tsTokens = ts && f.lang === 'ts'
+  const tsTokens = ts && file.lang === 'ts'
   // a whole hunk can be cosmetic while its blocks are not on their own (a line moved within it)
   const hunkCosmetic = new Map<number, Tag>()
   if (tsTokens)
-    (f.hunks ?? []).forEach((hk, h) => {
-      const old = hk.lines.filter((l) => l[0] === '-')
-      const neu = hk.lines.filter((l) => l[0] === '+')
-      if (!old.length || !neu.length) return
-      const A = tokenize(ts, text(old))
-      const B = tokenize(ts, text(neu))
-      if (sameToks(A.code, B.code))
+    (file.hunks ?? []).forEach((hunk, hunkIndex) => {
+      const old = hunk.lines.filter((line) => line[0] === '-')
+      const added = hunk.lines.filter((line) => line[0] === '+')
+      if (!old.length || !added.length) return
+      const baseTokens = tokenize(ts, linesText(old))
+      const headTokens = tokenize(ts, linesText(added))
+      if (sameTokens(baseTokens.code, headTokens.code))
         hunkCosmetic.set(
-          h,
-          JSON.stringify(A.comments) === JSON.stringify(B.comments)
+          hunkIndex,
+          JSON.stringify(baseTokens.comments) === JSON.stringify(headTokens.comments)
             ? { tag: 'formatting', why: 'same tokens across the hunk (lines moved or re-wrapped, quotes, trailing commas)', source: 'rule' }
             : { tag: 'comments', why: 'only comments / JSDoc changed in this hunk', source: 'rule' }
         )
-      else if (sameImportSet(A.code, B.code))
-        hunkCosmetic.set(h, { tag: 'formatting', why: 'same imports in another order', source: 'rule' })
+      else if (sameImportSet(baseTokens.code, headTokens.code))
+        hunkCosmetic.set(hunkIndex, { tag: 'formatting', why: 'same imports in another order', source: 'rule' })
     })
 
-  for (const b of blocks) {
-    const oldT = text(b.old)
-    const newT = text(b.neu)
-    const tag = (t: Tag) => add(b.tags, t)
+  for (const block of blocks) {
+    const oldText = linesText(block.removedLines)
+    const newText = linesText(block.addedLines)
+    const tag = (tag: Tag) => addTag(block.tags, tag)
     // ---- formatting / comments ----
     let cosmetic = false
-    if (hunkCosmetic.has(b.h)) {
+    if (hunkCosmetic.has(block.h)) {
       cosmetic = true
-      tag(hunkCosmetic.get(b.h)!)
+      tag(hunkCosmetic.get(block.h)!)
     } else if (tsTokens) {
-      const A = tokenize(ts, oldT)
-      const B = tokenize(ts, newT)
-      if (sameToks(A.code, B.code)) {
+      const baseTokens = tokenize(ts, oldText)
+      const headTokens = tokenize(ts, newText)
+      if (sameTokens(baseTokens.code, headTokens.code)) {
         cosmetic = true
-        if (JSON.stringify(A.comments) === JSON.stringify(B.comments))
+        if (JSON.stringify(baseTokens.comments) === JSON.stringify(headTokens.comments))
           tag({
             tag: 'formatting',
             why: 'same tokens at base and head (whitespace, line breaks, quotes or trailing commas)',
             source: 'rule'
           })
-        else tag({ tag: 'comments', why: A.code.length ? 'only comments / JSDoc changed' : 'comment lines only', source: 'rule' })
-      } else if (sameImportSet(A.code, B.code)) {
+        else tag({ tag: 'comments', why: baseTokens.code.length ? 'only comments / JSDoc changed' : 'comment lines only', source: 'rule' })
+      } else if (sameImportSet(baseTokens.code, headTokens.code)) {
         cosmetic = true
         tag({ tag: 'formatting', why: 'same imports in another order', source: 'rule' })
       }
     } else if (jsonSame) {
       cosmetic = true
       tag({ tag: 'formatting', why: 'JSON parses to the same value at base and head', source: 'rule' })
-    } else if (!f.binary) {
-      const strip = (ls: DiffLine[]) =>
-        ls
-          .map((l) => l[3])
-          .filter((t) => t.trim() && !isCommentLine(t))
-          .map(normLine)
+    } else if (!file.binary) {
+      const codeLines = (lines: DiffLine[]) =>
+        lines
+          .map((line) => line[3])
+          .filter((lineText) => lineText.trim() && !isCommentLine(lineText))
+          .map(normalizeLine)
           .join('')
-      const comm = (ls: DiffLine[]) =>
-        ls
-          .map((l) => l[3])
-          .filter((t) => isCommentLine(t))
-          .map(normLine)
+      const commentLines = (lines: DiffLine[]) =>
+        lines
+          .map((line) => line[3])
+          .filter((lineText) => isCommentLine(lineText))
+          .map(normalizeLine)
           .join('\n')
-      if (strip(b.old) === strip(b.neu)) {
+      if (codeLines(block.removedLines) === codeLines(block.addedLines)) {
         cosmetic = true
-        if (comm(b.old) === comm(b.neu))
+        if (commentLines(block.removedLines) === commentLines(block.addedLines))
           tag({ tag: 'formatting', why: 'same text apart from whitespace, quotes and trailing commas', source: 'rule' })
         else tag({ tag: 'comments', why: 'only comment lines changed', source: 'rule' })
       }
     }
     // ---- dependencies inside package.json / pnpm catalogs ----
-    if (!cosmetic && depKeys && depKeys.size && [...b.old, ...b.neu].some((l) => [...depKeys!].some((k) => l[3].includes(`"${k}"`))))
+    if (
+      !cosmetic &&
+      depKeys &&
+      depKeys.size &&
+      [...block.removedLines, ...block.addedLines].some((line) => [...depKeys!].some((depKey) => line[3].includes(`"${depKey}"`)))
+    )
       tag({
         tag: 'deps',
         why: `dependency ${[...depKeys]
-          .filter((k) => [...b.old, ...b.neu].some((l) => l[3].includes(`"${k}"`)))
+          .filter((depKey) => [...block.removedLines, ...block.addedLines].some((line) => line[3].includes(`"${depKey}"`)))
           .slice(0, 3)
           .join(', ')} changed`,
         source: 'rule'
       })
     if (
       !cosmetic &&
-      /(^|\/)pnpm-workspace\.ya?ml$/.test(p) &&
-      [...b.old, ...b.neu].some((l) => /^\s+['"]?[@\w][\w@/.-]*['"]?\s*:\s*['"]?(\^|~|>=?|\d|catalog:|npm:|workspace:)/.test(l[3]))
+      /(^|\/)pnpm-workspace\.ya?ml$/.test(path) &&
+      [...block.removedLines, ...block.addedLines].some((line) =>
+        /^\s+['"]?[@\w][\w@/.-]*['"]?\s*:\s*['"]?(\^|~|>=?|\d|catalog:|npm:|workspace:)/.test(line[3])
+      )
     )
       tag({ tag: 'deps', why: 'catalog / dependency version changed', source: 'rule' })
-    if (!cosmetic && /(^|\/)package\.json$/.test(p) && !b.tags.some((t) => t.tag === 'deps'))
+    if (!cosmetic && /(^|\/)package\.json$/.test(path) && !block.tags.some((tag) => tag.tag === 'deps'))
       tag({ tag: 'config', why: 'package.json fields (scripts, exports, metadata) changed', source: 'rule' })
-    if (cosmetic || !tsTokens || f.test) continue
+    if (cosmetic || !tsTokens || file.test) continue
 
     // ---- symbols: api contract and business logic ----
-    const newLines = b.neu.map((l) => l[2]!).filter((n) => n != null)
-    const oldLines = b.old.map((l) => l[1]!).filter((n) => n != null)
-    const A = tokenize(ts, oldT).code
-    const B = tokenize(ts, newT).code
-    const publicFile = ctx.entry || API_PATH.test(p) || ctx.rules.apiPaths.some((r) => r.test(p))
-    for (const s of f.symbols) {
-      if (s.status === 'unchanged') continue
-      const hit = overlaps(s.headRange, newLines) || overlaps(s.baseRange, oldLines)
+    const newLines = block.addedLines.map((line) => line[2]!).filter((lineNumber) => lineNumber != null)
+    const oldLines = block.removedLines.map((line) => line[1]!).filter((lineNumber) => lineNumber != null)
+    const baseCode = tokenize(ts, oldText).code
+    const headCode = tokenize(ts, newText).code
+    const publicFile = context.entry || API_PATH.test(path) || context.rules.apiPaths.some((apiPath) => apiPath.test(path))
+    for (const symbol of file.symbols) {
+      if (symbol.status === 'unchanged') continue
+      const hit = overlaps(symbol.headRange, newLines) || overlaps(symbol.baseRange, oldLines)
       if (!hit) continue
       const isSchema =
-        /schema$/i.test(s.name) ||
-        /\.schema\.ts$/.test(p) ||
-        /^z\./.test(String(s.meta?.call ?? '')) ||
-        /\bz\.(object|string|number|enum|array|union|boolean|literal|nativeEnum)\b/.test(newT + oldT)
-      const sig = s.metaChanges?.find((m) => m.key === 'signature')
+        /schema$/i.test(symbol.name) ||
+        /\.schema\.ts$/.test(path) ||
+        /^z\./.test(String(symbol.meta?.call ?? '')) ||
+        /\bz\.(object|string|number|enum|array|union|boolean|literal|nativeEnum)\b/.test(newText + oldText)
+      const sig = symbol.metaChanges?.find((metaChange) => metaChange.key === 'signature')
       // -- routes / path definitions (Angular routes, lazy component maps): paths are URLs others use --
-      const isRoutes = s.kind === 'routes' || (s.members ?? []).some((m) => m.name.startsWith('path: '))
+      const isRoutes = symbol.kind === 'routes' || (symbol.members ?? []).some((member) => member.name.startsWith('path: '))
       if (isRoutes) {
-        for (const m of s.members ?? []) {
-          if (m.status === 'unchanged' || !(overlaps(m.headRange, newLines) || overlaps(m.baseRange, oldLines) || m.status === 'removed'))
+        for (const member of symbol.members ?? []) {
+          if (
+            member.status === 'unchanged' ||
+            !(overlaps(member.headRange, newLines) || overlaps(member.baseRange, oldLines) || member.status === 'removed')
+          )
             continue
-          if (m.status === 'added')
-            tag({ tag: 'api', why: `route ${m.name} added (additive)`, source: 'rule', symbol: s.name, breaking: false })
-          else if (m.status === 'removed')
-            tag({ tag: 'api', why: `route ${m.name} removed (breaking)`, source: 'rule', symbol: s.name, breaking: true })
-          else tag({ tag: 'logic', why: `route ${m.name} changed (guards, loaders or data)`, source: 'rule', symbol: s.name })
+          if (member.status === 'added')
+            tag({ tag: 'api', why: `route ${member.name} added (additive)`, source: 'rule', symbol: symbol.name, breaking: false })
+          else if (member.status === 'removed')
+            tag({ tag: 'api', why: `route ${member.name} removed (breaking)`, source: 'rule', symbol: symbol.name, breaking: true })
+          else tag({ tag: 'logic', why: `route ${member.name} changed (guards, loaders or data)`, source: 'rule', symbol: symbol.name })
         }
-        if (!(s.members ?? []).some((m) => m.status !== 'unchanged'))
-          tag({ tag: 'api', why: `routes ${s.name} changed`, source: 'rule', symbol: s.name })
+        if (!(symbol.members ?? []).some((member) => member.status !== 'unchanged'))
+          tag({ tag: 'api', why: `routes ${symbol.name} changed`, source: 'rule', symbol: symbol.name })
         continue
       }
       // -- api contract --
-      if (s.exported) {
-        if (s.status === 'removed')
-          tag({ tag: 'api', why: `exported ${s.kind} ${s.name} removed`, source: 'rule', symbol: s.name, breaking: true })
-        else if (s.status === 'added' && (publicFile || isSchema || s.kind === 'routes'))
-          tag({ tag: 'api', why: `new exported ${s.kind} ${s.name} (additive)`, source: 'rule', symbol: s.name, breaking: false })
-        else if (s.status === 'changed') {
-          if (TYPE_KINDS.has(s.kind) && (publicFile || isSchema)) {
-            const c = typeChange(s)
+      if (symbol.exported) {
+        if (symbol.status === 'removed')
+          tag({ tag: 'api', why: `exported ${symbol.kind} ${symbol.name} removed`, source: 'rule', symbol: symbol.name, breaking: true })
+        else if (symbol.status === 'added' && (publicFile || isSchema || symbol.kind === 'routes'))
+          tag({
+            tag: 'api',
+            why: `new exported ${symbol.kind} ${symbol.name} (additive)`,
+            source: 'rule',
+            symbol: symbol.name,
+            breaking: false
+          })
+        else if (symbol.status === 'changed') {
+          if (TYPE_KINDS.has(symbol.kind) && (publicFile || isSchema)) {
+            const change = typeChange(symbol)
             tag({
               tag: 'api',
-              why: `${s.kind} ${s.name}: ${c.what} (${c.breaking ? 'breaking' : 'additive'})`,
+              why: `${symbol.kind} ${symbol.name}: ${change.what} (${change.breaking ? 'breaking' : 'additive'})`,
               source: 'rule',
-              symbol: s.name,
-              breaking: c.breaking
+              symbol: symbol.name,
+              breaking: change.breaking
             })
-          } else if (isSchema && s.kind === 'const') {
-            const removedField = b.old.some((l) => /^\s*[\w$]+\s*:/.test(l[3]))
-            const fieldLines = b.neu.filter((l) => /^\s*[\w$]+\s*:/.test(l[3]))
-            const optionalOnly = fieldLines.length > 0 && fieldLines.every((l) => /\.(optional|nullish|nullable|default)\(/.test(l[3]))
-            const picked = fieldLines.length > 0 && fieldLines.every((l) => /:\s*true,?\s*$/.test(l[3]))
+          } else if (isSchema && symbol.kind === 'const') {
+            const removedField = block.removedLines.some((line) => /^\s*[\w$]+\s*:/.test(line[3]))
+            const fieldLines = block.addedLines.filter((line) => /^\s*[\w$]+\s*:/.test(line[3]))
+            const optionalOnly =
+              fieldLines.length > 0 && fieldLines.every((fieldLine) => /\.(optional|nullish|nullable|default)\(/.test(fieldLine[3]))
+            const picked = fieldLines.length > 0 && fieldLines.every((fieldLine) => /:\s*true,?\s*$/.test(fieldLine[3]))
             const breaking = removedField ? true : optionalOnly ? false : picked ? undefined : fieldLines.length ? true : undefined
             const what = removedField
               ? 'field removed or changed'
@@ -620,51 +667,60 @@ export function tagFile(f: TagInput, ctx: TagContext): FileTags {
                     : 'rules changed'
             tag({
               tag: 'api',
-              why: `validation schema ${s.name}: ${what}${breaking === true ? ' (breaking)' : breaking === false ? ' (additive)' : ''}`,
+              why: `validation schema ${symbol.name}: ${what}${breaking === true ? ' (breaking)' : breaking === false ? ' (additive)' : ''}`,
               source: 'rule',
-              symbol: s.name,
+              symbol: symbol.name,
               ...(breaking === undefined ? {} : { breaking })
             })
           } else if (sig) {
-            const c = signatureChange(sig.base, sig.head)
+            const change = signatureChange(sig.base, sig.head)
             tag({
               tag: 'api',
-              why: `exported ${s.kind} ${s.name}: ${c.what} (${c.breaking ? 'breaking' : 'additive'})${publicFile ? '' : ' — module API used by other files'}`,
+              why: `exported ${symbol.kind} ${symbol.name}: ${change.what} (${change.breaking ? 'breaking' : 'additive'})${publicFile ? '' : ' — module API used by other files'}`,
               source: 'rule',
-              symbol: s.name,
-              breaking: c.breaking
+              symbol: symbol.name,
+              breaking: change.breaking
             })
           }
           // class members: public method signatures, Angular inputs / outputs
-          for (const m of s.members ?? []) {
-            if (m.status === 'unchanged') continue
-            if (!(overlaps(m.headRange, newLines) || overlaps(m.baseRange, oldLines))) continue
-            if (['input', 'output', 'model'].includes(m.kind) && (publicFile || /^libs\//.test(p)))
+          for (const member of symbol.members ?? []) {
+            if (member.status === 'unchanged') continue
+            if (!(overlaps(member.headRange, newLines) || overlaps(member.baseRange, oldLines))) continue
+            if (['input', 'output', 'model'].includes(member.kind) && (publicFile || /^libs\//.test(path)))
               tag({
                 tag: 'api',
-                why: `component ${m.kind} ${m.name} ${m.status === 'added' ? 'added' : m.status === 'removed' ? 'removed' : 'changed'} (${m.status === 'removed' || m.status === 'type-changed' || (m.status === 'added' && /required/.test(m.head ?? '')) ? 'breaking' : 'additive'})`,
+                why: `component ${member.kind} ${member.name} ${member.status === 'added' ? 'added' : member.status === 'removed' ? 'removed' : 'changed'} (${member.status === 'removed' || member.status === 'type-changed' || (member.status === 'added' && /required/.test(member.head ?? '')) ? 'breaking' : 'additive'})`,
                 source: 'rule',
-                symbol: `${s.name}.${m.name}`,
-                breaking: m.status === 'removed' || m.status === 'type-changed' || (m.status === 'added' && /required/.test(m.head ?? ''))
+                symbol: `${symbol.name}.${member.name}`,
+                breaking:
+                  member.status === 'removed' ||
+                  member.status === 'type-changed' ||
+                  (member.status === 'added' && /required/.test(member.head ?? ''))
               })
-            else if (m.kind === 'method' && m.status === 'type-changed' && !m.priv && !m.name.startsWith('#') && inSignature(b, m)) {
-              const c = signatureChange(
-                m.baseSig ?? (m.base ?? '').replace(/^[^(]*/, ''),
-                m.headSig ?? (m.head ?? '').replace(/^[^(]*/, '')
+            else if (
+              member.kind === 'method' &&
+              member.status === 'type-changed' &&
+              !member.priv &&
+              !member.name.startsWith('#') &&
+              inSignature(block, member)
+            ) {
+              const change = signatureChange(
+                member.baseSig ?? (member.base ?? '').replace(/^[^(]*/, ''),
+                member.headSig ?? (member.head ?? '').replace(/^[^(]*/, '')
               )
               tag({
                 tag: 'api',
-                why: `method ${s.name}.${m.name}: ${c.what} (${c.breaking ? 'breaking' : 'additive'})`,
+                why: `method ${symbol.name}.${member.name}: ${change.what} (${change.breaking ? 'breaking' : 'additive'})`,
                 source: 'rule',
-                symbol: `${s.name}.${m.name}`,
-                breaking: c.breaking
+                symbol: `${symbol.name}.${member.name}`,
+                breaking: change.breaking
               })
-            } else if (m.kind === 'method' && m.status === 'removed' && !m.priv && !m.name.startsWith('#'))
+            } else if (member.kind === 'method' && member.status === 'removed' && !member.priv && !member.name.startsWith('#'))
               tag({
                 tag: 'api',
-                why: `method ${s.name}.${m.name} removed (breaking)`,
+                why: `method ${symbol.name}.${member.name} removed (breaking)`,
                 source: 'rule',
-                symbol: `${s.name}.${m.name}`,
+                symbol: `${symbol.name}.${member.name}`,
                 breaking: true
               })
           }
@@ -673,25 +729,26 @@ export function tagFile(f: TagInput, ctx: TagContext): FileTags {
       // -- business logic: behaviour tokens changed inside code (not types, not schemas) --
       // a plain const (metadata, a value map) needs operators or keywords, not only changed strings
       // behaviour of this symbol's own lines only (an added file is one block for several symbols)
-      const inR = (r: [number, number] | undefined, n: number | null) => !!r && n != null && n >= r[0] && n <= r[1]
-      const own = behaviourChange(
-        tokenize(ts, text(b.old.filter((l) => inR(s.baseRange, l[1])))).code,
-        tokenize(ts, text(b.neu.filter((l) => inR(s.headRange, l[2])))).code
+      const inRange = (range: [number, number] | undefined, line: number | null) =>
+        !!range && line != null && line >= range[0] && line <= range[1]
+      const ownChange = behaviourChange(
+        tokenize(ts, linesText(block.removedLines.filter((line) => inRange(symbol.baseRange, line[1])))).code,
+        tokenize(ts, linesText(block.addedLines.filter((line) => inRange(symbol.headRange, line[2])))).code
       )
       if (
-        FN_KINDS.has(s.kind) &&
+        FN_KINDS.has(symbol.kind) &&
         !isSchema &&
-        own.yes &&
-        !((s.kind === 'const' || /^(create|define).*Handler$|^handler$/i.test(s.name)) && !own.ops)
+        ownChange.changed &&
+        !((symbol.kind === 'const' || /^(create|define).*Handler$|^handler$/i.test(symbol.name)) && !ownChange.operators)
       ) {
-        const member = (s.members ?? []).find(
-          (m) => m.status !== 'unchanged' && (overlaps(m.headRange, newLines) || overlaps(m.baseRange, oldLines))
+        const member = (symbol.members ?? []).find(
+          (member) => member.status !== 'unchanged' && (overlaps(member.headRange, newLines) || overlaps(member.baseRange, oldLines))
         )
         tag({
           tag: 'logic',
-          why: `${s.status === 'added' ? 'new behaviour' : 'behaviour changed'} in ${s.kind} ${s.name}${member ? `.${member.name}` : ''}: ${own.sample.join(' ')}`,
+          why: `${symbol.status === 'added' ? 'new behaviour' : 'behaviour changed'} in ${symbol.kind} ${symbol.name}${member ? `.${member.name}` : ''}: ${ownChange.sample.join(' ')}`,
           source: 'rule',
-          symbol: member ? `${s.name}.${member.name}` : s.name
+          symbol: member ? `${symbol.name}.${member.name}` : symbol.name
         })
       }
     }
@@ -700,6 +757,9 @@ export function tagFile(f: TagInput, ctx: TagContext): FileTags {
 }
 
 /** All tag ids of a file (file-level and per block). */
-export function tagsOfFile(t: FileTags): Set<TagId> {
-  return new Set([...t.fileTags.map((x) => x.tag), ...t.blocks.flatMap((b) => b.tags.map((x) => x.tag))])
+export function tagsOfFile(fileTags: FileTags): Set<TagId> {
+  return new Set([
+    ...fileTags.fileTags.map((fileTag) => fileTag.tag),
+    ...fileTags.blocks.flatMap((block) => block.tags.map((tag) => tag.tag))
+  ])
 }
