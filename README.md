@@ -296,12 +296,15 @@ seconds when cold); narrow *Flow scope* when it is too slow.
 
 ## How it works
 
-- **Worker** (`src/worker.ts`, `src/extras.ts`): resolves the workspace's repo, branch, remote,
+The module map, the data flow between worker and panel, the caches and a glossary are in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+- **Worker** (`src/worker.ts`, handlers in `src/handlers/`): resolves the workspace's repo, branch, remote,
   provider and open MR / PR (`glab api` or `gh api`, GET), fetches, diffs `base...head` (GitLab:
   the MR's `diff_refs`; GitHub: the merge-base of the PR's base and head, which is what "Files
   changed" shows), and builds the model. It answers the panel's requests (`mr.load`, `mr.chunk`, review, risk, open
   file) and sends big models in chunks. Models are cached by project and SHAs.
-- **Model** (`src/core/model.ts`): parses both sides with the workspace's TypeScript; symbols and
+- **Model** (`src/core/model.ts`, steps in `src/core/model/`): parses both sides with the workspace's TypeScript; symbols and
   members per file, imports through tsconfig `paths` (root and nested), workspace packages
   (pnpm / npm / yarn, `exports` with source conditions first) and barrels, and imports that resolve
   to nothing.
@@ -309,7 +312,7 @@ seconds when cold); narrow *Flow scope* when it is too slow.
   `frontend` and `backend` layouts, tunable with `layoutRules`.
 - **Tags** (`src/core/tags.ts`): token- and AST-level comparison per change block (formatting,
   comments, API contract, logic, …); the risk analysis can add AI logic tags on top.
-- **Risk** (`src/core/risk.ts`, `src/view/review.js`): builds the prompt, splits big MRs, runs
+- **Risk** (`src/core/risk.ts`, `src/handlers/risk.ts`, `src/view/review.js`): builds the prompt, splits big MRs, runs
   `claude -p` with a JSON schema (prompt version 3: findings with severity, lines, title, risk,
   why, check, confidence, kind), validates, de-duplicates and retries once, and caches the result.
   Results cached by an earlier version (reasons with line numbers) stay readable: they are
@@ -322,8 +325,9 @@ seconds when cold); narrow *Flow scope* when it is too slow.
   adding to, editing and deleting from the pending review (`addPullRequestReviewThread` with
   `line` / `side` and `startLine` / `startSide`, `subjectType: FILE` for file comments). Both have
   an allowlist for their few writes.
-- **Panel** (`src/panel.html`, `src/view/`; the editor tab opens `src/tab.html`, the same page with a surface marker): an HTML panel that draws the map (SVG), lists and the
-  diff drawer, and follows Orca's theme tokens. The same page runs as the editor tab and the
+- **Panel** (`src/panel.html`, `src/view/`, one module per part of the page; the editor tab opens
+  `src/tab.html`, the same page with a surface marker): an HTML panel that draws the map (SVG), lists
+  and the diff drawer, and follows Orca's theme tokens. The same page runs as the editor tab and the
   pop-out.
 - **Editor tab:** *Tab* (or the palette command *Spyhop: open the review in an editor tab*) writes
   a small pointer file (`<workspace>/.spyhop/<project>-mr<iid>.spyhop` or `-pr<n>.spyhop`, ignored by Git) and opens
@@ -366,11 +370,19 @@ seconds when cold); narrow *Flow scope* when it is too slow.
 ## Development
 
 ```sh
-orca plugin validate . --json     # manifest and host calls, offline
-orca plugin test . --json         # the tests in test/ (Node, with orca/testing)
-orca plugin check . --json        # renders the panel and runs the worker once
+npm install                       # the dev tools (prettier, eslint, typescript, @types/node, playwright)
+npm run types                     # Orca's plugin typings into .orca/types (for typecheck and editors)
+npm run format:check              # prettier (npm run format writes)
+npm run lint                      # eslint, with the naming rules of CONTRIBUTING.md
+npm run typecheck                 # tsc over src and test
+orca plugin validate . --json     # manifest and host calls, offline (npm run validate)
+orca plugin test . --json         # the tests in test/ (Node, with orca/testing; npm test)
+orca plugin check . --json        # renders the panel and runs the worker once (npm run check)
 orca plugin dev load . --json     # load this folder in Orca (approve the access it prints)
 ```
+
+The plugin has no build step: Orca runs the TypeScript worker as is and the panel loads its
+JavaScript modules directly.
 
 - Tests build small made-up Git repositories in a temp folder and never talk to a real GitLab or
   GitHub or run the real `claude` (`test/gitlab.ts` is a mocked glab, `test/github.ts` a mocked
@@ -413,9 +425,10 @@ orca plugin dev load . --json     # load this folder in Orca (approve the access
 
 ## Contributing
 
-Issues and pull requests are welcome. Keep changes small and covered by a test in `test/`, run
-`orca plugin validate`, `orca plugin test` and `orca plugin check` before you open a pull request,
-and use only made-up code and names in fixtures and screenshots.
+Issues and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) (checks to run, naming,
+structure) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Keep changes small and covered by a test
+in `test/`, and use only made-up code and names in fixtures and screenshots. Changes per version are
+in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
