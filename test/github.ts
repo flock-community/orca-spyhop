@@ -16,7 +16,10 @@ type Opts = {
   compare?: Record<string, string>
 }
 
-const ghErr = (status: number, message: string) => Object.assign(new Error(`gh api failed: gh: ${message} (HTTP ${status})\n{"message":"${message}"}`), { stderr: `gh: ${message} (HTTP ${status})` })
+const ghErr = (status: number, message: string) =>
+  Object.assign(new Error(`gh api failed: gh: ${message} (HTTP ${status})\n{"message":"${message}"}`), {
+    stderr: `gh: ${message} (HTTP ${status})`
+  })
 
 export function mockGithub(real: (cmd: string, args: string[], cwd: string) => string, pr: any, opts: Opts = {}) {
   const viewer = opts.viewer ?? 'me'
@@ -43,29 +46,100 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
   function graphql(op: string, query: string, vars: any) {
     const input = vars.input ?? {}
     if (query.includes('reviewThreads(')) {
-      if (opts.legacyThreads && query.includes('subjectType')) return { errors: [{ message: "Field 'subjectType' doesn't exist on type 'PullRequestReviewThread'" }] }
+      if (opts.legacyThreads && query.includes('subjectType'))
+        return { errors: [{ message: "Field 'subjectType' doesn't exist on type 'PullRequestReviewThread'" }] }
       // as on github.com: the viewer's pending comments are in the threads (state PENDING, with their
       // review): new ones as threads of their own, replies inside the thread they answer
-      const pend = (c: any) => ({ id: c.node_id, databaseId: c.id, body: c.body, createdAt: '', state: 'PENDING', pullRequestReview: { databaseId: c.review_id }, author: { login: viewer } })
+      const pend = (c: any) => ({
+        id: c.node_id,
+        databaseId: c.id,
+        body: c.body,
+        createdAt: '',
+        state: 'PENDING',
+        pullRequestReview: { databaseId: c.review_id },
+        author: { login: viewer }
+      })
       const strip = (t: any) => (opts.legacyThreads ? (({ subjectType, ...x }: any) => x)(t) : t)
-      const old = state.threads.map((t) => strip({ ...t, comments: { nodes: [...t.comments.nodes, ...state.comments.filter((c) => c.in_reply_to_id && t.comments.nodes.some((y: any) => y.databaseId === c.in_reply_to_id)).map(pend)] } }))
-      const mine = state.comments.filter((c) => !c.in_reply_to_id).map((c) => strip({ id: `PRRT_pending${c.id}`, isResolved: false, isOutdated: false, path: c.path, line: c.subject_type === 'file' ? 1 : c.line, startLine: c.start_line, originalLine: c.line, originalStartLine: c.start_line, diffSide: c.side ?? 'RIGHT', startDiffSide: c.start_side, subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE', comments: { nodes: [pend(c)] } }))
-      return { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [...old, ...mine] } } } } }
+      const old = state.threads.map((t) =>
+        strip({
+          ...t,
+          comments: {
+            nodes: [
+              ...t.comments.nodes,
+              ...state.comments
+                .filter((c) => c.in_reply_to_id && t.comments.nodes.some((y: any) => y.databaseId === c.in_reply_to_id))
+                .map(pend)
+            ]
+          }
+        })
+      )
+      const mine = state.comments
+        .filter((c) => !c.in_reply_to_id)
+        .map((c) =>
+          strip({
+            id: `PRRT_pending${c.id}`,
+            isResolved: false,
+            isOutdated: false,
+            path: c.path,
+            line: c.subject_type === 'file' ? 1 : c.line,
+            startLine: c.start_line,
+            originalLine: c.line,
+            originalStartLine: c.start_line,
+            diffSide: c.side ?? 'RIGHT',
+            startDiffSide: c.start_side,
+            subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE',
+            comments: { nodes: [pend(c)] }
+          })
+        )
+      return {
+        data: {
+          repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [...old, ...mine] } } }
+        }
+      }
     }
     const review = pending()
     if (query.includes('addPullRequestReviewThread(')) {
-      if (!review || input.pullRequestReviewId !== review.node_id) return { errors: [{ message: 'Could not resolve to a node with the global id' }] }
-      if (opts.noFileComments && input.subjectType) return { errors: [{ message: "InputObject 'AddPullRequestReviewThreadInput' doesn't accept argument 'subjectType'" }] }
+      if (!review || input.pullRequestReviewId !== review.node_id)
+        return { errors: [{ message: 'Could not resolve to a node with the global id' }] }
+      if (opts.noFileComments && input.subjectType)
+        return { errors: [{ message: "InputObject 'AddPullRequestReviewThreadInput' doesn't accept argument 'subjectType'" }] }
       const id = state.nextId++
-      const c = { id, node_id: `PRRC_${id}`, body: input.body, path: input.path, line: input.line ?? null, side: input.side ?? null, start_line: input.startLine ?? null, start_side: input.startSide ?? null, subject_type: input.subjectType === 'FILE' ? 'file' : 'line', commit_id: review.commit_id, review_id: review.id, in_reply_to_id: null }
+      const c = {
+        id,
+        node_id: `PRRC_${id}`,
+        body: input.body,
+        path: input.path,
+        line: input.line ?? null,
+        side: input.side ?? null,
+        start_line: input.startLine ?? null,
+        start_side: input.startSide ?? null,
+        subject_type: input.subjectType === 'FILE' ? 'file' : 'line',
+        commit_id: review.commit_id,
+        review_id: review.id,
+        in_reply_to_id: null
+      }
       state.comments.push(c)
-      return { data: { addPullRequestReviewThread: { thread: { id: `PRRT_new${id}`, comments: { nodes: [{ id: c.node_id, databaseId: id }] } } } } }
+      return {
+        data: { addPullRequestReviewThread: { thread: { id: `PRRT_new${id}`, comments: { nodes: [{ id: c.node_id, databaseId: id }] } } } }
+      }
     }
     if (query.includes('addPullRequestReviewThreadReply(')) {
       const t = state.threads.find((x) => x.id === input.pullRequestReviewThreadId)
-      if (!review || input.pullRequestReviewId !== review.node_id || !t) return { errors: [{ message: 'Could not resolve to a node with the global id' }] }
+      if (!review || input.pullRequestReviewId !== review.node_id || !t)
+        return { errors: [{ message: 'Could not resolve to a node with the global id' }] }
       const id = state.nextId++
-      state.comments.push({ id, node_id: `PRRC_${id}`, body: input.body, path: t.path, line: t.line, side: t.diffSide, subject_type: 'line', commit_id: review.commit_id, review_id: review.id, in_reply_to_id: t.comments.nodes[0].databaseId })
+      state.comments.push({
+        id,
+        node_id: `PRRC_${id}`,
+        body: input.body,
+        path: t.path,
+        line: t.line,
+        side: t.diffSide,
+        subject_type: 'line',
+        commit_id: review.commit_id,
+        review_id: review.id,
+        in_reply_to_id: t.comments.nodes[0].databaseId
+      })
       return { data: { addPullRequestReviewThreadReply: { comment: { id: `PRRC_${id}`, databaseId: id } } } }
     }
     if (query.includes('updatePullRequestReviewComment(')) {
@@ -83,7 +157,9 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     if (query.includes('unresolveReviewThread(') || query.includes('resolveReviewThread(')) {
       const resolved = !query.includes('unresolveReviewThread(')
       state.resolved.push([input.threadId, resolved])
-      return { data: { [resolved ? 'resolveReviewThread' : 'unresolveReviewThread']: { thread: { id: input.threadId, isResolved: resolved } } } }
+      return {
+        data: { [resolved ? 'resolveReviewThread' : 'unresolveReviewThread']: { thread: { id: input.threadId, isResolved: resolved } } }
+      }
     }
     return { errors: [{ message: `mock: unknown operation ${op}` }] }
   }
@@ -96,7 +172,10 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     if (method === 'GET' && rest.startsWith('pulls?')) {
       const head = /[?&]head=([^&]+)/.exec(rest)
       const want = head ? decodeURIComponent(head[1]) : null
-      return page(state.pulls.filter((p) => p.state === 'open' && (!want || p.head.label === want)), rest)
+      return page(
+        state.pulls.filter((p) => p.state === 'open' && (!want || p.head.label === want)),
+        rest
+      )
     }
     if (method === 'GET' && rest.startsWith('compare/')) {
       const k = rest.slice('compare/'.length).split('?')[0]
@@ -108,7 +187,11 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     if (!pm || Number(pm[1]) !== state.pr.number) throw ghErr(404, 'Not Found')
     const sub = pm[2].split('?')[0]
     if (method === 'GET' && sub === '') return state.pr
-    if (method === 'GET' && sub === '/reviews') return page(state.reviews.filter((r) => r.state !== 'PENDING' || r.user.login === viewer), pm[2])
+    if (method === 'GET' && sub === '/reviews')
+      return page(
+        state.reviews.filter((r) => r.state !== 'PENDING' || r.user.login === viewer),
+        pm[2]
+      )
     if (method === 'POST' && sub === '/reviews') {
       if (pending()) throw ghErr(422, 'User can only have one pending review per pull request')
       if (body.event) throw new Error('mock: the plugin must not create a review with an event')
@@ -121,7 +204,22 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     const r = rm ? state.reviews.find((x) => x.id === Number(rm[1])) : null
     if (!rm || !r) throw ghErr(404, 'Not Found')
     // as on github.com: the legacy comment shape, without line / side / start_line / subject_type
-    if (method === 'GET' && rm[2] === '/comments') return page(state.comments.filter((c) => c.review_id === r.id).map((c) => ({ id: c.id, node_id: c.node_id, body: c.body, path: c.path, position: 6, original_position: 6, commit_id: c.commit_id, pull_request_review_id: c.review_id })), pm[2])
+    if (method === 'GET' && rm[2] === '/comments')
+      return page(
+        state.comments
+          .filter((c) => c.review_id === r.id)
+          .map((c) => ({
+            id: c.id,
+            node_id: c.node_id,
+            body: c.body,
+            path: c.path,
+            position: 6,
+            original_position: 6,
+            commit_id: c.commit_id,
+            pull_request_review_id: c.review_id
+          })),
+        pm[2]
+      )
     if (method === 'PUT' && !rm[2]) {
       // as on github.com: a review without a body cannot get one before it is submitted
       if (!r.body) throw ghErr(422, 'Could not edit a review with a missing body.')
@@ -143,10 +241,29 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
       state.comments = state.comments.filter((c) => c.review_id !== r.id)
       // what was pending is now on the PR: new threads, and replies in their threads
       for (const c of mine) {
-        const n = { id: c.node_id, databaseId: c.id, body: c.body, createdAt: r.submitted_at, state: 'SUBMITTED', author: { login: viewer } }
+        const n = {
+          id: c.node_id,
+          databaseId: c.id,
+          body: c.body,
+          createdAt: r.submitted_at,
+          state: 'SUBMITTED',
+          author: { login: viewer }
+        }
         const t = c.in_reply_to_id ? state.threads.find((x) => x.comments.nodes.some((y: any) => y.databaseId === c.in_reply_to_id)) : null
         if (t) t.comments.nodes.push(n)
-        else state.threads.push({ id: `PRRT_sub${c.id}`, isResolved: false, isOutdated: false, path: c.path, line: c.line, startLine: c.start_line, diffSide: c.side ?? 'RIGHT', startDiffSide: c.start_side, subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE', comments: { nodes: [n] } })
+        else
+          state.threads.push({
+            id: `PRRT_sub${c.id}`,
+            isResolved: false,
+            isOutdated: false,
+            path: c.path,
+            line: c.line,
+            startLine: c.start_line,
+            diffSide: c.side ?? 'RIGHT',
+            startDiffSide: c.start_side,
+            subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE',
+            comments: { nodes: [n] }
+          })
       }
       return r
     }
@@ -175,5 +292,12 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     return answer(rest(method, endpoint, body))
   }
   const ops = (name: string) => calls.filter((c) => c.kind === 'graphql' && c.op === name)
-  return { run, calls, fetches, state, ops, writes: () => calls.filter((c) => (c.kind === 'rest' && c.method !== 'GET') || (c.kind === 'graphql' && /^mutation/.test(c.body.query))) }
+  return {
+    run,
+    calls,
+    fetches,
+    state,
+    ops,
+    writes: () => calls.filter((c) => (c.kind === 'rest' && c.method !== 'GET') || (c.kind === 'graphql' && /^mutation/.test(c.body.query)))
+  }
 }

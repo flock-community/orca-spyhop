@@ -9,7 +9,16 @@ import { defaultCacheDir, findRemote, providerFor, resolveRepo, type ModelCache,
 import * as GL from './core/gitlab.ts'
 import { refText, WORDS, type Provider, type SubmitEvent } from './core/provider.ts'
 import { summaryStore } from './core/github.ts'
-import { analyse, makeClaudeRunner, planChunks, RiskCache, riskKey, riskSettingsFrom, type ClaudeRunner, type RiskResult } from './core/risk.ts'
+import {
+  analyse,
+  makeClaudeRunner,
+  planChunks,
+  RiskCache,
+  riskKey,
+  riskSettingsFrom,
+  type ClaudeRunner,
+  type RiskResult
+} from './core/risk.ts'
 import { defaultCliRun, findOrcaCli, openInOrca, type CliRun } from './core/open.ts'
 import { differsFromRev, updateCheckout } from './core/fetch.ts'
 import type { ModelFile, ReviewModel } from './core/types.ts'
@@ -44,7 +53,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
 
   /** The request's project through the workspace's remote, and the provider (glab or gh) for its host. */
   async function hostFor(input: MrRef) {
-    if (!Number.isInteger(input?.mr) || input.mr <= 0) throw new ReviewError('no_mr', 'Comments need a merge request or pull request (not the branch comparison).')
+    if (!Number.isInteger(input?.mr) || input.mr <= 0)
+      throw new ReviewError('no_mr', 'Comments need a merge request or pull request (not the branch comparison).')
     const run = await c.runner()
     const ws = await c.resolveWorkspace(orca, input.workspaceId)
     const repo = resolveRepo(ws.path, run)
@@ -52,7 +62,12 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     const remote = findRemote(repo.root, run, opts)
     if (!remote) throw new ReviewError('no_remote', 'This repository has no GitLab or GitHub remote.')
     const p: Provider | null = providerFor(remote, run, repo.root, opts)
-    if (!p) throw new ReviewError('no_provider', `${remote.host} is not a GitLab or GitHub host.`, 'If it is one, map it in Settings → Spyhop → Code hosts.')
+    if (!p)
+      throw new ReviewError(
+        'no_provider',
+        `${remote.host} is not a GitLab or GitHub host.`,
+        'If it is one, map it in Settings → Spyhop → Code hosts.'
+      )
     if (p.kind === 'github' && !summariesLoaded) {
       summariesLoaded = true
       try {
@@ -136,7 +151,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       if (!note) throw new ReviewError('empty', 'Write a comment first.')
       const x = await hostFor(input)
       const max = x.p.kind === 'github' ? 65_536 : 100_000
-      if (note.length > max) throw new ReviewError('too_long', `The comment is longer than ${x.words.host} allows (${max.toLocaleString('en')} characters).`)
+      if (note.length > max)
+        throw new ReviewError('too_long', `The comment is longer than ${x.words.host} allows (${max.toLocaleString('en')} characters).`)
       const what = `${x.words.host} refused the draft comment`
       if (input.draftId != null) {
         if (!Number.isInteger(input.draftId)) throw new ReviewError('bad_draft', 'Not a draft id.')
@@ -149,9 +165,12 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
         }
       }
       if (input.kind === 'general' || input.kind === 'reply') {
-        if (input.kind === 'reply' && (!input.discussionId || !x.p.validThreadId(input.discussionId))) throw new ReviewError('bad_discussion', 'Not a discussion id.')
+        if (input.kind === 'reply' && (!input.discussionId || !x.p.validThreadId(input.discussionId)))
+          throw new ReviewError('bad_discussion', 'Not a discussion id.')
         try {
-          return input.kind === 'general' ? x.p.createDraft(x.iid, { kind: 'general', note }) : x.p.createDraft(x.iid, { kind: 'reply', note, threadId: input.discussionId!, resolve: !!input.resolve })
+          return input.kind === 'general'
+            ? x.p.createDraft(x.iid, { kind: 'general', note })
+            : x.p.createDraft(x.iid, { kind: 'reply', note, threadId: input.discussionId!, resolve: !!input.resolve })
         } catch (e) {
           throw x.p.error(e, what)
         } finally {
@@ -244,13 +263,25 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       model = null
     }
     const warnings: string[] = []
-    if (model && !GL.sameRefs(refs, model.refs)) warnings.push(`The ${x.words.short} changed since the panel loaded (head ${model.refs.head.slice(0, 8)} → ${refs.head_sha.slice(0, 8)}). Refresh to see the new diff.`)
+    if (model && !GL.sameRefs(refs, model.refs))
+      warnings.push(
+        `The ${x.words.short} changed since the panel loaded (head ${model.refs.head.slice(0, 8)} → ${refs.head_sha.slice(0, 8)}). Refresh to see the new diff.`
+      )
     const items = drafts.map((d) => {
       const outdated = !!d.position?.head_sha && d.position.head_sha !== refs.head_sha
-      return { id: d.id, where: d.id < 0 && x.p.kind === 'github' ? 'review summary (general comment)' : GL.whereText(d.position, d.replyTo), note: d.note, outdated, resolve: d.resolveDiscussion }
+      return {
+        id: d.id,
+        where: d.id < 0 && x.p.kind === 'github' ? 'review summary (general comment)' : GL.whereText(d.position, d.replyTo),
+        note: d.note,
+        outdated,
+        resolve: d.resolveDiscussion
+      }
     })
     const old = items.filter((i) => i.outdated).length
-    if (old) warnings.push(`${old} draft${old > 1 ? 's were' : ' was'} written on an older version of the ${x.words.short}; ${x.words.host} will show ${old > 1 ? 'them' : 'it'} on that version (outdated).`)
+    if (old)
+      warnings.push(
+        `${old} draft${old > 1 ? 's were' : ' was'} written on an older version of the ${x.words.short}; ${x.words.host} will show ${old > 1 ? 'them' : 'it'} on that version (outdated).`
+      )
     return { x, items, refs, warnings }
   }
   orca.panels.handle(
@@ -265,11 +296,19 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     wrap(async (input: MrRef & { key?: string; ids: number[]; event?: SubmitEvent }) => {
       const p = await preview(input)
       const event: SubmitEvent = input.event ?? 'COMMENT'
-      if (!p.x.p.events.includes(event)) throw new ReviewError('bad_event', `${p.x.words.host} reviews here can only be submitted as ${p.x.p.events.join(', ')}.`)
+      if (!p.x.p.events.includes(event))
+        throw new ReviewError('bad_event', `${p.x.words.host} reviews here can only be submitted as ${p.x.p.events.join(', ')}.`)
       const want = [...(input.ids ?? [])].sort((a, b) => a - b).join(',')
-      const have = p.items.map((i) => i.id).sort((a, b) => a - b).join(',')
+      const have = p.items
+        .map((i) => i.id)
+        .sort((a, b) => a - b)
+        .join(',')
       // an approval may go without comments; anything else needs exactly the confirmed drafts
-      if (!(event === 'APPROVE' && !want && !have) && (!want || want !== have)) throw new ReviewError('conflict', 'Your drafts changed since the confirmation was shown. Nothing was published; check the list and submit again.')
+      if (!(event === 'APPROVE' && !want && !have) && (!want || want !== have))
+        throw new ReviewError(
+          'conflict',
+          'Your drafts changed since the confirmation was shown. Nothing was published; check the list and submit again.'
+        )
       let warnings: string[]
       try {
         warnings = p.x.p.submit(p.x.iid, event).warnings
@@ -313,7 +352,11 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       const info = x.p.getRequest(x.iid)
       const head = info.refs.head_sha
       if (!head || !info.source) throw new ReviewError('no_diff_refs', `${x.words.host} did not give the ${x.words.short} head.`)
-      if (x.repo.branch !== info.source) return { updated: false, message: `Not updated: the workspace is on ${x.repo.branch ?? 'a detached HEAD'}, not the ${x.words.short} branch ${info.source}.` }
+      if (x.repo.branch !== info.source)
+        return {
+          updated: false,
+          message: `Not updated: the workspace is on ${x.repo.branch ?? 'a detached HEAD'}, not the ${x.words.short} branch ${info.source}.`
+        }
       const res = updateCheckout(x.run, x.repo.root, x.repo.branch, head, info.fork ? null : `${x.remote.name}/${info.source}`)
       orca.log(`mr.updateCheckout: ${res.message}`)
       return { updated: res.ok, message: res.message }
@@ -321,7 +364,10 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
   )
 
   // ---------- risk analysis ----------
-  const jobs = new Map<string, { abort: AbortController; progress: { stage: string; done: number; total: number }; promise: Promise<void> }>()
+  const jobs = new Map<
+    string,
+    { abort: AbortController; progress: { stage: string; done: number; total: number }; promise: Promise<void> }
+  >()
   const lastError = new Map<string, LoadError>()
 
   async function riskContext(input: { key: string; workspaceId?: string | null }) {
@@ -338,10 +384,18 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       const job = jobs.get(rkey)
       return {
         // the current format, else an older result for the same head and model (the panel converts it)
-        result: riskCache.get(rkey) ?? [2, 1].map((v) => riskCache.get(riskKey(m.mr?.projectPath ?? input.key.split('|')[0], m, s, v))).find(Boolean) ?? null,
+        result:
+          riskCache.get(rkey) ??
+          [2, 1].map((v) => riskCache.get(riskKey(m.mr?.projectPath ?? input.key.split('|')[0], m, s, v))).find(Boolean) ??
+          null,
         running: job ? job.progress : null,
         error: lastError.get(rkey) ?? null,
-        plan: { files: plan.chunks.reduce((n, ch) => n + ch.length, 0), chunks: plan.chunks.length, chars: plan.chars, skipped: plan.skipped },
+        plan: {
+          files: plan.chunks.reduce((n, ch) => n + ch.length, 0),
+          chunks: plan.chunks.length,
+          chars: plan.chars,
+          skipped: plan.skipped
+        },
         model: s.model,
         effort: s.effort
       }
@@ -395,7 +449,13 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
           const err = c.asError(e)
           lastError.set(rkey, err)
           orca.log(`risk analysis failed: ${err.message}`)
-          post({ state: err.code === 'cancelled' ? 'cancelled' : 'failed', error: err, done: job.progress.done, total: job.progress.total, stage: err.message })
+          post({
+            state: err.code === 'cancelled' ? 'cancelled' : 'failed',
+            error: err,
+            done: job.progress.done,
+            total: job.progress.total,
+            stage: err.message
+          })
         } finally {
           jobs.delete(rkey)
         }
@@ -418,7 +478,9 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
   // ---------- editor tab: a .spyhop pointer inside the workspace, opened by this plugin's editor ----------
   const manifest = () => {
     try {
-      return JSON.parse(fs.readFileSync(nodePath.join(c.pluginRoot, 'orca-plugin.json'), 'utf8')) as { contributes?: { customEditors?: { extensions?: string[] }[]; commands?: { id: string }[] } }
+      return JSON.parse(fs.readFileSync(nodePath.join(c.pluginRoot, 'orca-plugin.json'), 'utf8')) as {
+        contributes?: { customEditors?: { extensions?: string[] }[]; commands?: { id: string }[] }
+      }
     } catch {
       return {}
     }
@@ -428,7 +490,11 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
   const lastSource = new Map<string, { mode: string; mr: number | null }>()
   c.onLoaded?.((wsId, mode, mr) => lastSource.set(wsId, { mode, mr }))
   async function openTab(input: { workspaceId?: string | null; mode?: string; mr?: number | null; baseRef?: string | null }) {
-    if (!hasTabEditor()) throw new ReviewError('no_tab_editor', 'This build has no editor tab yet (it needs the .spyhop custom editor, which the owner approves).')
+    if (!hasTabEditor())
+      throw new ReviewError(
+        'no_tab_editor',
+        'This build has no editor tab yet (it needs the .spyhop custom editor, which the owner approves).'
+      )
     const ws = await c.resolveWorkspace(orca, input?.workspaceId)
     if (!ws.id) throw new ReviewError('no_workspace', 'No workspace id to point the tab at.')
     const run = await c.runner()
@@ -436,7 +502,11 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     const mode = ['auto', 'mr', 'branch'].includes(String(input?.mode)) ? String(input?.mode) : 'auto'
     const mr = Number.isInteger(input?.mr) && (input!.mr as number) > 0 ? (input!.mr as number) : null
     const remote = findRemote(repo.root, run, (await c.remoteOpts?.()) ?? {})
-    const slug = (x: string) => x.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'review'
+    const slug = (x: string) =>
+      x
+        .replace(/[^A-Za-z0-9._-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60) || 'review'
     const name = `${slug(remote?.projectPath.split('/').pop() ?? nodePath.basename(repo.root))}-${mr ? `${remote?.provider === 'github' ? 'pr' : 'mr'}${mr}` : `branch-${slug(repo.branch ?? 'head')}`}.spyhop`
     // inside the workspace (Orca opens files of a workspace), in a folder that ignores itself
     const dir = nodePath.join(ws.path, '.spyhop')
@@ -444,11 +514,30 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     const ignore = nodePath.join(dir, '.gitignore')
     if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '# Spyhop editor-tab pointers (Orca plugin Spyhop); ignored by Git\n*\n')
     const file = nodePath.join(dir, name)
-    const pointer = { kind: 'spyhop', version: 1, workspaceId: ws.id, mode: mr && mode === 'auto' ? 'mr' : mode, mr, baseRef: input?.baseRef ?? null, workspace: ws.name }
+    const pointer = {
+      kind: 'spyhop',
+      version: 1,
+      workspaceId: ws.id,
+      mode: mr && mode === 'auto' ? 'mr' : mode,
+      mr,
+      baseRef: input?.baseRef ?? null,
+      workspace: ws.name
+    }
     fs.writeFileSync(file, JSON.stringify(pointer, null, 2) + '\n')
     const all = await settings()
-    const cli = c.deps.orcaCli !== undefined && c.deps.orcaCli !== null ? c.deps.orcaCli.exe : findOrcaCli(typeof all.orcaCliPath === 'string' && all.orcaCliPath.trim() ? all.orcaCliPath.trim() : null)
-    const res = await openInOrca({ workspaceId: ws.id, wsPath: ws.path, abs: file, cli, cliRun: c.deps.orcaCli?.run ?? defaultCliRun, host: (method, params) => orca.host.call(method as never, params as never) as Promise<unknown>, mode: all.openWith === 'plugin-api' ? 'plugin-api' : 'auto' })
+    const cli =
+      c.deps.orcaCli !== undefined && c.deps.orcaCli !== null
+        ? c.deps.orcaCli.exe
+        : findOrcaCli(typeof all.orcaCliPath === 'string' && all.orcaCliPath.trim() ? all.orcaCliPath.trim() : null)
+    const res = await openInOrca({
+      workspaceId: ws.id,
+      wsPath: ws.path,
+      abs: file,
+      cli,
+      cliRun: c.deps.orcaCli?.run ?? defaultCliRun,
+      host: (method, params) => orca.host.call(method as never, params as never) as Promise<unknown>,
+      mode: all.openWith === 'plugin-api' ? 'plugin-api' : 'auto'
+    })
     orca.log(`mr.openTab ${file}: ${res.opened ? `opened via ${res.via}` : res.message}`)
     return { opened: res.opened, path: file, pointer, message: res.message ?? null }
   }
@@ -459,7 +548,11 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       const id = ctx?.workspaceId ?? null
       const ws = id ? await c.resolveWorkspace(orca, id).catch(() => null) : null
       const last = ws?.id ? lastSource.get(ws.id) : undefined
-      const r = await openTab({ workspaceId: ws?.id ?? id, mode: last?.mode ?? 'auto', mr: last?.mr ?? null }).catch((e) => ({ opened: false, message: (e as Error).message, path: '' }))
+      const r = await openTab({ workspaceId: ws?.id ?? id, mode: last?.mode ?? 'auto', mr: last?.mr ?? null }).catch((e) => ({
+        opened: false,
+        message: (e as Error).message,
+        path: ''
+      }))
       return r.opened ? `Opened the Spyhop tab (${nodePath.basename(r.path)}).` : `Could not open the Spyhop tab: ${r.message}`
     })
   }
@@ -471,7 +564,10 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       const run = await c.runner()
       const root = resolveRepo(ws.path, run).root
       const all = await settings()
-      const cli = c.deps.orcaCli !== undefined && c.deps.orcaCli !== null ? c.deps.orcaCli.exe : findOrcaCli(typeof all.orcaCliPath === 'string' && all.orcaCliPath.trim() ? all.orcaCliPath.trim() : null)
+      const cli =
+        c.deps.orcaCli !== undefined && c.deps.orcaCli !== null
+          ? c.deps.orcaCli.exe
+          : findOrcaCli(typeof all.orcaCliPath === 'string' && all.orcaCliPath.trim() ? all.orcaCliPath.trim() : null)
       const res = await openInOrca({
         workspaceId: ws.id ?? workspaceId ?? '',
         wsPath: ws.path,
@@ -485,9 +581,15 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
       // the checkout's file may not be the MR head's version (checkout behind, local edits, other branch)
       if (res.opened && head && /^[0-9a-f]{7,40}$/.test(head)) {
         const diff = differsFromRev(run, root, head, rel)
-        if (diff) Object.assign(res, { differs: true, message: `${res.message} Note: the file in your checkout differs from the head version (${head.slice(0, 8)}), so lines may not match the diff.` })
+        if (diff)
+          Object.assign(res, {
+            differs: true,
+            message: `${res.message} Note: the file in your checkout differs from the head version (${head.slice(0, 8)}), so lines may not match the diff.`
+          })
       }
-      orca.log(`mr.openFile ${rel}${line ? `:${line}` : ''}: ${res.opened ? `opened via ${res.via}` : `failed (${res.code}): ${res.message}`}`)
+      orca.log(
+        `mr.openFile ${rel}${line ? `:${line}` : ''}: ${res.opened ? `opened via ${res.via}` : `failed (${res.code}): ${res.message}`}`
+      )
       return res
     } catch (e) {
       const err = e as { code?: string; message?: string }

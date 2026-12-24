@@ -78,7 +78,9 @@ export function makeGh(run: Run, cwd: string, host: string): GhApi {
     graphql(op, variables) {
       const query = GQL[op]
       if (!query) throw new ReviewError('bad_endpoint', `Refusing GraphQL ${String(op)}.`)
-      const res = withBody({ query, variables }, (file) => parse(run('gh', ['api', 'graphql', '--hostname', host, '--input', file], cwd))) as { data?: unknown; errors?: { message?: string }[] } | null
+      const res = withBody({ query, variables }, (file) =>
+        parse(run('gh', ['api', 'graphql', '--hostname', host, '--input', file], cwd))
+      ) as { data?: unknown; errors?: { message?: string }[] } | null
       if (res?.errors?.length) throw new Error(`GraphQL: ${res.errors.map((e) => e.message ?? '?').join('; ')}`)
       return res?.data ?? null
     }
@@ -100,7 +102,11 @@ export function ghError(e: unknown, what: string): ReviewError {
       : /HTTP 4(00|22)\b|GraphQL:|Validation Failed|Unprocessable/i.test(msg)
         ? 'github_rejected'
         : 'gh_failed'
-  return new ReviewError(code, `${what}: ${detail}`, code === 'github_denied' ? 'Check `gh auth status` for this host: the login needs the repo scope to write review comments.' : undefined)
+  return new ReviewError(
+    code,
+    `${what}: ${detail}`,
+    code === 'github_denied' ? 'Check `gh auth status` for this host: the login needs the repo scope to write review comments.' : undefined
+  )
 }
 
 // ---------- shapes ----------
@@ -118,7 +124,15 @@ type RawPull = {
   head: { ref: string; sha: string; label?: string; repo?: { full_name?: string; owner?: { login?: string } } | null }
   base: { ref: string; sha: string; repo?: { id?: number; full_name?: string } | null }
 }
-type RawReview = { id: number; node_id: string; state: string; body?: string | null; commit_id?: string | null; user?: { login?: string } | null; submitted_at?: string | null }
+type RawReview = {
+  id: number
+  node_id: string
+  state: string
+  body?: string | null
+  commit_id?: string | null
+  user?: { login?: string } | null
+  submitted_at?: string | null
+}
 type RawComment = {
   id: number
   node_id: string
@@ -147,7 +161,17 @@ type RawThread = {
   startDiffSide: 'LEFT' | 'RIGHT' | null
   subjectType?: 'LINE' | 'FILE'
   originalStartLine?: number | null
-  comments: { nodes: { id: string; databaseId: number; body: string; createdAt: string; state?: string; pullRequestReview?: { databaseId?: number } | null; author?: { login?: string; name?: string } | null }[] }
+  comments: {
+    nodes: {
+      id: string
+      databaseId: number
+      body: string
+      createdAt: string
+      state?: string
+      pullRequestReview?: { databaseId?: number } | null
+      author?: { login?: string; name?: string } | null
+    }[]
+  }
 }
 /** One of the person's pending comments, found in its thread. `first`: it starts the thread. */
 type PendingItem = { id: number; nodeId: string; body: string; thread: RawThread; first: boolean }
@@ -157,7 +181,8 @@ type RawIssueComment = { id: number; body: string; created_at: string; user?: { 
 export const SUMMARY_ID = -1
 
 /** A side and line for GitHub: removed lines are on the LEFT, added and context lines on the RIGHT. */
-export const sideOf = (r: LineRef) => (r.type === 'old' ? { side: 'LEFT' as const, line: r.oldLine! } : { side: 'RIGHT' as const, line: r.newLine! })
+export const sideOf = (r: LineRef) =>
+  r.type === 'old' ? { side: 'LEFT' as const, line: r.oldLine! } : { side: 'RIGHT' as const, line: r.newLine! }
 
 function sidePoint(side: string | null | undefined, line: number | null | undefined): Pick<Position, 'old_line' | 'new_line'> {
   return side === 'LEFT' ? { old_line: line ?? null, new_line: null } : { new_line: line ?? null, old_line: null }
@@ -173,7 +198,8 @@ export function commentPosition(c: RawComment): Position | null {
   if (c.side === 'LEFT') pos.old_line = line
   else pos.new_line = line
   const start = c.start_line ?? c.original_start_line ?? null
-  if (start != null && (start !== line || (c.start_side ?? c.side) !== c.side)) pos.line_range = { start: sidePoint(c.start_side ?? c.side, start) }
+  if (start != null && (start !== line || (c.start_side ?? c.side) !== c.side))
+    pos.line_range = { start: sidePoint(c.start_side ?? c.side, start) }
   return pos
 }
 
@@ -184,11 +210,20 @@ function threadPosition(t: RawThread): Position {
   if (t.isOutdated || t.line == null) return pos
   if (t.diffSide === 'LEFT') pos.old_line = t.line
   else pos.new_line = t.line
-  if (t.startLine != null && (t.startLine !== t.line || (t.startDiffSide ?? t.diffSide) !== t.diffSide)) pos.line_range = { start: sidePoint(t.startDiffSide ?? t.diffSide, t.startLine) }
+  if (t.startLine != null && (t.startLine !== t.line || (t.startDiffSide ?? t.diffSide) !== t.diffSide))
+    pos.line_range = { start: sidePoint(t.startDiffSide ?? t.diffSide, t.startLine) }
   return pos
 }
 
-const note = (id: number, author: string | null, authorName: string | null, body: string, createdAt: string, resolvable: boolean, resolved: boolean): Note => ({ id, author, authorName, body, createdAt, system: false, resolvable, resolved })
+const note = (
+  id: number,
+  author: string | null,
+  authorName: string | null,
+  body: string,
+  createdAt: string,
+  resolvable: boolean,
+  resolved: boolean
+): Note => ({ id, author, authorName, body, createdAt, system: false, resolvable, resolved })
 
 // "resolve the thread when published" for replies: GitHub has no such flag on a pending comment, so
 // the worker keeps it (in memory) and resolves those threads right after the review is submitted.
@@ -202,7 +237,8 @@ export const summaryStore = {
   all: (): Record<string, string> => Object.fromEntries(summaries),
   load(saved: unknown) {
     if (!saved || typeof saved !== 'object') return
-    for (const [k, v] of Object.entries(saved as Record<string, unknown>)) if (typeof v === 'string' && v.trim() && !summaries.has(k)) summaries.set(k, v)
+    for (const [k, v] of Object.entries(saved as Record<string, unknown>))
+      if (typeof v === 'string' && v.trim() && !summaries.has(k)) summaries.set(k, v)
   }
 }
 
@@ -220,7 +256,13 @@ export function resetGithubState() {
  * GitHub through gh for `projectPath` (owner/repo) on `host`. `headOwners`: whose branches count as
  * the workspace's (the repo owner; with an `upstream` remote, also the fork's owner).
  */
-export function githubProvider(run: Run, cwd: string, host: string, projectPath: string, headOwners: string[] = [projectPath.split('/')[0]]): Provider {
+export function githubProvider(
+  run: Run,
+  cwd: string,
+  host: string,
+  projectPath: string,
+  headOwners: string[] = [projectPath.split('/')[0]]
+): Provider {
   const api = makeGh(run, cwd, host)
   // one provider serves one panel request: reviews and threads are read once, and again after any write
   const reviewsSeen = new Map<number, RawReview[]>()
@@ -232,7 +274,8 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     graphql: (op, v) => (op.startsWith('threads') ? null : forget(), api.graphql(op, v))
   }
   const [owner, name] = projectPath.split('/')
-  if (!owner || !name || projectPath.split('/').length !== 2) throw new ReviewError('bad_remote', `${projectPath} is not an owner/repository path on ${host}.`)
+  if (!owner || !name || projectPath.split('/').length !== 2)
+    throw new ReviewError('bad_remote', `${projectPath} is not an owner/repository path on ${host}.`)
   const repo = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
   const pr = (n: number) => `${repo}/pulls/${n}`
   const prKey = (n: number) => `${host}/${projectPath}#${n}`
@@ -256,14 +299,23 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
       return g.get(pr(n)) as RawPull
     } catch (e) {
       const err = ghError(e, `gh could not read PR #${n}`)
-      if (err.code === 'github_not_found') throw new ReviewError('mr_not_found', `PR #${n} was not found in ${projectPath} on ${host}.`, 'Check `gh auth status` for this host when the repository is private.')
-      throw new ReviewError(err.code === 'github_denied' ? err.code : 'gh_failed', err.message, err.hint ?? 'Check `gh auth status` for this GitHub host.')
+      if (err.code === 'github_not_found')
+        throw new ReviewError(
+          'mr_not_found',
+          `PR #${n} was not found in ${projectPath} on ${host}.`,
+          'Check `gh auth status` for this host when the repository is private.'
+        )
+      throw new ReviewError(
+        err.code === 'github_denied' ? err.code : 'gh_failed',
+        err.message,
+        err.hint ?? 'Check `gh auth status` for this GitHub host.'
+      )
     }
   }
   const viewer = (): string | null => {
     if (!viewerByHost.has(host)) {
       try {
-        viewerByHost.set(host, ((g.get('user') as { login?: string } | null)?.login ?? null))
+        viewerByHost.set(host, (g.get('user') as { login?: string } | null)?.login ?? null)
       } catch {
         viewerByHost.set(host, null)
       }
@@ -310,7 +362,8 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     const out: PendingItem[] = []
     for (const t of threadsRaw(n))
       t.comments.nodes.forEach((c, i) => {
-        if (c.state === 'PENDING' && (c.pullRequestReview?.databaseId == null || c.pullRequestReview.databaseId === r.id)) out.push({ id: c.databaseId, nodeId: c.id, body: c.body, thread: t, first: i === 0 })
+        if (c.state === 'PENDING' && (c.pullRequestReview?.databaseId == null || c.pullRequestReview.databaseId === r.id))
+          out.push({ id: c.databaseId, nodeId: c.id, body: c.body, thread: t, first: i === 0 })
       })
     return out
   }
@@ -321,7 +374,8 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     const k = `${base}...${head}`
     const hit = mergeBases.get(k)
     if (hit) return hit
-    if (![base, head].every((x) => /^[0-9a-f]{7,64}$/.test(x))) throw new ReviewError('no_diff_refs', 'GitHub gave no valid base and head commits for the PR.')
+    if (![base, head].every((x) => /^[0-9a-f]{7,64}$/.test(x)))
+      throw new ReviewError('no_diff_refs', 'GitHub gave no valid base and head commits for the PR.')
     let mb: string | null = null
     try {
       mb = run('git', ['merge-base', base, head], cwd).trim() || null
@@ -331,7 +385,9 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     if (!mb) {
       // commits not in this clone (yet): ask GitHub
       try {
-        mb = (g.get(`${repo}/compare/${base}...${head}?per_page=1`) as { merge_base_commit?: { sha?: string } } | null)?.merge_base_commit?.sha ?? null
+        mb =
+          (g.get(`${repo}/compare/${base}...${head}?per_page=1`) as { merge_base_commit?: { sha?: string } } | null)?.merge_base_commit
+            ?.sha ?? null
       } catch (e) {
         throw ghError(e, `Could not find the merge-base of PR base ${base.slice(0, 8)} and head ${head.slice(0, 8)}`)
       }
@@ -374,7 +430,18 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     const t = c.thread
     if (!c.first) return { id: c.id, note: c.body, position: null, replyTo: t.id, resolveDiscussion: intents(n).has(c.id) }
     // a pending thread: its own place (line, or the original line when it is already outdated)
-    const position = commentPosition({ id: c.id, node_id: c.nodeId, body: c.body, path: t.path, line: t.line ?? t.originalLine ?? null, side: t.diffSide, start_line: t.startLine ?? t.originalStartLine ?? null, start_side: t.startDiffSide, subject_type: t.subjectType === 'FILE' ? 'file' : 'line', commit_id: r.commit_id ?? null })
+    const position = commentPosition({
+      id: c.id,
+      node_id: c.nodeId,
+      body: c.body,
+      path: t.path,
+      line: t.line ?? t.originalLine ?? null,
+      side: t.diffSide,
+      start_line: t.startLine ?? t.originalStartLine ?? null,
+      start_side: t.startDiffSide,
+      subject_type: t.subjectType === 'FILE' ? 'file' : 'line',
+      commit_id: r.commit_id ?? null
+    })
     return { id: c.id, note: c.body, position, replyTo: null, resolveDiscussion: false }
   }
   const summaryDraft = (text: string): Draft => ({ id: SUMMARY_ID, note: text, position: null, replyTo: null, resolveDiscussion: false })
@@ -394,19 +461,38 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
       })
     }
     // the conversation and submitted review summaries: shown, not threads (nothing to reply to or resolve)
-    for (const c of paged<RawIssueComment>(`${repo}/issues/${n}/comments`)) out.push({ id: `issue:${c.id}`, resolvable: false, resolved: false, canReply: false, position: null, notes: [note(c.id, c.user?.login ?? null, null, c.body, c.created_at, false, false)] })
+    for (const c of paged<RawIssueComment>(`${repo}/issues/${n}/comments`))
+      out.push({
+        id: `issue:${c.id}`,
+        resolvable: false,
+        resolved: false,
+        canReply: false,
+        position: null,
+        notes: [note(c.id, c.user?.login ?? null, null, c.body, c.created_at, false, false)]
+      })
     const said: Record<string, string> = { APPROVED: 'Approved', CHANGES_REQUESTED: 'Requested changes' }
     for (const r of reviews(n)) {
       if (r.state === 'PENDING' || (!r.body?.trim() && !said[r.state])) continue
       const body = `${said[r.state] ? `**${said[r.state]}**${r.body?.trim() ? '\n\n' : ''}` : ''}${r.body ?? ''}`
-      out.push({ id: `review:${r.id}`, resolvable: false, resolved: false, canReply: false, position: null, notes: [note(r.id, r.user?.login ?? null, null, body, r.submitted_at ?? '', false, false)] })
+      out.push({
+        id: `review:${r.id}`,
+        resolvable: false,
+        resolved: false,
+        canReply: false,
+        position: null,
+        notes: [note(r.id, r.user?.login ?? null, null, body, r.submitted_at ?? '', false, false)]
+      })
     }
     return out
   }
   const findComment = (n: number, id: number) => {
     const r = pending(n)
     const c = r ? pendingComments(n, r).find((x) => x.id === id) : undefined
-    if (!r || !c) throw new ReviewError('bad_draft', 'That is not one of your pending comments on this PR (submitted or deleted elsewhere?). Reload the review.')
+    if (!r || !c)
+      throw new ReviewError(
+        'bad_draft',
+        'That is not one of your pending comments on this PR (submitted or deleted elsewhere?). Reload the review.'
+      )
     return { r, c }
   }
   /** After a comment is gone: an empty pending review (no comments, no summary) is discarded too. */
@@ -458,18 +544,24 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
         summaries.set(prKey(n), text)
         return {
           draft: summaryDraft(text),
-          warning: have.trim() ? 'GitHub keeps one summary per review: your comment was added to the end of it.' : 'GitHub takes the review summary only with the submit: Spyhop keeps it on this machine until you submit the review.'
+          warning: have.trim()
+            ? 'GitHub keeps one summary per review: your comment was added to the end of it.'
+            : 'GitHub takes the review summary only with the submit: Spyhop keeps it on this machine until you submit the review.'
         }
       }
       if (d.kind === 'reply') {
         const { review } = ensureReview(n, getPull(n).head.sha)
-        const data = g.graphql('addReply', { input: { pullRequestReviewId: review.node_id, pullRequestReviewThreadId: d.threadId, body: d.note } })
+        const data = g.graphql('addReply', {
+          input: { pullRequestReviewId: review.node_id, pullRequestReviewThreadId: d.threadId, body: d.note }
+        })
         const id = data?.addPullRequestReviewThreadReply?.comment?.databaseId as number | undefined
         if (!id) throw new ReviewError('github_rejected', 'GitHub did not add the reply to your pending review.')
         if (d.resolve) intents(n).set(id, d.threadId)
         return {
           draft: { id, note: d.note, position: null, replyTo: d.threadId, resolveDiscussion: d.resolve },
-          warning: d.resolve ? 'GitHub has no "resolve when published" on a pending reply: Spyhop resolves the thread right after you submit the review from this panel (only while Orca stays open).' : null
+          warning: d.resolve
+            ? 'GitHub has no "resolve when published" on a pending reply: Spyhop resolves the thread right after you submit the review from this panel (only while Orca stays open).'
+            : null
         }
       }
       const { review, created } = ensureReview(n, d.refs.head_sha)
@@ -485,14 +577,23 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
         }
         const at = { ...d.refs, head_sha: review.commit_id }
         if (![d.start, d.end].every((r) => lineStillThere(show, at, d.paths, r)))
-          throw new ReviewError('head_moved', `Your pending review on GitHub was started on commit ${review.commit_id.slice(0, 8)}, and this line is not the same there (GitHub adds every comment of a pending review to the commit it started on).`, 'Submit or discard your pending review on GitHub, then comment again. Your text is kept in the box.')
+          throw new ReviewError(
+            'head_moved',
+            `Your pending review on GitHub was started on commit ${review.commit_id.slice(0, 8)}, and this line is not the same there (GitHub adds every comment of a pending review to the commit it started on).`,
+            'Submit or discard your pending review on GitHub, then comment again. Your text is kept in the box.'
+          )
         warning = `Your pending review was started on an older commit (${review.commit_id.slice(0, 8)}); the line is the same there, so the comment is placed on that commit.`
       }
       const input: Record<string, unknown> = { pullRequestReviewId: review.node_id, path: d.paths.new_path, body: d.note }
       let position: Position
       if (d.kind === 'file') {
         input.subjectType = 'FILE'
-        position = { position_type: 'file', old_path: d.paths.new_path, new_path: d.paths.new_path, head_sha: review.commit_id ?? d.refs.head_sha }
+        position = {
+          position_type: 'file',
+          old_path: d.paths.new_path,
+          new_path: d.paths.new_path,
+          head_sha: review.commit_id ?? d.refs.head_sha
+        }
       } else {
         const end = sideOf(d.end)
         Object.assign(input, { line: end.line, side: end.side })
@@ -500,7 +601,17 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
           const start = sideOf(d.start)
           Object.assign(input, { startLine: start.line, startSide: start.side })
         }
-        position = commentPosition({ id: 0, node_id: '', body: '', path: d.paths.new_path, line: end.line, side: end.side, start_line: d.start !== d.end ? sideOf(d.start).line : null, start_side: d.start !== d.end ? sideOf(d.start).side : null, commit_id: review.commit_id ?? d.refs.head_sha })!
+        position = commentPosition({
+          id: 0,
+          node_id: '',
+          body: '',
+          path: d.paths.new_path,
+          line: end.line,
+          side: end.side,
+          start_line: d.start !== d.end ? sideOf(d.start).line : null,
+          start_side: d.start !== d.end ? sideOf(d.start).side : null,
+          commit_id: review.commit_id ?? d.refs.head_sha
+        })!
       }
       let data: any
       try {
@@ -514,7 +625,10 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
         const body = have.trim() ? `${have}\n\n${text}` : text
         summaries.set(prKey(n), body)
         dropIfEmpty(n)
-        return { draft: summaryDraft(body), warning: `This GitHub does not take whole-file comments (${err.message}); added to your review summary, naming the file.` }
+        return {
+          draft: summaryDraft(body),
+          warning: `This GitHub does not take whole-file comments (${err.message}); added to your review summary, naming the file.`
+        }
       }
       const c = data?.addPullRequestReviewThread?.thread?.comments?.nodes?.[0]
       if (!c?.databaseId) throw new ReviewError('github_rejected', 'GitHub did not add the comment to your pending review.')
@@ -548,8 +662,13 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
       if (!['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(event)) throw new ReviewError('bad_event', `Not a review event: ${event}.`)
       let r = pending(n)
       const body = summaryOf(n, r)
-      if (!r && !body.trim() && event !== 'APPROVE') throw new ReviewError('conflict', 'You have no pending review on this PR (submitted elsewhere?). Nothing was submitted.')
-      if (event === 'REQUEST_CHANGES' && !body.trim()) throw new ReviewError('needs_summary', 'GitHub needs a general comment (the review summary) to request changes. Write one, then submit again.')
+      if (!r && !body.trim() && event !== 'APPROVE')
+        throw new ReviewError('conflict', 'You have no pending review on this PR (submitted elsewhere?). Nothing was submitted.')
+      if (event === 'REQUEST_CHANGES' && !body.trim())
+        throw new ReviewError(
+          'needs_summary',
+          'GitHub needs a general comment (the review summary) to request changes. Write one, then submit again.'
+        )
       const comments = r ? pendingComments(n, r) : []
       // only a summary (or a bare approval): start the review now, then submit it
       if (!r) r = g.send('POST', `${pr(n)}/reviews`, { commit_id: getPull(n).head.sha }) as RawReview

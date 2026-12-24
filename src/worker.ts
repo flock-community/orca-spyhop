@@ -13,7 +13,12 @@ import { PANEL_ID as POPOUT_PANEL, Popout, type Handler } from './core/popout.ts
 /** The default browser: `open` (macOS), `xdg-open` (Linux), `start` (Windows). */
 export function openInBrowser(url: string) {
   if (!/^https?:\/\//.test(url)) throw new Error('not a web link')
-  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]] : ['xdg-open', [url]]
+  const [cmd, args] =
+    process.platform === 'darwin'
+      ? ['open', [url]]
+      : process.platform === 'win32'
+        ? ['cmd', ['/c', 'start', '""', url]]
+        : ['xdg-open', [url]]
   execFile(cmd as string, args as string[], { timeout: 15000 }, () => {})
 }
 import type { LoadError, LoadInput, LoadOutput } from './protocol.ts'
@@ -87,7 +92,10 @@ export async function resolveWorkspace(orca: OrcaWorkerApi, workspaceId?: string
     (!id && name ? list.find((w) => w.name === name && (!branch || w.branch === branch)) : undefined)
   if (hit) {
     if (hit.hostId && hit.hostId !== 'local') {
-      throw new ReviewError('remote_workspace', `${hit.name} lives on ${hit.hostId}. The review panel only reads workspaces on this machine.`)
+      throw new ReviewError(
+        'remote_workspace',
+        `${hit.name} lives on ${hit.hostId}. The review panel only reads workspaces on this machine.`
+      )
     }
     return { id: hit.id, name: hit.name, path: hit.path, branch: hit.branch }
   }
@@ -188,7 +196,12 @@ export default function activate(orca0: OrcaWorkerApi): void {
           // default base
         }
       }
-      progress(input?.mode === 'branch' || !remote?.provider ? 'Comparing with the default branch' : `Asking ${words.host} for the ${words.request}`, remote ? `${remote.host}/${remote.projectPath}` : undefined)
+      progress(
+        input?.mode === 'branch' || !remote?.provider
+          ? 'Comparing with the default branch'
+          : `Asking ${words.host} for the ${words.request}`,
+        remote ? `${remote.host}/${remote.projectPath}` : undefined
+      )
       let fetchTimeoutSec = 60
       try {
         const v = await orca.settings.get('fetchTimeoutSec')
@@ -206,7 +219,10 @@ export default function activate(orca0: OrcaWorkerApi): void {
       // The workspace's TypeScript, else the main checkout's, another worktree's or the global one;
       // none: a files-only model. Looked up fresh on every load (an install is picked up at once).
       const tsInfo = findTypescript(repo.root, run, deps.globalTsRoot)
-      if (!tsInfo) target.notes.push(`Files only: no TypeScript compiler found for ${repo.root} (not in the workspace, the main checkout, other worktrees or the global npm root). ${INSTALL_HINT}`)
+      if (!tsInfo)
+        target.notes.push(
+          `Files only: no TypeScript compiler found for ${repo.root} (not in the workspace, the main checkout, other worktrees or the global npm root). ${INSTALL_HINT}`
+        )
       const layoutSettings: { layout?: string | null; layoutRules?: string | null; showBarrels?: boolean } = {}
       try {
         const all = await orca.settings.get()
@@ -223,7 +239,10 @@ export default function activate(orca0: OrcaWorkerApi): void {
       if (!json) {
         let job = inflight.get(key)
         if (!job) {
-          progress('Analysing the diff', `${target.base.slice(0, 8)}...${target.head.slice(0, 8)}${tsInfo ? ` with TypeScript ${tsInfo.version} (${tsInfo.source})` : ', files only'}`)
+          progress(
+            'Analysing the diff',
+            `${target.base.slice(0, 8)}...${target.head.slice(0, 8)}${tsInfo ? ` with TypeScript ${tsInfo.version} (${tsInfo.source})` : ', files only'}`
+          )
           // Let the progress post leave before the synchronous build.
           await new Promise((r) => setTimeout(r, 0))
           job = (async () => {
@@ -254,7 +273,13 @@ export default function activate(orca0: OrcaWorkerApi): void {
         workspace: ws,
         repo: { root: repo.root, branch: repo.branch, head: repo.headSha },
         remote: remote ? { host: remote.host, projectPath: remote.projectPath, provider: remote.provider ?? null } : null,
-        target: { mode: target.mode, base: target.base, head: target.head, mr: target.mr?.iid ?? null, ...(target.baseRef ? { baseRef: target.baseRef } : {}) },
+        target: {
+          mode: target.mode,
+          base: target.base,
+          head: target.head,
+          mr: target.mr?.iid ?? null,
+          ...(target.baseRef ? { baseRef: target.baseRef } : {})
+        },
         typescript: tsInfo ? { version: tsInfo.version, path: tsInfo.path, source: tsInfo.source, from: tsInfo.from } : null,
         notes: target.notes,
         fetch: target.fetch ?? null,
@@ -282,16 +307,19 @@ export default function activate(orca0: OrcaWorkerApi): void {
     const run = await runner()
     const rows = await listRows()
     const now = Date.now()
-    if (input?.refresh || !gitCache || now - gitCache.at > 15_000) gitCache = { at: now, list: gitWorkspaces(rows, run, await remoteOpts()) }
+    if (input?.refresh || !gitCache || now - gitCache.at > 15_000)
+      gitCache = { at: now, list: gitWorkspaces(rows, run, await remoteOpts()) }
     // keep activity fresh even when the git check is cached
     const activity = new Map(rows.map((r) => [r.id, r.status?.lastActivityAt ?? null]))
-    const list = gitCache.list.filter((w) => activity.has(w.id)).map((w) => ({ ...w, lastActivityAt: activity.get(w.id) ?? w.lastActivityAt }))
+    const list = gitCache.list
+      .filter((w) => activity.has(w.id))
+      .map((w) => ({ ...w, lastActivityAt: activity.get(w.id) ?? w.lastActivityAt }))
     if (input?.withMrs && (input?.refresh || !mrCache || now - mrCache.at > 120_000)) mrCache = { at: now, ...openMrsByProject(list, run) }
     let focusedId: string | null = null
     try {
       const ctx = await orca.host.call('workspace.readContext', {})
       const id = ctx?.workspaceId ?? null
-      focusedId = id ? list.find((w) => w.id === id || id.endsWith(`::${w.path}`) || w.id.endsWith(`::${id}`))?.id ?? null : null
+      focusedId = id ? (list.find((w) => w.id === id || id.endsWith(`::${w.path}`) || w.id.endsWith(`::${id}`))?.id ?? null) : null
     } catch {
       focusedId = null
     }
@@ -315,17 +343,39 @@ export default function activate(orca0: OrcaWorkerApi): void {
   orca.panels.handle('mr.chunk', async ({ key, index }) => {
     const json = cache.get(key)
     if (!json) return { error: { code: 'expired', message: 'The model is no longer cached. Refresh the panel.' } }
-    if (!Number.isInteger(index) || index < 0 || index >= chunkCount(json)) return { error: { code: 'bad_index', message: `No chunk ${index}.` } }
+    if (!Number.isInteger(index) || index < 0 || index >= chunkCount(json))
+      return { error: { code: 'bad_index', message: `No chunk ${index}.` } }
     return { data: chunkOf(json, index) }
   })
 
   const pluginRoot = deps.pluginRoot ?? nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..')
-  registerExtras(orca, { runner, remoteOpts, cache, deps, resolveWorkspace, asError, pluginRoot, onLoaded: (fn) => loadedListeners.push(fn) })
-  const flow = registerFlow(orca, { cache, cacheDir: deps.cacheDir === undefined ? defaultCacheDir() : deps.cacheDir, contexts, runner, asError, threads: () => deps.flowThreads !== false })
+  registerExtras(orca, {
+    runner,
+    remoteOpts,
+    cache,
+    deps,
+    resolveWorkspace,
+    asError,
+    pluginRoot,
+    onLoaded: (fn) => loadedListeners.push(fn)
+  })
+  const flow = registerFlow(orca, {
+    cache,
+    cacheDir: deps.cacheDir === undefined ? defaultCacheDir() : deps.cacheDir,
+    contexts,
+    runner,
+    asError,
+    threads: () => deps.flowThreads !== false
+  })
   stopFlow = flow.stopAll
 
   // ---------- pop out: the same view in a browser window, served on 127.0.0.1 ----------
-  orca.panels.handle('mr.popout.open', (async (input: { workspaceId?: string | null; mode?: string; mr?: number | null; theme?: { mode?: string; tokens?: Record<string, string> } }) => {
+  orca.panels.handle('mr.popout.open', (async (input: {
+    workspaceId?: string | null
+    mode?: string
+    mr?: number | null
+    theme?: { mode?: string; tokens?: Record<string, string> }
+  }) => {
     try {
       if (!activePopout)
         activePopout = new Popout({
@@ -338,7 +388,8 @@ export default function activate(orca0: OrcaWorkerApi): void {
           idleMs: deps.popoutIdleMs
         })
       const tokens: Record<string, string> = {}
-      for (const [k, v] of Object.entries(input?.theme?.tokens ?? {})) if (/^--orca-[a-z0-9-]+$/.test(k) && typeof v === 'string' && v.length < 200) tokens[k] = v
+      for (const [k, v] of Object.entries(input?.theme?.tokens ?? {}))
+        if (/^--orca-[a-z0-9-]+$/.test(k) && typeof v === 'string' && v.length < 200) tokens[k] = v
       const { url } = await activePopout.open({
         surface: 'popout',
         workspaceId: typeof input?.workspaceId === 'string' ? input.workspaceId : null,
@@ -370,11 +421,20 @@ export default function activate(orca0: OrcaWorkerApi): void {
     try {
       const m = JSON.parse(fs.readFileSync(nodePath.join(pluginRoot, 'orca-plugin.json'), 'utf8'))
       if (typeof m?.repository === 'string' && /^https:\/\//.test(m.repository)) flowDocs = `${m.repository}#flow-alpha`
-      editorTab = Array.isArray(m?.contributes?.customEditors) && m.contributes.customEditors.some((e: { extensions?: string[] }) => e.extensions?.includes('.spyhop'))
+      editorTab =
+        Array.isArray(m?.contributes?.customEditors) &&
+        m.contributes.customEditors.some((e: { extensions?: string[] }) => e.extensions?.includes('.spyhop'))
     } catch {
       editorTab = false
     }
     const fs0 = await flow.settings()
-    return { popout: true, editorTab, popoutRunning: !!activePopout?.running, flow: fs0.enabled, flowCollapseAbove: fs0.collapseAbove, flowDocs }
+    return {
+      popout: true,
+      editorTab,
+      popoutRunning: !!activePopout?.running,
+      flow: fs0.enabled,
+      flowCollapseAbove: fs0.collapseAbove,
+      flowDocs
+    }
   })
 }

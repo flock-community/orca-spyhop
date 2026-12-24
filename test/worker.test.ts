@@ -41,14 +41,27 @@ test('mr.load: focused workspace -> open MR -> model in chunks; cached by head S
   const g = fakeGlab(makeRun(), {
     'merge_requests?state=opened': [{ iid: 7, title: 'Shop items', target_branch: 'master' }],
     'merge_requests/7': {
-      iid: 7, title: 'Shop items', web_url: 'https://gitlab.example.invalid/shop/web/-/merge_requests/7', source_branch: fx.branch,
-      target_branch: 'master', state: 'opened', draft: false, author: { username: 'dev' }, project_id: 101, sha: fx.head,
+      iid: 7,
+      title: 'Shop items',
+      web_url: 'https://gitlab.example.invalid/shop/web/-/merge_requests/7',
+      source_branch: fx.branch,
+      target_branch: 'master',
+      state: 'opened',
+      draft: false,
+      author: { username: 'dev' },
+      project_id: 101,
+      sha: fx.head,
       diff_refs: { base_sha: fx.base, head_sha: fx.head, start_sha: fx.base }
     }
   })
   main.deps.run = g.run
   main.deps.cacheDir = cacheDir
-  main.deps.orcaCli = { exe: null, run: () => { throw new Error('no CLI in tests') } } // plugin API path only
+  main.deps.orcaCli = {
+    exe: null,
+    run: () => {
+      throw new Error('no CLI in tests')
+    }
+  } // plugin API path only
   const host = hostFor(fx.root, fx.branch)
   const worker = await mountWorker(main, { host })
   try {
@@ -143,7 +156,9 @@ test('mr.load: no TypeScript gives a files-only model; installing it is picked u
   } finally {
     await worker.deactivate()
   }
-  const none = await mountWorker(main, { host: mockHost({ results: { 'workspace.readContext': null, 'workspace.list': { workspaces: [], truncated: false } } }) })
+  const none = await mountWorker(main, {
+    host: mockHost({ results: { 'workspace.readContext': null, 'workspace.list': { workspaces: [], truncated: false } } })
+  })
   try {
     const res = (await none.request('mr.load', {})) as any
     assert.equal(res.ok, false)
@@ -161,7 +176,10 @@ test('mr.workspaces: only Git workspaces, grouped data with their open MR; a foc
   const fx = makeFixtureRepo({ typescript: false })
   const bot = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-bot-'))
   const g = fakeGlab(makeRun(), {
-    'merge_requests?state=opened&per_page=100&page=1': [{ iid: 7, title: 'Shop items', source_branch: fx.branch, target_branch: 'master' }, { iid: 3, title: 'Old', source_branch: fx.branch, target_branch: 'master' }]
+    'merge_requests?state=opened&per_page=100&page=1': [
+      { iid: 7, title: 'Shop items', source_branch: fx.branch, target_branch: 'master' },
+      { iid: 3, title: 'Old', source_branch: fx.branch, target_branch: 'master' }
+    ]
   })
   main.deps.run = g.run
   main.deps.cacheDir = null
@@ -171,7 +189,16 @@ test('mr.workspaces: only Git workspaces, grouped data with their open MR; a foc
       'workspace.readContext': { workspaceId: `bot::${bot}`, branch: '', displayName: 'chat-home', terminals: [] },
       'workspace.list': {
         workspaces: [
-          { id, kind: 'worktree', name: 'fixture', project: 'shop', path: fx.root, branch: fx.branch, hostId: 'local', status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: 5 } },
+          {
+            id,
+            kind: 'worktree',
+            name: 'fixture',
+            project: 'shop',
+            path: fx.root,
+            branch: fx.branch,
+            hostId: 'local',
+            status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: 5 }
+          },
           { id: `bot::${bot}`, kind: 'folder', name: 'chat-home', path: bot, branch: null, hostId: null },
           { id: 'gone::/nope', kind: 'folder', name: 'gone', path: '/nope/does-not-exist', branch: null, hostId: null },
           { id: 'ssh::x', kind: 'worktree', name: 'remote', path: fx.root, branch: fx.branch, hostId: 'ssh:box' }
@@ -183,12 +210,24 @@ test('mr.workspaces: only Git workspaces, grouped data with their open MR; a foc
   const worker = await mountWorker(main, { host })
   try {
     const quick = (await worker.request('mr.workspaces', {})) as any
-    assert.deepEqual(quick.workspaces.map((w: any) => w.id), [id])
+    assert.deepEqual(
+      quick.workspaces.map((w: any) => w.id),
+      [id]
+    )
     assert.equal(quick.workspaces[0].mr, null)
     assert.equal(quick.mrsKnown, false)
     assert.equal(quick.focusedId, null, 'a bot home is never the focused Git workspace')
     const full = (await worker.request('mr.workspaces', { withMrs: true })) as any
-    assert.deepEqual(full.workspaces[0], { id, name: 'fixture', project: 'shop', path: fx.root, branch: fx.branch, lastActivityAt: 5, provider: 'gitlab', mr: { iid: 7, title: 'Shop items', target: 'master' } })
+    assert.deepEqual(full.workspaces[0], {
+      id,
+      name: 'fixture',
+      project: 'shop',
+      path: fx.root,
+      branch: fx.branch,
+      lastActivityAt: 5,
+      provider: 'gitlab',
+      mr: { iid: 7, title: 'Shop items', target: 'master' }
+    })
     assert.equal(full.mrsKnown, true)
     assert.ok(g.calls.every((c) => c[0] === 'api' && !c.includes('-X')))
     assert.deepEqual(worker.refusals, [])

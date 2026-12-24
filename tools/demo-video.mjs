@@ -51,7 +51,13 @@ worker.deps.run = (cmd, args, cwd) => {
   if (endpoint.includes('/draft_notes')) {
     if (method === 'GET') return JSON.stringify(drafts)
     if (method === 'POST' && endpoint.endsWith('/draft_notes')) {
-      const d = { id: nextId++, note: body.note, position: body.position ?? null, discussion_id: body.in_reply_to_discussion_id ?? null, resolve_discussion: !!body.resolve_discussion }
+      const d = {
+        id: nextId++,
+        note: body.note,
+        position: body.position ?? null,
+        discussion_id: body.in_reply_to_discussion_id ?? null,
+        resolve_discussion: !!body.resolve_discussion
+      }
       drafts.push(d)
       return JSON.stringify(d)
     }
@@ -66,9 +72,18 @@ worker.deps.openUrl = () => {}
 worker.deps.orcaCli = { exe: '/fake/orca', run: () => JSON.stringify({ ok: true, result: { opened: true } }) }
 worker.deps.claude = async (_args, stdin) => {
   await new Promise((r) => setTimeout(r, 2500))
-  const asked = /## FILES TO RATE\n([\s\S]*?)\n\n## Diffs/.exec(stdin)[1].split('\n').map((l) => l.replace(/^- /, ''))
+  const asked = /## FILES TO RATE\n([\s\S]*?)\n\n## Diffs/
+    .exec(stdin)[1]
+    .split('\n')
+    .map((l) => l.replace(/^- /, ''))
   const files = asked.map((p) => ({ path: p, ...(DEMO_RISK.files[p] ?? { risk: 'low', findings: [] }) }))
-  return JSON.stringify({ type: 'result', subtype: 'success', is_error: false, total_cost_usd: 0, structured_output: { summary: DEMO_RISK.summary, files } })
+  return JSON.stringify({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    total_cost_usd: 0,
+    structured_output: { summary: DEMO_RISK.summary, files }
+  })
 }
 const handlers = new Map()
 const storage = new Map()
@@ -76,8 +91,24 @@ let page = null
 const wsId = `demo::${demo.root}`
 const botHome = path.join(demoParent, 'chat-home')
 const rows = [
-  { id: wsId, kind: 'worktree', name: 'bookshelf', path: demo.root, branch: DEMO.branch, hostId: 'local', status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: Date.now() - 60000 } },
-  { id: `bot::${botHome}`, kind: 'folder', name: 'chat-home', path: botHome, branch: null, hostId: null, status: { state: 'active', unread: false, terminalCount: 1, lastActivityAt: Date.now() } }
+  {
+    id: wsId,
+    kind: 'worktree',
+    name: 'bookshelf',
+    path: demo.root,
+    branch: DEMO.branch,
+    hostId: 'local',
+    status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: Date.now() - 60000 }
+  },
+  {
+    id: `bot::${botHome}`,
+    kind: 'folder',
+    name: 'chat-home',
+    path: botHome,
+    branch: null,
+    hostId: null,
+    status: { state: 'active', unread: false, terminalCount: 1, lastActivityAt: Date.now() }
+  }
 ]
 worker.default({
   api: { major: 1, minor: 10 },
@@ -88,14 +119,21 @@ worker.default({
   host: {
     call: async (method, params) => {
       if (method === 'workspace.readContext') return { workspaceId: wsId, branch: DEMO.branch, displayName: 'bookshelf', terminals: [] }
-      if (method === 'workspace.list') return { workspaces: rows.map((r) => (params?.includeStatus ? r : { ...r, status: undefined })), truncated: false }
+      if (method === 'workspace.list')
+        return { workspaces: rows.map((r) => (params?.includeStatus ? r : { ...r, status: undefined })), truncated: false }
       if (method === 'editor.open' || method === 'workspace.open') return { opened: true }
       throw Object.assign(new Error(`not in demo: ${method}`), { code: 'unknown_method' })
     }
   },
   commands: { register: () => ({ dispose() {} }) },
   settings: { get: async () => '', set: async () => {}, onDidChange: () => ({ dispose() {} }) },
-  storage: { get: async (k) => storage.get(k) ?? null, set: async (k, v) => void storage.set(k, v), delete: async (k) => void storage.delete(k), keys: async () => [...storage.keys()], onDidChange: () => ({ dispose() {} }) },
+  storage: {
+    get: async (k) => storage.get(k) ?? null,
+    set: async (k, v) => void storage.set(k, v),
+    delete: async (k) => void storage.delete(k),
+    keys: async () => [...storage.keys()],
+    onDidChange: () => ({ dispose() {} })
+  },
   log: () => {}
 })
 
@@ -110,15 +148,47 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const origin = `http://127.0.0.1:${server.address().port}`
 
 const TOKENS = {
-  light: { background: '#ffffff', foreground: '#0a0a0a', card: '#ffffff', 'card-foreground': '#0a0a0a', muted: '#f4f4f5', 'muted-foreground': '#71717a', border: '#e4e4e7', input: '#e4e4e7', ring: '#a1a1aa', primary: '#18181b', 'primary-foreground': '#fafafa', accent: '#f4f4f5', radius: '6px' },
-  dark: { background: '#0a0a0a', foreground: '#fafafa', card: '#141414', 'card-foreground': '#fafafa', muted: '#262626', 'muted-foreground': '#a1a1aa', border: '#2e2e2e', input: '#2e2e2e', ring: '#52525b', primary: '#fafafa', 'primary-foreground': '#18181b', accent: '#262626', radius: '6px' }
+  light: {
+    background: '#ffffff',
+    foreground: '#0a0a0a',
+    card: '#ffffff',
+    'card-foreground': '#0a0a0a',
+    muted: '#f4f4f5',
+    'muted-foreground': '#71717a',
+    border: '#e4e4e7',
+    input: '#e4e4e7',
+    ring: '#a1a1aa',
+    primary: '#18181b',
+    'primary-foreground': '#fafafa',
+    accent: '#f4f4f5',
+    radius: '6px'
+  },
+  dark: {
+    background: '#0a0a0a',
+    foreground: '#fafafa',
+    card: '#141414',
+    'card-foreground': '#fafafa',
+    muted: '#262626',
+    'muted-foreground': '#a1a1aa',
+    border: '#2e2e2e',
+    input: '#2e2e2e',
+    ring: '#52525b',
+    primary: '#fafafa',
+    'primary-foreground': '#18181b',
+    accent: '#262626',
+    radius: '6px'
+  }
 }
 
 const W = 1440
 const H = 900
 const videoTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-video-'))
 const browser = await chromium.launch()
-const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1, recordVideo: { dir: videoTmp, size: { width: W, height: H } } })
+const context = await browser.newContext({
+  viewport: { width: W, height: H },
+  deviceScaleFactor: 1,
+  recordVideo: { dir: videoTmp, size: { width: W, height: H } }
+})
 page = await context.newPage()
 const external = []
 const errors = []
@@ -127,69 +197,98 @@ page.on('pageerror', (e) => errors.push(e.message))
 await page.exposeFunction('__bridge', async (name, input) => {
   const fn = handlers.get(name)
   if (!fn) throw new Error(`unknown_method ${name}`)
-  return JSON.parse(JSON.stringify(await fn(input, { panel: { id: 'p1', surface: 'panel', contributionId: 'spyhop' }, signal: new AbortController().signal })))
+  return JSON.parse(
+    JSON.stringify(
+      await fn(input, { panel: { id: 'p1', surface: 'panel', contributionId: 'spyhop' }, signal: new AbortController().signal })
+    )
+  )
 })
 await page.exposeFunction('__storeGet', async (k) => storage.get(k) ?? null)
 await page.exposeFunction('__storeSet', async (k, v) => void storage.set(k, v))
-await page.addInitScript(({ tokens, ctx }) => {
-  const listeners = {}
-  window.__emit = (e, p) => (listeners[e] ?? []).forEach((f) => f(p))
-  window.__post = (e, p) => (listeners['post:' + e] ?? []).forEach((f) => f(p))
-  window.__setTheme = (mode) => {
-    const root = document.documentElement
-    root.classList.remove('light', 'dark')
-    root.classList.add(mode)
-    for (const [k, v] of Object.entries(tokens[mode])) root.style.setProperty(`--orca-${k}`, v)
-    ;(listeners.theme ?? []).forEach((f) => f({ colorScheme: mode }))
-  }
-  document.addEventListener('DOMContentLoaded', () => {
-    window.__setTheme('light')
-    // a drawn cursor and click ripples (recorded videos have no cursor), and a caption bar
-    const st = document.createElement('style')
-    st.textContent = `#demo-cursor{position:fixed;z-index:2147483647;left:0;top:0;width:22px;height:22px;pointer-events:none;transform:translate(-3px,-2px);transition:none}
+await page.addInitScript(
+  ({ tokens, ctx }) => {
+    const listeners = {}
+    window.__emit = (e, p) => (listeners[e] ?? []).forEach((f) => f(p))
+    window.__post = (e, p) => (listeners['post:' + e] ?? []).forEach((f) => f(p))
+    window.__setTheme = (mode) => {
+      const root = document.documentElement
+      root.classList.remove('light', 'dark')
+      root.classList.add(mode)
+      for (const [k, v] of Object.entries(tokens[mode])) root.style.setProperty(`--orca-${k}`, v)
+      ;(listeners.theme ?? []).forEach((f) => f({ colorScheme: mode }))
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      window.__setTheme('light')
+      // a drawn cursor and click ripples (recorded videos have no cursor), and a caption bar
+      const st = document.createElement('style')
+      st.textContent = `#demo-cursor{position:fixed;z-index:2147483647;left:0;top:0;width:22px;height:22px;pointer-events:none;transform:translate(-3px,-2px);transition:none}
 #demo-cursor svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.45))}
 .demo-ripple{position:fixed;z-index:2147483646;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;border:3px solid #f59e0b;pointer-events:none;animation:demoRipple .6s ease-out forwards}
 @keyframes demoRipple{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
 #demo-caption{position:fixed;z-index:2147483645;left:50%;bottom:28px;transform:translateX(-50%);max-width:900px;padding:10px 18px;border-radius:10px;background:rgba(17,24,39,.88);color:#fff;font:600 17px/1.35 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);pointer-events:none;opacity:0;transition:opacity .35s}
 #demo-caption.on{opacity:1}#demo-caption small{display:block;font-weight:400;font-size:14px;opacity:.85}`
-    document.head.appendChild(st)
-    const c = document.createElement('div')
-    c.id = 'demo-cursor'
-    c.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 2l15 11-7 1 4 8-3 1-4-8-5 5z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>'
-    document.body.appendChild(c)
-    const cap = document.createElement('div')
-    cap.id = 'demo-caption'
-    document.body.appendChild(cap)
-    addEventListener('mousemove', (e) => { c.style.left = e.clientX + 'px'; c.style.top = e.clientY + 'px' }, true)
-    addEventListener('mousedown', (e) => {
-      const r = document.createElement('div')
-      r.className = 'demo-ripple'
-      r.style.left = e.clientX + 'px'
-      r.style.top = e.clientY + 'px'
-      document.body.appendChild(r)
-      setTimeout(() => r.remove(), 700)
-    }, true)
-  })
-  Object.defineProperty(window, 'localStorage', { get() { throw new Error('localStorage used') } })
-  window.orca = {
-    api: { major: 1, minor: 10 },
-    locale: 'en',
-    on(event, fn) {
-      ;(listeners[event] ??= []).push(fn)
-      if (event === 'workspace.changed') setTimeout(() => fn({ context: ctx }), 0)
-      return { dispose() {} }
-    },
-    plugin: {
-      request: (name, input) => window.__bridge(name, input ?? null),
-      on(event, fn) {
-        ;(listeners['post:' + event] ??= []).push(fn)
-        return { dispose() {} }
+      document.head.appendChild(st)
+      const c = document.createElement('div')
+      c.id = 'demo-cursor'
+      c.innerHTML =
+        '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M4 2l15 11-7 1 4 8-3 1-4-8-5 5z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>'
+      document.body.appendChild(c)
+      const cap = document.createElement('div')
+      cap.id = 'demo-caption'
+      document.body.appendChild(cap)
+      addEventListener(
+        'mousemove',
+        (e) => {
+          c.style.left = e.clientX + 'px'
+          c.style.top = e.clientY + 'px'
+        },
+        true
+      )
+      addEventListener(
+        'mousedown',
+        (e) => {
+          const r = document.createElement('div')
+          r.className = 'demo-ripple'
+          r.style.left = e.clientX + 'px'
+          r.style.top = e.clientY + 'px'
+          document.body.appendChild(r)
+          setTimeout(() => r.remove(), 700)
+        },
+        true
+      )
+    })
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new Error('localStorage used')
       }
-    },
-    storage: { get: (k) => window.__storeGet(k), set: (k, v) => window.__storeSet(k, v), delete: async () => {}, keys: async () => [], onDidChange: () => ({ dispose() {} }) },
-    shell: { openExternal: async () => ({ opened: false, reason: 'cancelled' }) }
-  }
-}, { tokens: TOKENS, ctx: { workspaceId: wsId, branch: DEMO.branch, displayName: 'bookshelf', terminals: [] } })
+    })
+    window.orca = {
+      api: { major: 1, minor: 10 },
+      locale: 'en',
+      on(event, fn) {
+        ;(listeners[event] ??= []).push(fn)
+        if (event === 'workspace.changed') setTimeout(() => fn({ context: ctx }), 0)
+        return { dispose() {} }
+      },
+      plugin: {
+        request: (name, input) => window.__bridge(name, input ?? null),
+        on(event, fn) {
+          ;(listeners['post:' + event] ??= []).push(fn)
+          return { dispose() {} }
+        }
+      },
+      storage: {
+        get: (k) => window.__storeGet(k),
+        set: (k, v) => window.__storeSet(k, v),
+        delete: async () => {},
+        keys: async () => [],
+        onDidChange: () => ({ dispose() {} })
+      },
+      shell: { openExternal: async () => ({ opened: false, reason: 'cancelled' }) }
+    }
+  },
+  { tokens: TOKENS, ctx: { workspaceId: wsId, branch: DEMO.branch, displayName: 'bookshelf', terminals: [] } }
+)
 
 // ---------- helpers: paced like a person ----------
 const wait = (ms) => page.waitForTimeout(ms)
@@ -216,11 +315,14 @@ async function click(sel, { pause = 700, ms = 650 } = {}) {
   await wait(pause)
 }
 async function caption(title, sub = '') {
-  await page.evaluate(([t, s]) => {
-    const c = document.getElementById('demo-caption')
-    c.innerHTML = `${t}${s ? `<small>${s}</small>` : ''}`
-    c.classList.add('on')
-  }, [title, sub])
+  await page.evaluate(
+    ([t, s]) => {
+      const c = document.getElementById('demo-caption')
+      c.innerHTML = `${t}${s ? `<small>${s}</small>` : ''}`
+      c.classList.add('on')
+    },
+    [title, sub]
+  )
   await wait(1400)
 }
 const hideCaption = () => page.evaluate(() => document.getElementById('demo-caption').classList.remove('on'))
@@ -284,7 +386,10 @@ await click('#modalOk', { pause: 400 })
 await page.waitForFunction(() => window.__spyhop.S.risk, null, { timeout: 60000 })
 await wait(600)
 await click('#fit', { pause: 2000 })
-await caption('One box per finding, on its lines', 'Risk, Why and Check, with a confidence; the high and medium files are outlined on the map')
+await caption(
+  'One box per finding, on its lines',
+  'Risk, Why and Check, with a confidence; the high and medium files are outlined on the map'
+)
 const storeId = await S(() => window.__spyhop.S.m.files.find((f) => f.path.endsWith('reading-list.store.ts')).id)
 await click(`#gNodes g.node[data-id="${storeId}"]`, { pause: 900 })
 await S(() => document.querySelector('#pBody .finding')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
@@ -331,15 +436,77 @@ const webm = await video.path()
 // ---------- mp4 (H.264) and a GIF preview ----------
 const mp4 = path.join(outDir, 'spyhop-demo.mp4')
 const gif = path.join(outDir, 'spyhop-demo.gif')
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', webm, '-c:v', 'libx264', '-preset', 'slow', '-crf', opt('crf', '30'), '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-an', mp4])
+execFileSync('ffmpeg', [
+  '-y',
+  '-loglevel',
+  'error',
+  '-i',
+  webm,
+  '-c:v',
+  'libx264',
+  '-preset',
+  'slow',
+  '-crf',
+  opt('crf', '30'),
+  '-pix_fmt',
+  'yuv420p',
+  '-movflags',
+  '+faststart',
+  '-an',
+  mp4
+])
 const from = opt('gif-from', '38')
 const len = opt('gif-length', '22')
 const palette = path.join(videoTmp, 'palette.png')
 const vf = `fps=10,scale=${opt('gif-width', '760')}:-1:flags=lanczos`
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', from, '-t', len, '-i', webm, '-vf', `${vf},palettegen=max_colors=128:stats_mode=diff`, palette])
-execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', from, '-t', len, '-i', webm, '-i', palette, '-lavfi', `${vf}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`, gif])
+execFileSync('ffmpeg', [
+  '-y',
+  '-loglevel',
+  'error',
+  '-ss',
+  from,
+  '-t',
+  len,
+  '-i',
+  webm,
+  '-vf',
+  `${vf},palettegen=max_colors=128:stats_mode=diff`,
+  palette
+])
+execFileSync('ffmpeg', [
+  '-y',
+  '-loglevel',
+  'error',
+  '-ss',
+  from,
+  '-t',
+  len,
+  '-i',
+  webm,
+  '-i',
+  palette,
+  '-lavfi',
+  `${vf}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`,
+  gif
+])
 fs.copyFileSync(webm, path.join(videoTmp, 'raw.webm'))
 const size = (p) => `${(fs.statSync(p).size / 1024 / 1024).toFixed(2)} MB`
-console.log(JSON.stringify({ seconds, mp4, mp4Size: size(mp4), gif, gifSize: size(gif), raw: path.join(videoTmp, 'raw.webm'), errors, external, localPathsOnPage: /\/Users\//.test(visibleText) }, null, 1))
+console.log(
+  JSON.stringify(
+    {
+      seconds,
+      mp4,
+      mp4Size: size(mp4),
+      gif,
+      gifSize: size(gif),
+      raw: path.join(videoTmp, 'raw.webm'),
+      errors,
+      external,
+      localPathsOnPage: /\/Users\//.test(visibleText)
+    },
+    null,
+    1
+  )
+)
 fs.rmSync(demoParent, { recursive: true, force: true })
 process.exit(errors.length || external.length ? 1 : 0)

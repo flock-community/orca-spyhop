@@ -13,14 +13,38 @@ const sh = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't',
+      GIT_AUTHOR_EMAIL: 't@example.invalid',
+      GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@example.invalid',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
   }).trim()
 
 export const FLOW_BASE: Record<string, string> = {
   'package.json': '{ "name": "orders", "private": true }\n',
-  'tsconfig.json': JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', experimentalDecorators: true, skipLibCheck: true, types: [] } }, null, 2) + '\n',
+  'tsconfig.json':
+    JSON.stringify(
+      {
+        compilerOptions: {
+          strict: true,
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          experimentalDecorators: true,
+          skipLibCheck: true,
+          types: []
+        }
+      },
+      null,
+      2
+    ) + '\n',
   'apps/orders-api/project.json': '{ "name": "orders-api" }\n',
-  'apps/orders-api/tsconfig.app.json': JSON.stringify({ extends: '../../tsconfig.json', include: ['src/**/*.ts'], exclude: ['src/**/*.spec.ts'] }, null, 2) + '\n',
+  'apps/orders-api/tsconfig.app.json':
+    JSON.stringify({ extends: '../../tsconfig.json', include: ['src/**/*.ts'], exclude: ['src/**/*.spec.ts'] }, null, 2) + '\n',
   'apps/orders-api/tsconfig.spec.json': JSON.stringify({ extends: '../../tsconfig.json', include: ['src/**/*.spec.ts'] }, null, 2) + '\n',
   'apps/orders-api/src/di/inject.ts': L(
     'type Ctor = new (...a: any[]) => any',
@@ -118,10 +142,15 @@ export const FLOW_BASE: Record<string, string> = {
     '  return []',
     '}'
   ),
-  'apps/orders-api/src/infra/orders.stack.ts': L("import { handler } from '../handlers/get-order.handler'", 'export function ordersStack() {', '  return { entry: handler }', '}'),
+  'apps/orders-api/src/infra/orders.stack.ts': L(
+    "import { handler } from '../handlers/get-order.handler'",
+    'export function ordersStack() {',
+    '  return { entry: handler }',
+    '}'
+  ),
   'apps/orders-api/src/services/order.service.spec.ts': L(
     "import { OrderService } from './order.service'",
-    "declare const it: (name: string, fn: () => void) => void",
+    'declare const it: (name: string, fn: () => void) => void',
     "it('finds an order', () => {",
     "  new OrderService({ byId: (id: string) => ({ id, total: 1 }) }, { quote: () => 1 } as never).find('1', { send: () => {} })",
     '})'
@@ -191,5 +220,12 @@ export function makeFlowRepo() {
   fs.writeFileSync(path.join(nm, 'acme-pricing', 'index.d.ts'), PRICING_DTS)
   const tsDir = findTypescriptDir()
   if (tsDir) fs.symlinkSync(tsDir, path.join(nm, 'typescript'), 'dir')
-  return { root, base, head, branch: 'feat/discount', git: (...a: string[]) => sh(root, ...a), dispose: () => fs.rmSync(root, { recursive: true, force: true }) }
+  return {
+    root,
+    base,
+    head,
+    branch: 'feat/discount',
+    git: (...a: string[]) => sh(root, ...a),
+    dispose: () => fs.rmSync(root, { recursive: true, force: true })
+  }
 }

@@ -15,20 +15,37 @@ test('fetch command: remote-tracking refspecs only, no tags, no FETCH_HEAD, a ti
   const ok = (_c: string, args: string[], _cwd: string, opts?: { timeoutMs?: number }) => (calls.push({ args, opts }), '')
   const r = F.fetchRefs(ok, '/r', 'origin', { branches: ['feat/x', 'master', 'feat/x'] }, 5000)
   assert.equal(r.ok, true)
-  assert.deepEqual(calls[0].args, ['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--quiet', 'origin', '+refs/heads/feat/x:refs/remotes/origin/feat/x', '+refs/heads/master:refs/remotes/origin/master'])
+  assert.deepEqual(calls[0].args, [
+    'fetch',
+    '--no-tags',
+    '--no-write-fetch-head',
+    '--no-recurse-submodules',
+    '--quiet',
+    'origin',
+    '+refs/heads/feat/x:refs/remotes/origin/feat/x',
+    '+refs/heads/master:refs/remotes/origin/master'
+  ])
   assert.deepEqual(calls[0].opts, { timeoutMs: 5000 })
-  assert.ok(calls[0].args.every((a) => !a.startsWith('refs/heads/') && !/:refs\/heads\//.test(a)), 'never writes a local branch')
+  assert.ok(
+    calls[0].args.every((a) => !a.startsWith('refs/heads/') && !/:refs\/heads\//.test(a)),
+    'never writes a local branch'
+  )
   // a fork MR: the target branch plus GitLab's merge-request ref
   calls.length = 0
   F.fetchForMr(ok, '/r', 'origin', { iid: 7, source_branch: 'x', target_branch: 'master', source_project_id: 9, target_project_id: 1 }, [])
-  assert.deepEqual(calls[0].args.slice(6), ['+refs/heads/master:refs/remotes/origin/master', '+refs/merge-requests/7/head:refs/remotes/origin/merge-requests/7'])
+  assert.deepEqual(calls[0].args.slice(6), [
+    '+refs/heads/master:refs/remotes/origin/master',
+    '+refs/merge-requests/7/head:refs/remotes/origin/merge-requests/7'
+  ])
   // unsafe names are not passed on
   calls.length = 0
   assert.equal(F.fetchRefs(ok, '/r', 'origin', { branches: ['--upload-pack=x', 'a..b', 'ok'] }).refs.length, 1)
   assert.equal(F.fetchRefs(ok, '/r', '-o', { branches: ['ok'] }).skipped, true)
   // offline / auth / timeout: ok false with a short reason
   const fail = () => {
-    throw Object.assign(new Error('git fetch failed'), { stderr: "ssh: Could not resolve hostname gitlab.example.invalid\nfatal: Could not read from remote repository." })
+    throw Object.assign(new Error('git fetch failed'), {
+      stderr: 'ssh: Could not resolve hostname gitlab.example.invalid\nfatal: Could not read from remote repository.'
+    })
   }
   const bad = F.fetchRefs(fail, '/r', 'origin', { branches: ['master'] })
   assert.deepEqual([bad.ok, bad.error], [false, 'ssh: Could not resolve hostname gitlab.example.invalid'])
@@ -44,7 +61,15 @@ test('fetch command: remote-tracking refspecs only, no tags, no FETCH_HEAD, a ti
 })
 
 // ---------- a real origin (bare repo in a temp folder) and a clone that falls behind ----------
-const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+const env = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 't',
+  GIT_AUTHOR_EMAIL: 't@example.invalid',
+  GIT_COMMITTER_NAME: 't',
+  GIT_COMMITTER_EMAIL: 't@example.invalid',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1'
+}
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', env }).trim()
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-fetch-'))
@@ -74,7 +99,13 @@ function setup() {
   const base = sh(dev, 'rev-parse', 'master')
   return { dir, origin, clone, dev, head, base, done: () => fs.rmSync(dir, { recursive: true, force: true }) }
 }
-const state = (cwd: string) => ({ head: sh(cwd, 'rev-parse', 'HEAD'), branch: sh(cwd, 'branch', '--show-current'), status: sh(cwd, 'status', '--porcelain'), heads: sh(cwd, 'for-each-ref', 'refs/heads', 'refs/tags'), fetchHead: fs.existsSync(path.join(cwd, '.git', 'FETCH_HEAD')) })
+const state = (cwd: string) => ({
+  head: sh(cwd, 'rev-parse', 'HEAD'),
+  branch: sh(cwd, 'branch', '--show-current'),
+  status: sh(cwd, 'status', '--porcelain'),
+  heads: sh(cwd, 'for-each-ref', 'refs/heads', 'refs/tags'),
+  fetchHead: fs.existsSync(path.join(cwd, '.git', 'FETCH_HEAD'))
+})
 
 test('fetch ok: only remote-tracking refs move; behind / clean checkout can fast-forward; dirty cannot', () => {
   const x = setup()
@@ -122,7 +153,19 @@ test('resolveTarget fetches first: a new MR head loads; offline falls back with 
   const x = setup()
   try {
     const real = makeRun()
-    const mr = (iid = 7) => ({ iid, title: 'T', web_url: 'u', source_branch: 'feat/x', target_branch: 'master', state: 'opened', project_id: 1, source_project_id: 1, target_project_id: 1, sha: x.head, diff_refs: { base_sha: x.base, head_sha: x.head, start_sha: x.base } })
+    const mr = (iid = 7) => ({
+      iid,
+      title: 'T',
+      web_url: 'u',
+      source_branch: 'feat/x',
+      target_branch: 'master',
+      state: 'opened',
+      project_id: 1,
+      source_project_id: 1,
+      target_project_id: 1,
+      sha: x.head,
+      diff_refs: { base_sha: x.base, head_sha: x.head, start_sha: x.base }
+    })
     // the clone's origin is a folder; gitlabRemote needs a host, so point a "gitlab" remote at the same folder for the lookup
     sh(x.clone, 'remote', 'set-url', 'origin', `file://${x.origin}`)
     const glab = (args: string[]) => {
@@ -133,7 +176,8 @@ test('resolveTarget fetches first: a new MR head loads; offline falls back with 
     }
     const remote = { name: 'origin', url: `file://${x.origin}`, host: 'gitlab.example.invalid', projectPath: 'g/p' }
     const stages: string[] = []
-    const run = (cmd: string, args: string[], cwd: string, o?: { timeoutMs?: number }) => (cmd === 'glab' ? glab(args) : real(cmd, args, cwd, o))
+    const run = (cmd: string, args: string[], cwd: string, o?: { timeoutMs?: number }) =>
+      cmd === 'glab' ? glab(args) : real(cmd, args, cwd, o)
     const repo = resolveRepo(x.clone, run)
     const t = resolveTarget({ mode: 'auto' }, repo, remote, run, { fetch: true, timeoutMs: 20000, onStage: (s) => stages.push(s) })
     assert.equal(t.mode, 'mr')
@@ -145,11 +189,16 @@ test('resolveTarget fetches first: a new MR head loads; offline falls back with 
     sh(x.clone, 'remote', 'set-url', 'origin', path.join(x.dir, 'gone.git'))
     const off = resolveTarget({ mode: 'auto' }, resolveRepo(x.clone, run), remote, run, { fetch: true, timeoutMs: 20000 })
     assert.equal(off.fetch?.ok, false)
-    assert.ok(off.notes.some((n) => /Could not fetch from origin .*showing what this clone already has/.test(n)), off.notes.join(' | '))
+    assert.ok(
+      off.notes.some((n) => /Could not fetch from origin .*showing what this clone already has/.test(n)),
+      off.notes.join(' | ')
+    )
     // offline and a head this clone never saw: missing_commits names the fetch failure
     const ghost = 'f'.repeat(40)
     const run2 = (cmd: string, args: string[], cwd: string, o?: { timeoutMs?: number }) =>
-      cmd === 'glab' ? JSON.stringify({ ...mr(), diff_refs: { base_sha: x.base, head_sha: ghost, start_sha: x.base } }) : real(cmd, args, cwd, o)
+      cmd === 'glab'
+        ? JSON.stringify({ ...mr(), diff_refs: { base_sha: x.base, head_sha: ghost, start_sha: x.base } })
+        : real(cmd, args, cwd, o)
     try {
       resolveTarget({ mode: 'mr', mr: 7 }, resolveRepo(x.clone, run2), remote, run2, { fetch: true, timeoutMs: 20000 })
       assert.fail('expected missing_commits')
@@ -161,7 +210,13 @@ test('resolveTarget fetches first: a new MR head loads; offline falls back with 
     assert.equal(resolveTarget({ mode: 'auto' }, resolveRepo(x.clone, run), remote, run).fetch, undefined)
     // branch mode fetches the base ref
     sh(x.clone, 'remote', 'set-url', 'origin', `file://${x.origin}`)
-    const b = resolveTarget({ mode: 'branch', baseRef: 'origin/master' }, resolveRepo(x.clone, run), gitlabRemote(x.clone, run) ?? remote, run, { fetch: true })
+    const b = resolveTarget(
+      { mode: 'branch', baseRef: 'origin/master' },
+      resolveRepo(x.clone, run),
+      gitlabRemote(x.clone, run) ?? remote,
+      run,
+      { fetch: true }
+    )
     assert.equal(b.mode, 'branch')
     assert.deepEqual([b.fetch?.ok, b.fetch?.what], [true, 'origin/master'])
   } finally {
@@ -171,8 +226,14 @@ test('resolveTarget fetches first: a new MR head loads; offline falls back with 
 
 test('panel notes: behind with or without update, ahead, fetch line', async () => {
   const V = await import('../src/view/logic.js')
-  assert.match(V.checkoutNoteHtml({ behind: 3, ahead: 0, canUpdate: true, why: null }), /behind the MR head \(3 commits\).*id="updateCheckout"/)
-  assert.match(V.checkoutNoteHtml({ behind: 1, ahead: 0, canUpdate: false, why: 'the checkout has uncommitted changes' }), /\(1 commit\)\. <span class="hint">Cannot update here: the checkout has uncommitted changes/)
+  assert.match(
+    V.checkoutNoteHtml({ behind: 3, ahead: 0, canUpdate: true, why: null }),
+    /behind the MR head \(3 commits\).*id="updateCheckout"/
+  )
+  assert.match(
+    V.checkoutNoteHtml({ behind: 1, ahead: 0, canUpdate: false, why: 'the checkout has uncommitted changes' }),
+    /\(1 commit\)\. <span class="hint">Cannot update here: the checkout has uncommitted changes/
+  )
   assert.match(V.checkoutNoteHtml({ behind: 0, ahead: 2, canUpdate: false, why: 'up to date' }), /2 local commits/)
   assert.equal(V.checkoutNoteHtml(null), '')
   assert.match(V.fetchText({ ok: true, ms: 1234, what: 'feat/x, master', refs: [] }), /fetched feat\/x, master in 1\.2 s/)

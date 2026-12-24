@@ -39,7 +39,15 @@ export type RiskSettings = {
   maxBudgetUsd: number
   claudePath: string | null
 }
-export const DEFAULT_RISK_SETTINGS: RiskSettings = { model: 'claude-sonnet-5-5', effort: '', chunkChars: 120_000, maxChars: 400_000, timeoutSec: 300, maxBudgetUsd: 0, claudePath: null }
+export const DEFAULT_RISK_SETTINGS: RiskSettings = {
+  model: 'claude-sonnet-5-5',
+  effort: '',
+  chunkChars: 120_000,
+  maxChars: 400_000,
+  timeoutSec: 300,
+  maxBudgetUsd: 0,
+  claudePath: null
+}
 
 export type RiskResult = {
   version: number
@@ -72,9 +80,26 @@ const PER_FILE_MAX = 40_000
 /** A file's part of the prompt: header, column, symbols, imports, then the numbered diff. */
 export function fileText(m: ReviewModel, f: ModelFile, catLabel: Record<string, string>): string {
   const head = [`### FILE ${f.path}`]
-  head.push(`status: ${f.status}${f.oldPath && f.oldPath !== f.path ? ` (from ${f.oldPath})` : ''} · column: ${catLabel[f.category] ?? f.category} · project: ${f.project} · +${f.add} -${f.del}${f.test ? ' · test' : ''}`)
+  head.push(
+    `status: ${f.status}${f.oldPath && f.oldPath !== f.path ? ` (from ${f.oldPath})` : ''} · column: ${catLabel[f.category] ?? f.category} · project: ${f.project} · +${f.add} -${f.del}${f.test ? ' · test' : ''}`
+  )
   const syms = (f.symbols ?? []).filter((s) => s.status !== 'unchanged')
-  if (syms.length) head.push(`symbols: ${syms.map((s) => `${s.status} ${s.kind} ${s.name}${s.members?.some((x) => x.status !== 'unchanged') ? ` (members: ${s.members.filter((x) => x.status !== 'unchanged').map((x) => `${x.status} ${x.name}`).join(', ')})` : ''}`).join('; ')}`)
+  if (syms.length)
+    head.push(
+      `symbols: ${syms
+        .map(
+          (s) =>
+            `${s.status} ${s.kind} ${s.name}${
+              s.members?.some((x) => x.status !== 'unchanged')
+                ? ` (members: ${s.members
+                    .filter((x) => x.status !== 'unchanged')
+                    .map((x) => `${x.status} ${x.name}`)
+                    .join(', ')})`
+                : ''
+            }`
+        )
+        .join('; ')}`
+    )
   const out = m.edges.filter((e) => e.from === f.id).map((e) => e.to.replace(/^ext:/, ''))
   const inc = m.edges.filter((e) => e.to === f.id).map((e) => e.from)
   if (out.length) head.push(`imports: ${out.slice(0, 20).join(', ')}`)
@@ -116,7 +141,8 @@ export function planChunks(m: ReviewModel, s: Pick<RiskSettings, 'chunkChars' | 
   let total = 0
   const kept = new Set<ChunkFile>()
   for (const c of keepOrder) {
-    if (total + c.text.length > s.maxChars) skipped.push({ path: c.file.path, why: `over the ${s.maxChars.toLocaleString('en')}-character limit` })
+    if (total + c.text.length > s.maxChars)
+      skipped.push({ path: c.file.path, why: `over the ${s.maxChars.toLocaleString('en')}-character limit` })
     else {
       kept.add(c)
       total += c.text.length
@@ -125,7 +151,12 @@ export function planChunks(m: ReviewModel, s: Pick<RiskSettings, 'chunkChars' | 
   // column order of the layout, then review order inside a column
   const colIndex = new Map<string, number>()
   m.layoutColumns.forEach(([id], i) => colIndex.set(id, i))
-  const sorted = cands.filter((c) => kept.has(c)).sort((a, b) => (colIndex.get(a.file.category) ?? 99) - (colIndex.get(b.file.category) ?? 99) || (a.file.order || 1e9) - (b.file.order || 1e9))
+  const sorted = cands
+    .filter((c) => kept.has(c))
+    .sort(
+      (a, b) =>
+        (colIndex.get(a.file.category) ?? 99) - (colIndex.get(b.file.category) ?? 99) || (a.file.order || 1e9) - (b.file.order || 1e9)
+    )
   const chunks: ChunkFile[][] = []
   let cur: ChunkFile[] = []
   let curLen = 0
@@ -187,7 +218,12 @@ export const RISK_SCHEMA = {
                 lines: {
                   anyOf: [
                     { type: 'null' },
-                    { type: 'object', additionalProperties: false, required: ['start', 'end', 'side'], properties: { start: { type: 'integer' }, end: { type: 'integer' }, side: { type: 'string', enum: ['new', 'old'] } } }
+                    {
+                      type: 'object',
+                      additionalProperties: false,
+                      required: ['start', 'end', 'side'],
+                      properties: { start: { type: 'integer' }, end: { type: 'integer' }, side: { type: 'string', enum: ['new', 'old'] } }
+                    }
                   ]
                 },
                 title: { type: 'string' },
@@ -213,7 +249,14 @@ export function chunkPrompt(m: ReviewModel, mr: MrText, chunk: ChunkFile[], inde
     `# Merge request: ${mr.title}`,
     `## Description\n${desc}`,
     `## Size\n${m.totals.files} files, +${m.totals.add} -${m.totals.del}. This is part ${index + 1} of ${count}.`,
-    others.length ? `## Other changed files (context only, not to rate)\n${others.slice(0, 200).map((f) => `- ${f.path} (${catLabel[f.category] ?? f.category}, ${f.status})`).join('\n')}${plan.skipped.length ? `\n(${plan.skipped.length} files are not analysed: lockfiles, generated or over the size limit.)` : ''}` : '',
+    others.length
+      ? `## Other changed files (context only, not to rate)\n${others
+          .slice(0, 200)
+          .map((f) => `- ${f.path} (${catLabel[f.category] ?? f.category}, ${f.status})`)
+          .join(
+            '\n'
+          )}${plan.skipped.length ? `\n(${plan.skipped.length} files are not analysed: lockfiles, generated or over the size limit.)` : ''}`
+      : '',
     `## FILES TO RATE\n${chunk.map((c) => `- ${c.file.path}`).join('\n')}`,
     `## Diffs\n${chunk.map((c) => c.text).join('\n')}`
   ]
@@ -226,7 +269,14 @@ export function chunkPrompt(m: ReviewModel, mr: MrText, chunk: ChunkFile[], inde
 export type ChunkAnswer = { summary: string; files: FileRisk[] }
 
 /** Checks the shape; keeps only files that were asked for. Throws a short reason on bad output. */
-const words = (t: string) => new Set(t.toLowerCase().replace(/[^a-z0-9_ ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2))
+const words = (t: string) =>
+  new Set(
+    t
+      .toLowerCase()
+      .replace(/[^a-z0-9_ ]+/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2)
+  )
 /** Near-identical texts: most of their words shared (Jaccard). */
 export function similar(a: string, b: string, threshold = 0.7) {
   const A = words(a)
@@ -241,13 +291,16 @@ const RANK: Record<string, number> = { high: 0, medium: 1, low: 2 }
 export function dedupeFindings(list: Finding[]): Finding[] {
   const out: Finding[] = []
   for (const f of list) {
-    const same = out.find((o) => similar(`${o.title} ${o.risk}`, `${f.title} ${f.risk}`) && (!o.lines || !f.lines || o.lines.side === f.lines.side))
+    const same = out.find(
+      (o) => similar(`${o.title} ${o.risk}`, `${f.title} ${f.risk}`) && (!o.lines || !f.lines || o.lines.side === f.lines.side)
+    )
     if (!same) {
       out.push({ ...f })
       continue
     }
     if (RANK[f.severity] < RANK[same.severity]) same.severity = f.severity
-    if (same.lines && f.lines) same.lines = { side: same.lines.side, start: Math.min(same.lines.start, f.lines.start), end: Math.max(same.lines.end, f.lines.end) }
+    if (same.lines && f.lines)
+      same.lines = { side: same.lines.side, start: Math.min(same.lines.start, f.lines.start), end: Math.max(same.lines.end, f.lines.end) }
     else same.lines = same.lines ?? f.lines
   }
   return out.sort((a, b) => RANK[a.severity] - RANK[b.severity])
@@ -306,7 +359,8 @@ export function parseClaudeOutput(stdout: string): { answer: unknown; costUsd: n
   } catch {
     throw new Error('claude did not print JSON')
   }
-  if (outer.is_error || (outer.subtype && outer.subtype !== 'success')) throw new Error(`claude: ${String(outer.result ?? outer.subtype ?? 'error').slice(0, 300)}`)
+  if (outer.is_error || (outer.subtype && outer.subtype !== 'success'))
+    throw new Error(`claude: ${String(outer.result ?? outer.subtype ?? 'error').slice(0, 300)}`)
   const cost = typeof outer.total_cost_usd === 'number' ? outer.total_cost_usd : null
   if (outer.structured_output && typeof outer.structured_output === 'object') return { answer: outer.structured_output, costUsd: cost }
   const text = String(outer.result ?? '')
@@ -326,17 +380,24 @@ export type ClaudeRunner = (args: string[], stdin: string, opts: { signal: Abort
 export function claudeArgs(s: RiskSettings): string[] {
   const args = [
     '-p',
-    '--output-format', 'json',
-    '--model', s.model,
+    '--output-format',
+    'json',
+    '--model',
+    s.model,
     // no tools at all: it only reads what we send
-    '--tools', '',
+    '--tools',
+    '',
     '--strict-mcp-config',
-    '--setting-sources', '',
+    '--setting-sources',
+    '',
     '--disable-slash-commands',
     '--no-session-persistence',
-    '--max-turns', '3',
-    '--system-prompt', SYSTEM_PROMPT,
-    '--json-schema', JSON.stringify(RISK_SCHEMA)
+    '--max-turns',
+    '3',
+    '--system-prompt',
+    SYSTEM_PROMPT,
+    '--json-schema',
+    JSON.stringify(RISK_SCHEMA)
   ]
   if (s.effort) args.push('--effort', s.effort)
   if (s.maxBudgetUsd > 0) args.push('--max-budget-usd', String(s.maxBudgetUsd))
@@ -346,12 +407,27 @@ export function claudeArgs(s: RiskSettings): string[] {
 export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
   return (args, stdin, { signal, timeoutMs }) =>
     new Promise((resolve, reject) => {
-      const exe = claudePath ?? findBinary('claude', null) ?? (fs.existsSync(path.join(os.homedir(), '.claude', 'local', 'claude')) ? path.join(os.homedir(), '.claude', 'local', 'claude') : null)
-      if (!exe) return reject(new ReviewError('claude_missing', 'Could not find the `claude` command (Claude Code).', 'Install Claude Code and log in (`claude` once in a terminal), or set its path in the plugin settings.'))
+      const exe =
+        claudePath ??
+        findBinary('claude', null) ??
+        (fs.existsSync(path.join(os.homedir(), '.claude', 'local', 'claude'))
+          ? path.join(os.homedir(), '.claude', 'local', 'claude')
+          : null)
+      if (!exe)
+        return reject(
+          new ReviewError(
+            'claude_missing',
+            'Could not find the `claude` command (Claude Code).',
+            'Install Claude Code and log in (`claude` once in a terminal), or set its path in the plugin settings.'
+          )
+        )
       if (signal.aborted) return reject(new ReviewError('cancelled', 'Cancelled.'))
       // An empty folder as cwd: no project CLAUDE.md or settings get pulled in.
       const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-claude-'))
-      const env: Record<string, string | undefined> = { ...process.env, PATH: [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(path.delimiter) }
+      const env: Record<string, string | undefined> = {
+        ...process.env,
+        PATH: [process.env.PATH, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(path.delimiter)
+      }
       delete env.CLAUDECODE
       delete env.CLAUDE_CODE_ENTRYPOINT
       const child = spawn(exe, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -380,7 +456,15 @@ export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
       }
       const timer = setTimeout(() => {
         kill()
-        finish(() => reject(new ReviewError('timeout', `claude did not answer within ${Math.round(timeoutMs / 1000)} s.`, 'Raise the time limit in the plugin settings, or lower the chunk size.')))
+        finish(() =>
+          reject(
+            new ReviewError(
+              'timeout',
+              `claude did not answer within ${Math.round(timeoutMs / 1000)} s.`,
+              'Raise the time limit in the plugin settings, or lower the chunk size.'
+            )
+          )
+        )
       }, timeoutMs)
       signal.addEventListener('abort', onAbort)
       child.stdout.on('data', (d) => (out += d))
@@ -388,7 +472,16 @@ export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
       child.on('error', (e) => finish(() => reject(new ReviewError('claude_failed', `Could not start claude: ${e.message}`))))
       child.on('close', (code) => {
         if (code === 0 || out.trim().startsWith('{')) finish(() => resolve(out))
-        else finish(() => reject(new ReviewError('claude_failed', `claude exited with ${code}: ${(err || out).trim().slice(0, 400)}`, /log ?in|auth/i.test(err) ? 'Run `claude` once in a terminal and log in.' : undefined)))
+        else
+          finish(() =>
+            reject(
+              new ReviewError(
+                'claude_failed',
+                `claude exited with ${code}: ${(err || out).trim().slice(0, 400)}`,
+                /log ?in|auth/i.test(err) ? 'Run `claude` once in a terminal and log in.' : undefined
+              )
+            )
+          )
       })
       child.stdin.on('error', () => {})
       child.stdin.end(stdin)
@@ -429,7 +522,10 @@ export async function analyse(opts: {
     let lastErr = ''
     for (let attempt = 0; attempt < 2; attempt++) {
       if (opts.signal.aborted) throw new ReviewError('cancelled', 'Cancelled.')
-      const text = attempt === 0 ? prompt : `${prompt}\n\nYour previous answer was invalid (${lastErr}). Answer again with only the JSON the schema asks for, rating every file under FILES TO RATE.`
+      const text =
+        attempt === 0
+          ? prompt
+          : `${prompt}\n\nYour previous answer was invalid (${lastErr}). Answer again with only the JSON the schema asks for, rating every file under FILES TO RATE.`
       try {
         const stdout = await opts.runner(args, text, { signal: opts.signal, timeoutMs })
         const parsed = parseClaudeOutput(stdout)
@@ -468,7 +564,10 @@ export async function analyse(opts: {
   const summaries = answers.filter(Boolean).map((a) => a!.summary)
   if (!summaries.length && failed.length) {
     const f = failed[0]
-    throw new ReviewError(f.code === 'bad_output' ? 'claude_bad_output' : f.code ?? 'claude_failed', f.code === 'bad_output' ? `Claude gave no usable answer twice: ${f.error}` : f.error)
+    throw new ReviewError(
+      f.code === 'bad_output' ? 'claude_bad_output' : (f.code ?? 'claude_failed'),
+      f.code === 'bad_output' ? `Claude gave no usable answer twice: ${f.error}` : f.error
+    )
   }
   return {
     version: PROMPT_VERSION,
@@ -479,7 +578,7 @@ export async function analyse(opts: {
     base: m.refs.base,
     ranAt: new Date().toISOString(),
     ms: Date.now() - t0,
-    summary: summaries.length > 1 ? summaries.map((x, i) => `Part ${i + 1}: ${x}`).join('\n\n') : summaries[0] ?? '',
+    summary: summaries.length > 1 ? summaries.map((x, i) => `Part ${i + 1}: ${x}`).join('\n\n') : (summaries[0] ?? ''),
     files,
     skipped: plan.skipped,
     failed,
@@ -491,7 +590,17 @@ export async function analyse(opts: {
 // ---------- cache on disk ----------
 
 export function riskKey(project: string, m: ReviewModel, s: RiskSettings, version = PROMPT_VERSION) {
-  return [project, m.mr?.iid ?? 'branch', m.refs.base, m.refs.head, s.model, s.effort || 'default', s.chunkChars, s.maxChars, `p${version}`].join('|')
+  return [
+    project,
+    m.mr?.iid ?? 'branch',
+    m.refs.base,
+    m.refs.head,
+    s.model,
+    s.effort || 'default',
+    s.chunkChars,
+    s.maxChars,
+    `p${version}`
+  ].join('|')
 }
 
 export class RiskCache {
@@ -525,7 +634,8 @@ export class RiskCache {
 }
 
 export function riskSettingsFrom(all: Record<string, unknown>): RiskSettings {
-  const num = (v: unknown, d: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d)
+  const num = (v: unknown, d: number, min: number, max: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
   const D = DEFAULT_RISK_SETTINGS
   return {

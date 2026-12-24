@@ -55,7 +55,10 @@ test('layout, filters, collapse and edges on the fixture model', () => {
   assert.equal(collapsed.pos.has(item.id), false)
   assert.equal(collapsed.anchors.get(item.id)?.id, 'g:models')
   const edges = V.edgePaths(m, collapsed, filt)
-  assert.ok(edges.some((e: any) => e.ends.includes(item.id)), 'edges reach the collapsed group')
+  assert.ok(
+    edges.some((e: any) => e.ends.includes(item.id)),
+    'edges reach the collapsed group'
+  )
   assert.ok(V.edgePaths(m, all, filt).every((e: any) => /^M[\d.-]+,[\d.-]+ C/.test(e.d)))
 
   // search highlights by path or symbol name
@@ -90,7 +93,10 @@ test('drawer HTML: symbols, member diffs, escaping and the changed line to open'
   // lists: review order, symbol list search, totals badge
   const order = V.orderHtml(m, V.defaultFilters())
   const ids = [...order.matchAll(/data-id="(f\d+)"/g)].map((x) => x[1])
-  assert.deepEqual(ids, [...m.files].sort((a: any, b: any) => a.order - b.order).map((f: any) => f.id))
+  assert.deepEqual(
+    ids,
+    [...m.files].sort((a: any, b: any) => a.order - b.order).map((f: any) => f.id)
+  )
   const syms = V.symbolListHtml(m, { ...V.defaultFilters(), q: 'select' })
   assert.match(syms, /selectItems/)
   noMatch(syms, /ItemCardComponent/)
@@ -101,7 +107,10 @@ test('drawer HTML: symbols, member diffs, escaping and the changed line to open'
 test('panel page: own files only, plugin storage only, no network', () => {
   const html = read('src/panel.html')
   const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((x) => x[1])
-  assert.deepEqual(refs.filter((r) => !r.startsWith('./') && r !== 'data:,'), [])
+  assert.deepEqual(
+    refs.filter((r) => !r.startsWith('./') && r !== 'data:,'),
+    []
+  )
   for (const r of refs.filter((x) => x.startsWith('./'))) assert.ok(fs.existsSync(path.join(root, 'src', r)), r)
   for (const f of ['src/view/main.js', 'src/view/logic.js', 'src/view/review.js', 'src/view/resize.js', 'src/view/panel.css']) {
     const src = read(f)
@@ -109,21 +118,37 @@ test('panel page: own files only, plugin storage only, no network', () => {
     noMatch(src, /\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\/(?!www\.w3\.org)/, `${f}: no network`)
   }
   // the worker talks to GitLab only through `glab api` (no HTTP client of its own)
-  for (const f of ['src/worker.ts', 'src/extras.ts', 'src/core/load.ts', 'src/core/exec.ts', 'src/core/model.ts', 'src/core/gitlab.ts', 'src/core/risk.ts', 'src/core/open.ts']) {
+  for (const f of [
+    'src/worker.ts',
+    'src/extras.ts',
+    'src/core/load.ts',
+    'src/core/exec.ts',
+    'src/core/model.ts',
+    'src/core/gitlab.ts',
+    'src/core/risk.ts',
+    'src/core/open.ts'
+  ]) {
     const src = read(f)
     noMatch(src, /from 'node:(https?|net|tls|dgram)'|\bfetch\(|XMLHttpRequest/, `${f}: no network of its own`)
   }
   noMatch(read('src/core/load.ts'), /'(-X|--method)'|'(POST|PUT|PATCH|DELETE)'/, 'glab api is only used for GETs')
   // GitLab writes exist only in core/gitlab.ts, behind its endpoint allowlist; the rest only reads
-  for (const f of ['src/worker.ts', 'src/extras.ts', 'src/core/workspaces.ts', 'src/core/risk.ts', 'src/core/open.ts']) noMatch(read(f), /'-X'|'--method'|\.send\('(POST|PUT|DELETE)'/, `${f}: no direct glab writes`)
+  for (const f of ['src/worker.ts', 'src/extras.ts', 'src/core/workspaces.ts', 'src/core/risk.ts', 'src/core/open.ts'])
+    noMatch(read(f), /'-X'|'--method'|\.send\('(POST|PUT|DELETE)'/, `${f}: no direct glab writes`)
   assert.match(read('src/core/gitlab.ts'), /WRITE_ENDPOINT\.test\(endpoint\)/)
   // the risk analysis runs claude without tools
-  assert.match(read('src/core/risk.ts'), /'--tools', ''/)
+  assert.match(read('src/core/risk.ts'), /'--tools',\s*''/)
 })
 
 test('workspace picker: default choice, grouping, search, labels', () => {
   const ws = (id: string, project: string, lastActivityAt: number, mr: number | null, path = `/w/${id}`) => ({
-    id, name: `ws ${id}`, project, path, branch: `feat/${id}`, lastActivityAt, mr: mr ? { iid: mr, title: `MR ${mr}`, target: 'master' } : null
+    id,
+    name: `ws ${id}`,
+    project,
+    path,
+    branch: `feat/${id}`,
+    lastActivityAt,
+    mr: mr ? { iid: mr, title: `MR ${mr}`, target: 'master' } : null
   })
   const list = [ws('a', 'Webshop', 30, null), ws('b', 'Webshop', 20, 42), ws('c', 'webshop-api', 25, 108), ws('d', 'dashboard', 40, null)]
   // last picked wins (by id, or by folder when the id changed)
@@ -153,7 +178,10 @@ test('workspace picker: default choice, grouping, search, labels', () => {
   assert.match(V.workspaceMenuHtml([], '', null, null), /No Git workspaces/)
   assert.equal(V.workspaceLabel(list[1]), 'ws b · feat/b · !42')
   assert.equal(V.tsSourceText(null), 'files only (no TypeScript found)')
-  assert.equal(V.tsSourceText({ version: '5.9.3', source: 'main checkout', from: '/x/webshop-api' }), 'TS 5.9.3 from main checkout webshop-api')
+  assert.equal(
+    V.tsSourceText({ version: '5.9.3', source: 'main checkout', from: '/x/webshop-api' }),
+    'TS 5.9.3 from main checkout webshop-api'
+  )
 })
 
 test('lists: the selected entry is marked for eyes and screen readers, distinct from hover', () => {
@@ -177,7 +205,7 @@ test('editor tab page: the panel page plus only the surface marker (Orca gives t
   assert.ok(!panel.includes('spyhop-surface'), 'the sidebar page has no tab marker')
   const main = read('src/view/main.js')
   assert.match(main, /tabPage && orcaApi\.document \? 'tab' : 'panel'/, 'orca.document alone does not make a tab')
-  assert.match(main, /Promise\.race\(\[orcaApi\.document\.get\(\)/, 'a missing document never stalls the page')
+  assert.match(main, /Promise\.race\(\[\s*orcaApi\.document\.get\(\)/, 'a missing document never stalls the page')
   const m = JSON.parse(read('orca-plugin.json'))
   assert.ok((m.contributes.customEditors ?? []).length > 0)
   for (const e of m.contributes.customEditors ?? []) assert.equal(e.entry, 'src/tab.html')
@@ -185,7 +213,10 @@ test('editor tab page: the panel page plus only the surface marker (Orca gives t
 
 test('panel: a failed or timed-out workspace list / load shows the real error, a hint and Retry (not "0 workspaces")', async () => {
   const V = await import('../src/view/logic.js')
-  assert.match(V.channelHint({ code: 'timeout', message: 'x' }), /reopen the panel, or run `orca plugin dev load <plugin folder> --json` and approve/)
+  assert.match(
+    V.channelHint({ code: 'timeout', message: 'x' }),
+    /reopen the panel, or run `orca plugin dev load <plugin folder> --json` and approve/
+  )
   assert.match(V.channelHint({ code: 'x', message: 'local.spyhop needs approval before it can run' }), /approve/)
   assert.equal(V.channelHint({ code: 'mr_not_found', message: 'MR !9 was not found' }), '', 'review errors keep their own hint')
   const main = read('src/view/main.js')

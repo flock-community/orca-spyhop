@@ -8,7 +8,16 @@ import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import { buildFlowGraph, globToRe, readAtHead, tsconfigsFor } from '../src/core/flowgraph.mjs'
-import { DEFAULT_FLOW_RULES, finishGraph, flowRawKey, flowRulesFrom, flowScope, headOverlay, linesIn, startFlowJob } from '../src/core/flow.ts'
+import {
+  DEFAULT_FLOW_RULES,
+  finishGraph,
+  flowRawKey,
+  flowRulesFrom,
+  flowScope,
+  headOverlay,
+  linesIn,
+  startFlowJob
+} from '../src/core/flow.ts'
 import { makeRun } from '../src/core/exec.ts'
 import { makeModel, resolveRepo, resolveTarget } from '../src/core/load.ts'
 import * as FL from '../src/view/flowlogic.js'
@@ -28,7 +37,8 @@ const skip = () => {
 }
 const API = 'apps/orders-api'
 const nameOf = (g: any, i: number) => (g.nodes[i].c ? `${g.nodes[i].c}.` : '') + g.nodes[i].n
-const edgeList = (g: any) => g.edges.map((e: number[]) => `${nameOf(g, e[0])} -> ${nameOf(g, e[1])} [${['direct', 'di', 'interface', 'callback', 'external'][e[2]]}]`)
+const edgeList = (g: any) =>
+  g.edges.map((e: number[]) => `${nameOf(g, e[0])} -> ${nameOf(g, e[1])} [${['direct', 'di', 'interface', 'callback', 'external'][e[2]]}]`)
 const idOf = (g: any, full: string) => g.nodes.findIndex((_: unknown, i: number) => nameOf(g, i) === full)
 
 function modelOf(fx: ReturnType<typeof makeFlowRepo>) {
@@ -89,7 +99,13 @@ test('the head, not the checkout: files that differ from the head SHA come from 
     const files = readAtHead(gitBin, fx.root, fx.head, [`${API}/src/services/order.service.ts`, 'no/such/file.ts'])
     assert.match(files.get(`${API}/src/services/order.service.ts`) ?? '', /withDiscount/)
     assert.equal(files.has('no/such/file.ts'), false)
-    const g = buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: false, overlay, readHead: (p: string[]) => readAtHead(gitBin, fx.root, fx.head, p) })
+    const g = buildFlowGraph(ts, {
+      root: fx.root,
+      projectRoots: [API],
+      tests: false,
+      overlay,
+      readHead: (p: string[]) => readAtHead(gitBin, fx.root, fx.head, p)
+    })
     assert.ok(idOf(g, 'withDiscount') >= 0, 'the head version is analysed')
     assert.equal(idOf(g, 'oldHelper'), -1)
     assert.equal(g.meta.headFromGit, 1)
@@ -102,11 +118,20 @@ test('the head, not the checkout: files that differ from the head SHA come from 
 
 test('scope, tsconfig discovery, globs and limits', () => {
   const ex = (set: string[]) => (abs: string) => set.some((s) => abs.endsWith(s))
-  assert.deepEqual(tsconfigsFor('/r', 'apps/a', ex(['apps/a/tsconfig.app.json', 'apps/a/tsconfig.spec.json']), true), ['apps/a/tsconfig.app.json', 'apps/a/tsconfig.spec.json'])
+  assert.deepEqual(tsconfigsFor('/r', 'apps/a', ex(['apps/a/tsconfig.app.json', 'apps/a/tsconfig.spec.json']), true), [
+    'apps/a/tsconfig.app.json',
+    'apps/a/tsconfig.spec.json'
+  ])
   assert.deepEqual(tsconfigsFor('/r', 'apps/a/src', ex(['/r/tsconfig.json']), false), ['tsconfig.json'], 'the nearest one up the tree')
   assert.ok(globToRe('apps/api').test('apps/api/src/x.ts') && !globToRe('apps/api').test('apps/apix/y.ts'))
   assert.ok(globToRe('libs/**/src/*.ts').test('libs/a/b/src/x.ts') && !globToRe('libs/**/src/*.ts').test('libs/a/src/d/x.ts'))
-  const model = { files: [{ path: 'apps/api/src/h.ts', status: 'changed' }, { path: 'libs/core/src/x.ts', status: 'added' }, { path: 'README.md', status: 'changed' }] } as any
+  const model = {
+    files: [
+      { path: 'apps/api/src/h.ts', status: 'changed' },
+      { path: 'libs/core/src/x.ts', status: 'added' },
+      { path: 'README.md', status: 'changed' }
+    ]
+  } as any
   const exists = (abs: string) => /\/(apps\/api|libs\/core)\/project\.json$/.test(abs)
   const s = flowScope('/r', model, '', exists)
   assert.deepEqual(s.projectRoots, ['apps/api', 'libs/core'])
@@ -126,9 +151,18 @@ test('a build stops at its time limit and at the size limit', () => {
   if (skip()) return
   const fx = makeFlowRepo()
   try {
-    assert.throws(() => buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true, deadline: Date.now() - 1 }), (e: any) => e.code === 'timeout')
-    assert.throws(() => buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true, maxFiles: 3 }), (e: any) => e.code === 'too_big' && /limit 3/.test(e.message))
-    assert.throws(() => buildFlowGraph(ts, { root: fx.root, projectRoots: ['nowhere'], tests: true }), (e: any) => e.code === 'no_tsconfig' || e.code === 'empty_scope')
+    assert.throws(
+      () => buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true, deadline: Date.now() - 1 }),
+      (e: any) => e.code === 'timeout'
+    )
+    assert.throws(
+      () => buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true, maxFiles: 3 }),
+      (e: any) => e.code === 'too_big' && /limit 3/.test(e.message)
+    )
+    assert.throws(
+      () => buildFlowGraph(ts, { root: fx.root, projectRoots: ['nowhere'], tests: true }),
+      (e: any) => e.code === 'no_tsconfig' || e.code === 'empty_scope'
+    )
   } finally {
     fx.dispose()
   }
@@ -138,7 +172,19 @@ test('worker thread: builds off the main thread, reports progress, can be cancel
   if (skip()) return
   const fx = makeFlowRepo()
   try {
-    const params = { tsPath: tsMain!, root: fx.root, head: fx.head, git: null, projectRoots: [API], include: [], exclude: [], tests: true, overlay: { changed: [], added: [], gone: [] }, deadline: Date.now() + 60000, maxFiles: 5000 }
+    const params = {
+      tsPath: tsMain!,
+      root: fx.root,
+      head: fx.head,
+      git: null,
+      projectRoots: [API],
+      include: [],
+      exclude: [],
+      tests: true,
+      overlay: { changed: [], added: [], gone: [] },
+      deadline: Date.now() + 60000,
+      maxFiles: 5000
+    }
     const stages: string[] = []
     const r = await startFlowJob(params, (s) => stages.push(s)).promise
     assert.equal(r.ranIn, 'thread')
@@ -157,8 +203,14 @@ test('worker thread: builds off the main thread, reports progress, can be cancel
 
 test('flow rules: infra transparent by default, overridable in layoutRules', () => {
   const d = flowRulesFrom('')
-  assert.deepEqual(d.transparent.map((r) => r.id), DEFAULT_FLOW_RULES.map((r) => r.id))
-  const t = (rules: ReturnType<typeof flowRulesFrom>, what: { path?: string; fn?: string; pkg?: string }) => rules.transparent.find((r) => (what.path && r.re.path?.test(what.path)) || (what.fn && r.re.fn?.test(what.fn)) || (what.pkg && r.re.pkg?.test(what.pkg)))?.id
+  assert.deepEqual(
+    d.transparent.map((r) => r.id),
+    DEFAULT_FLOW_RULES.map((r) => r.id)
+  )
+  const t = (rules: ReturnType<typeof flowRulesFrom>, what: { path?: string; fn?: string; pkg?: string }) =>
+    rules.transparent.find(
+      (r) => (what.path && r.re.path?.test(what.path)) || (what.fn && r.re.fn?.test(what.fn)) || (what.pkg && r.re.pkg?.test(what.pkg))
+    )?.id
   assert.equal(t(d, { path: 'libs/shared/src/logger.ts' }), 'logging')
   assert.equal(t(d, { path: 'apps/api/src/shared/LoggerService.ts' }), 'logging')
   assert.equal(t(d, { pkg: '@aws-lambda-powertools/logger' }), 'logging')
@@ -170,7 +222,18 @@ test('flow rules: infra transparent by default, overridable in layoutRules', () 
   assert.equal(t(d, { path: 'apps/api/infra/api.stack.ts' }), 'infra')
   assert.equal(t(d, { pkg: 'aws-cdk-lib' }), 'infra')
   assert.equal(t(d, { path: 'apps/api/src/services/order.service.ts' }), undefined)
-  const custom = flowRulesFrom(JSON.stringify([{ id: 'backend', prependRules: [] }, { flow: { transparent: [{ id: 'mappers', path: '/mappers/', why: 'mapping code' }], disable: ['di'], layers: [{ column: 'repository', path: '/gateways/', why: 'gateways call other systems' }] } }]))
+  const custom = flowRulesFrom(
+    JSON.stringify([
+      { id: 'backend', prependRules: [] },
+      {
+        flow: {
+          transparent: [{ id: 'mappers', path: '/mappers/', why: 'mapping code' }],
+          disable: ['di'],
+          layers: [{ column: 'repository', path: '/gateways/', why: 'gateways call other systems' }]
+        }
+      }
+    ])
+  )
   assert.equal(t(custom, { path: 'apps/api/src/mappers/x.ts' }), 'mappers')
   assert.equal(t(custom, { pkg: 'tsyringe' }), undefined, 'a disabled rule')
   assert.equal(custom.layers.length, 1)
@@ -215,7 +278,22 @@ test('finished graph: changed, added and deleted functions with their diff, tags
     assert.equal(n('OrderService.find').t, undefined)
     assert.ok(g.rules.some((r) => r.id === 'logging' && r.n >= 1))
     // linesIn: a deletion between new lines sits inside the function
-    const del2 = linesIn({ hunks: [{ header: '', lines: [[' ', 1, 1, 'a'], ['-', 2, null, 'b'], [' ', 3, 2, 'c']] }] } as any, 1, 2)
+    const del2 = linesIn(
+      {
+        hunks: [
+          {
+            header: '',
+            lines: [
+              [' ', 1, 1, 'a'],
+              ['-', 2, null, 'b'],
+              [' ', 3, 2, 'c']
+            ]
+          }
+        ]
+      } as any,
+      1,
+      2
+    )
     assert.equal(del2.length, 3)
   } finally {
     fx.dispose()
@@ -228,12 +306,29 @@ test('diff chain: entry point -> changed -> externals; stops at infrastructure; 
   try {
     const model = modelOf(fx)
     const run = makeRun()
-    const g = finishGraph(buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true }) as any, { root: fx.root, model, ts, git: (a) => run('git', a, fx.root), scope: flowScope(fx.root, model, '') })
+    const g = finishGraph(buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true }) as any, {
+      root: fx.root,
+      model,
+      ts,
+      git: (a) => run('git', a, fx.root),
+      scope: flowScope(fx.root, model, '')
+    })
     const M = FL.prepareFlow(JSON.parse(JSON.stringify(g)))
     const st = FL.defaultFlowState()
     const names = (set: Set<number>) => [...set].map((i) => FL.fullName(M, i)).sort()
     const chain = FL.diffChain(M, st)
-    for (const want of ['handler', 'GetOrderHandler.handle', 'OrderService.find', 'withDiscount', 'DynamoOrderRepository.byId', 'not-installed-db', 'acme-pricing', 'toDto', 'EmailNotifier.send', 'log'])
+    for (const want of [
+      'handler',
+      'GetOrderHandler.handle',
+      'OrderService.find',
+      'withDiscount',
+      'DynamoOrderRepository.byId',
+      'not-installed-db',
+      'acme-pricing',
+      'toDto',
+      'EmailNotifier.send',
+      'log'
+    ])
       assert.ok(names(chain).includes(want), `${want} in ${names(chain).join(', ')}`)
     assert.ok(!names(chain).includes('listOrders'), 'another caller of the logger is not on the chain: it stops at infrastructure')
     assert.ok(!names(chain).includes('finds an order'), 'tests are off by default')
@@ -261,7 +356,12 @@ test('diff chain: entry point -> changed -> externals; stops at infrastructure; 
     assert.ok(FL.buildScene(M, st).vis.size > hide.vis.size)
     // isolate: one function's neighbourhood
     const hnd = M.N.findIndex((_, i) => FL.fullName(M, i) === 'GetOrderHandler.handle')
-    assert.deepEqual(names(FL.neighbourhood(M, [hnd], 1, st)), ['EmailNotifier.constructor', 'GetOrderHandler.handle', 'OrderService.find', 'handler'])
+    assert.deepEqual(names(FL.neighbourhood(M, [hnd], 1, st)), [
+      'EmailNotifier.constructor',
+      'GetOrderHandler.handle',
+      'OrderService.find',
+      'handler'
+    ])
   } finally {
     fx.dispose()
   }
@@ -273,13 +373,22 @@ test('layout and panel: layer columns, file cards, class headers, edges, collaps
   try {
     const model = modelOf(fx)
     const run = makeRun()
-    const g = finishGraph(buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true }) as any, { root: fx.root, model, ts, git: (a) => run('git', a, fx.root), scope: flowScope(fx.root, model, '') })
+    const g = finishGraph(buildFlowGraph(ts, { root: fx.root, projectRoots: [API], tests: true }) as any, {
+      root: fx.root,
+      model,
+      ts,
+      git: (a) => run('git', a, fx.root),
+      scope: flowScope(fx.root, model, '')
+    })
     const M = FL.prepareFlow(JSON.parse(JSON.stringify(g)))
     const st = FL.defaultFlowState()
     st.view = 'all'
     const L = FL.layoutScene(M, st, FL.buildScene(M, st))
     const col = (id: string) => L.boxes.find((b: any) => b.id === id) as any
-    assert.ok(col('L:api').x < col('L:services').x && col('L:services').x < col('L:repository').x && col('L:repository').x < col('L:external').x, 'API -> Services -> Repository -> External')
+    assert.ok(
+      col('L:api').x < col('L:services').x && col('L:services').x < col('L:repository').x && col('L:repository').x < col('L:external').x,
+      'API -> Services -> Repository -> External'
+    )
     assert.ok(col('L:other'), 'models, DI and infra in Other')
     // a file card holds its functions; methods sit under their class header
     const fileOf = (p: string) => `F:${M.F.findIndex((f) => f.p.endsWith(p))}`
@@ -291,11 +400,12 @@ test('layout and panel: layer columns, file cards, class headers, edges, collaps
     assert.ok(inside(cls, svc) && inside(find, cls), 'row in class in file card')
     assert.ok(L.edges.length > 5 && L.edges.every((e: any) => /^M[\d.-]+,[\d.-]+ C/.test(e.d)))
     // no two rows overlap
-    for (let i = 0; i < L.rows.length; i++) for (let j = i + 1; j < L.rows.length; j++) {
-      const a = L.rows[i]
-      const b = L.rows[j]
-      assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.label} overlaps ${b.label}`)
-    }
+    for (let i = 0; i < L.rows.length; i++)
+      for (let j = i + 1; j < L.rows.length; j++) {
+        const a = L.rows[i]
+        const b = L.rows[j]
+        assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.label} overlaps ${b.label}`)
+      }
     // collapsing a file: one row stands for its functions, edges reach it
     st.collapsed.add(fileOf('order.service.ts'))
     const sc = FL.buildScene(M, st)
@@ -325,12 +435,20 @@ test('layout and panel: layer columns, file cards, class headers, edges, collaps
     assert.match(over, /Changed \(3\)/)
     assert.match(over, /logging \(\d+\)/, 'the restore list names the infra rules')
     // escaping
-    const evil = FL.prepareFlow({ files: [{ p: 'a/<b>.ts', test: 0, proj: 'p', layer: 'api' }], nodes: [{ n: '<img src=x>', c: '', k: 'function', f: 0, l: 1, e: 2, x: 1, sig: '<script>', d: 'added' }], edges: [], diffs: { 0: '+<b>' } })
+    const evil = FL.prepareFlow({
+      files: [{ p: 'a/<b>.ts', test: 0, proj: 'p', layer: 'api' }],
+      nodes: [{ n: '<img src=x>', c: '', k: 'function', f: 0, l: 1, e: 2, x: 1, sig: '<script>', d: 'added' }],
+      edges: [],
+      diffs: { 0: '+<b>' }
+    })
     const es = FL.defaultFlowState()
     es.sel = 'n:0'
     const eh = FL.sideHtml(evil, es, { canComment: true })
     assert.ok(!/<img|<script|<b>/.test(eh), eh)
-    assert.deepEqual(FL.searchFlow(M, 'discount').map((i) => FL.fullName(M, i)), ['withDiscount'])
+    assert.deepEqual(
+      FL.searchFlow(M, 'discount').map((i) => FL.fullName(M, i)),
+      ['withDiscount']
+    )
   } finally {
     fx.dispose()
   }
@@ -346,7 +464,10 @@ test('worker: flow.get / flow.build / flow.chunk, progress, cached per head SHA,
       settings: settings as never,
       results: {
         'workspace.readContext': { workspaceId: id, branch: fx.branch, displayName: 'orders', terminals: [] },
-        'workspace.list': { workspaces: [{ id, kind: 'worktree', name: 'orders', path: fx.root, branch: fx.branch, hostId: 'local' }], truncated: false }
+        'workspace.list': {
+          workspaces: [{ id, kind: 'worktree', name: 'orders', path: fx.root, branch: fx.branch, hostId: 'local' }],
+          truncated: false
+        }
       }
     })
   main.deps.run = makeRun()
@@ -365,14 +486,19 @@ test('worker: flow.get / flow.build / flow.chunk, progress, cached per head SHA,
     assert.equal(b.started, true)
     const again = (await worker.request('flow.build' as never, { key } as never)) as any
     assert.equal(again.running, true, 'one job per head and scope')
-    for (let i = 0; i < 400 && !worker.posts.some((p) => p.event === 'flow.progress' && (p.payload as any).state !== 'running'); i++) await new Promise((r) => setTimeout(r, 25))
+    for (let i = 0; i < 400 && !worker.posts.some((p) => p.event === 'flow.progress' && (p.payload as any).state !== 'running'); i++)
+      await new Promise((r) => setTimeout(r, 25))
     const ends = worker.posts.filter((p) => p.event === 'flow.progress').map((p) => p.payload as any)
-    assert.ok(ends.some((p) => p.state === 'running' && p.key === key), 'progress posts')
+    assert.ok(
+      ends.some((p) => p.state === 'running' && p.key === key),
+      'progress posts'
+    )
     assert.equal(ends[ends.length - 1].state, 'done', JSON.stringify(ends[ends.length - 1]))
     const g1 = (await worker.request('flow.get' as never, { key } as never)) as any
     assert.equal(g1.state, 'done')
     let text = ''
-    for (let i = 0; i < g1.chunks; i++) text += ((await worker.request('flow.chunk' as never, { fkey: g1.fkey, index: i } as never)) as any).data
+    for (let i = 0; i < g1.chunks; i++)
+      text += ((await worker.request('flow.chunk' as never, { fkey: g1.fkey, index: i } as never)) as any).data
     const graph = JSON.parse(text)
     assert.ok(graph.nodes.some((n: any) => n.n === 'withDiscount' && n.d === 'added'))
     assert.equal(graph.meta.built.ranIn, 'thread')
@@ -428,7 +554,10 @@ test('panel page: Flow tab with the ALPHA badge and notice, in the panel and the
   for (const f of ['src/view/flow.js', 'src/view/flowlogic.js']) {
     const src = fs.readFileSync(path.join(root, f), 'utf8')
     assert.ok(!/\blocalStorage\b|\bsessionStorage\b|indexedDB|document\.cookie/.test(src), `${f}: sandboxed frames block browser storage`)
-    assert.ok(!/\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\/(?!www\.w3\.org)|<script|import\(/.test(src), `${f}: no network, no CDN`)
+    assert.ok(
+      !/\bfetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|https?:\/\/(?!www\.w3\.org)|<script|import\(/.test(src),
+      `${f}: no network, no CDN`
+    )
   }
   // colours come from the theme variables (light and dark), not fixed in the view code
   assert.ok(!/#[0-9a-f]{6}\b/i.test(fs.readFileSync(path.join(root, 'src/view/flow.js'), 'utf8')))
@@ -438,5 +567,6 @@ test('panel page: Flow tab with the ALPHA badge and notice, in the panel and the
   const setting = manifest.contributes.settings.find((s: any) => s.key === 'flowEnabled')
   assert.equal(setting.title, 'Enable Flow (alpha)')
   assert.equal(setting.default, true)
-  for (const f of ['src/core/flow.ts', 'src/core/flowgraph.mjs', 'src/core/flow-thread.mjs', 'src/flowhandlers.ts']) assert.ok(!/from 'node:(https?|net|tls|dgram)'|\bfetch\(/.test(fs.readFileSync(path.join(root, f), 'utf8')), `${f}: no network`)
+  for (const f of ['src/core/flow.ts', 'src/core/flowgraph.mjs', 'src/core/flow-thread.mjs', 'src/flowhandlers.ts'])
+    assert.ok(!/from 'node:(https?|net|tls|dgram)'|\bfetch\(/.test(fs.readFileSync(path.join(root, f), 'utf8')), `${f}: no network`)
 })

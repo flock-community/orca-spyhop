@@ -10,22 +10,41 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 
-export type Handler = (input: unknown, ctx: { panel: { id: string; surface: 'panel'; contributionId: string }; signal: AbortSignal }) => unknown
+export type Handler = (
+  input: unknown,
+  ctx: { panel: { id: string; surface: 'panel'; contributionId: string }; signal: AbortSignal }
+) => unknown
 export type PopoutDeps = {
   /** The plugin folder: files are served from its src/ only. */
   root: string
   handlers: Map<string, Handler>
-  storage: { get(k: string): Promise<unknown>; set(k: string, v: unknown): Promise<unknown>; delete?(k: string): Promise<unknown>; keys?(): Promise<string[]> }
+  storage: {
+    get(k: string): Promise<unknown>
+    set(k: string, v: unknown): Promise<unknown>
+    delete?(k: string): Promise<unknown>
+    keys?(): Promise<string[]>
+  }
   settings: { get(k?: string): Promise<unknown> }
   openExternal: (url: string) => void
   log: (m: string) => void
   idleMs?: number
 }
-export type Boot = { surface: 'popout'; workspaceId: string | null; mode: string; mr: number | null; theme: { mode: 'light' | 'dark'; tokens: Record<string, string> } }
+export type Boot = {
+  surface: 'popout'
+  workspaceId: string | null
+  mode: string
+  mr: number | null
+  theme: { mode: 'light' | 'dark'; tokens: Record<string, string> }
+}
 
 export const PANEL_ID = 'popout'
-const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' }
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8'
+}
+export const CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 const SHIM = `// Stand-in for Orca's frame API in the popped-out window: everything goes to this local server.
 (() => {
   const meta = document.querySelector('meta[name="spyhop-boot"]')
@@ -106,7 +125,9 @@ export class Popout {
 
   private async start() {
     this.token = randomBytes(24).toString('base64url')
-    const server = http.createServer((req, res) => void this.handle(req, res).catch((e) => this.fail(res, 500, String((e as Error).message))))
+    const server = http.createServer(
+      (req, res) => void this.handle(req, res).catch((e) => this.fail(res, 500, String((e as Error).message)))
+    )
     server.headersTimeout = 15_000
     server.requestTimeout = 300_000
     await new Promise<void>((resolve, reject) => {
@@ -116,12 +137,15 @@ export class Popout {
     this.server = server
     this.port = (server.address() as { port: number }).port
     const idle = this.deps.idleMs ?? 30 * 60_000
-    this.idleTimer = setInterval(() => {
-      if (!this.clients.size && Date.now() - this.lastActivity > idle) {
-        this.deps.log('pop-out server idle: stopping')
-        void this.stop()
-      }
-    }, Math.min(60_000, Math.max(50, idle / 4)))
+    this.idleTimer = setInterval(
+      () => {
+        if (!this.clients.size && Date.now() - this.lastActivity > idle) {
+          this.deps.log('pop-out server idle: stopping')
+          void this.stop()
+        }
+      },
+      Math.min(60_000, Math.max(50, idle / 4))
+    )
     this.idleTimer.unref?.()
     this.deps.log(`pop-out server on 127.0.0.1:${this.port}`)
   }
@@ -174,7 +198,12 @@ export class Popout {
     if (sub.startsWith('api/')) {
       if (sub === 'api/events' && req.method === 'GET') return this.events(req, res)
       if (req.method !== 'POST') return this.fail(res, 405, 'POST only')
-      if (origin === undefined || req.headers['x-spyhop'] !== '1' || !String(req.headers['content-type'] ?? '').startsWith('application/json')) return this.fail(res, 403, 'not from the review page')
+      if (
+        origin === undefined ||
+        req.headers['x-spyhop'] !== '1' ||
+        !String(req.headers['content-type'] ?? '').startsWith('application/json')
+      )
+        return this.fail(res, 403, 'not from the review page')
       const body = await readBody(req, 4 << 20)
       return this.api(sub.slice(4), body, res)
     }
@@ -183,12 +212,21 @@ export class Popout {
     // static files: src/ only, known types, no way out of the folder
     const file = path.resolve(this.deps.root, sub)
     const srcDir = path.resolve(this.deps.root, 'src') + path.sep
-    if (!sub.startsWith('src/') || !file.startsWith(srcDir) || !MIME[path.extname(file)] || !fs.existsSync(file) || !fs.statSync(file).isFile()) return this.fail(res, 404, 'not found')
+    if (
+      !sub.startsWith('src/') ||
+      !file.startsWith(srcDir) ||
+      !MIME[path.extname(file)] ||
+      !fs.existsSync(file) ||
+      !fs.statSync(file).isFile()
+    )
+      return this.fail(res, 404, 'not found')
     let text = fs.readFileSync(file, 'utf8')
     if (sub === 'src/panel.html') {
       // the boot data as a meta tag (no inline script under the CSP) and the shim before the page's module
       const boot = escAttr(JSON.stringify(this.boot ?? {}))
-      text = text.replace('<head>', `<head>\n<meta name="spyhop-boot" content="${boot}" />`).replace('<script type="module"', '<script src="./view/popout-shim.js"></script>\n<script type="module"')
+      text = text
+        .replace('<head>', `<head>\n<meta name="spyhop-boot" content="${boot}" />`)
+        .replace('<script type="module"', '<script src="./view/popout-shim.js"></script>\n<script type="module"')
     }
     res.writeHead(200, this.headers(MIME[path.extname(file)])).end(req.method === 'HEAD' ? undefined : text)
   }
@@ -214,7 +252,9 @@ export class Popout {
         return ok(await fn(body?.input ?? null, { panel: { id: PANEL_ID, surface: 'panel', contributionId: 'spyhop' }, signal: ac.signal }))
       } catch (e) {
         const err = e as { code?: string; message?: string }
-        return res.writeHead(500, this.headers('application/json')).end(JSON.stringify({ error: String(err.message ?? e), code: err.code ?? 'action_failed' }))
+        return res
+          .writeHead(500, this.headers('application/json'))
+          .end(JSON.stringify({ error: String(err.message ?? e), code: err.code ?? 'action_failed' }))
       }
     }
     if (op === 'storage') {

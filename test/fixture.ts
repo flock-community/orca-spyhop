@@ -10,7 +10,15 @@ const sh = (cwd: string, ...args: string[]) =>
   execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't',
+      GIT_AUTHOR_EMAIL: 't@example.invalid',
+      GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@example.invalid',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
   })
 
 function write(root: string, files: Record<string, string | null>) {
@@ -38,7 +46,10 @@ export function findTypescriptDir(): string | null {
     // not resolvable from here
   }
   try {
-    const global = path.join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), 'typescript')
+    const global = path.join(
+      execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(),
+      'typescript'
+    )
     if (ok(global)) return global
   } catch {
     // no npm
@@ -48,7 +59,14 @@ export function findTypescriptDir(): string | null {
 
 const BASE: Record<string, string> = {
   'package.json': '{ "name": "fixture", "private": true }\n',
-  'tsconfig.base.json': JSON.stringify({ compilerOptions: { paths: { '@shop/models': ['libs/shop/models/src/index.ts'], '@shop/store': ['libs/shop/store/src/index.ts'] } } }, null, 2) + '\n',
+  'tsconfig.base.json':
+    JSON.stringify(
+      {
+        compilerOptions: { paths: { '@shop/models': ['libs/shop/models/src/index.ts'], '@shop/store': ['libs/shop/store/src/index.ts'] } }
+      },
+      null,
+      2
+    ) + '\n',
   'libs/shop/models/project.json': '{ "name": "shop-models" }\n',
   'libs/shop/models/src/index.ts': "export * from './lib/item';\n",
   'libs/shop/models/src/lib/item.ts': [

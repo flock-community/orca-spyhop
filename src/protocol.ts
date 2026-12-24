@@ -49,7 +49,16 @@ declare module 'orca' {
     'mr.workspaces': {
       input: { withMrs?: boolean; refresh?: boolean }
       output: {
-        workspaces: { id: string; name: string; project: string; path: string; branch: string | null; lastActivityAt: number | null; provider: 'gitlab' | 'github' | null; mr: { iid: number; title: string; target: string } | null }[]
+        workspaces: {
+          id: string
+          name: string
+          project: string
+          path: string
+          branch: string | null
+          lastActivityAt: number | null
+          provider: 'gitlab' | 'github' | null
+          mr: { iid: number; title: string; target: string } | null
+        }[]
         focusedId: string | null
         mrsKnown: boolean
         mrFailed: string[]
@@ -67,24 +76,62 @@ declare module 'orca' {
     // threads. `mr` is the MR iid or PR number. -----
     /** The person's drafts, the request's threads and its current diff refs; `events`: how a review
      *  can be submitted (GitLab: COMMENT; GitHub: COMMENT, APPROVE, REQUEST_CHANGES). */
-    'mr.review.state': { input: MrRef; output: Answer<{ drafts: unknown[]; discussions: unknown[]; draftsError: string | null; refs: unknown; provider: 'gitlab' | 'github'; events: string[] }> }
+    'mr.review.state': {
+      input: MrRef
+      output: Answer<{
+        drafts: unknown[]
+        discussions: unknown[]
+        draftsError: string | null
+        refs: unknown
+        provider: 'gitlab' | 'github'
+        events: string[]
+      }>
+    }
     /** Creates (or with `draftId` edits) a draft note: on lines `start`..`end` ({hunk, line} indices
      *  into the model file's hunks), a whole file, the MR, or a reply to a thread. */
     'mr.draft.save': {
-      input: MrRef & { key: string; kind: 'line' | 'file' | 'general' | 'reply'; fileId?: string; start?: { h: number; i: number }; end?: { h: number; i: number }; discussionId?: string; resolve?: boolean; note: string; draftId?: number }
+      input: MrRef & {
+        key: string
+        kind: 'line' | 'file' | 'general' | 'reply'
+        fileId?: string
+        start?: { h: number; i: number }
+        end?: { h: number; i: number }
+        discussionId?: string
+        resolve?: boolean
+        note: string
+        draftId?: number
+      }
       output: Answer<{ draft: unknown; warning: string | null }>
     }
     'mr.draft.delete': { input: MrRef & { id: number }; output: Answer<object> }
     /** What Submit review would publish, read fresh, with warnings when the MR head moved. */
-    'mr.review.preview': { input: MrRef & { key?: string }; output: Answer<{ items: { id: number; where: string; note: string; outdated: boolean; resolve: boolean }[]; warnings: string[]; head: string; provider: 'gitlab' | 'github'; events: string[] }> }
+    'mr.review.preview': {
+      input: MrRef & { key?: string }
+      output: Answer<{
+        items: { id: number; where: string; note: string; outdated: boolean; resolve: boolean }[]
+        warnings: string[]
+        head: string
+        provider: 'gitlab' | 'github'
+        events: string[]
+      }>
+    }
     /** Publishes all drafts, only when `ids` is exactly the set the confirmation showed. GitHub:
      *  submits the pending review with `event` (default COMMENT). */
-    'mr.review.publish': { input: MrRef & { key?: string; ids: number[]; event?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' }; output: Answer<{ published: number; warnings: string[] }> }
+    'mr.review.publish': {
+      input: MrRef & { key?: string; ids: number[]; event?: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' }
+      output: Answer<{ published: number; warnings: string[] }>
+    }
     'mr.discussion.resolve': { input: MrRef & { discussionId: string; resolved: boolean }; output: Answer<object> }
     // ----- AI risk analysis (local `claude -p`, only on request) -----
-    'mr.risk.get': { input: { key: string; workspaceId?: string | null }; output: Answer<{ result: unknown; running: unknown; error: LoadError | null; plan: unknown; model: string; effort: string }> }
+    'mr.risk.get': {
+      input: { key: string; workspaceId?: string | null }
+      output: Answer<{ result: unknown; running: unknown; error: LoadError | null; plan: unknown; model: string; effort: string }>
+    }
     /** Starts the analysis in the background; progress and the end arrive as `mr.risk.progress`. */
-    'mr.risk.run': { input: { key: string; workspaceId?: string | null; force?: boolean }; output: Answer<{ started: boolean; running?: boolean; cached?: boolean }> }
+    'mr.risk.run': {
+      input: { key: string; workspaceId?: string | null; force?: boolean }
+      output: Answer<{ started: boolean; running?: boolean; cached?: boolean }>
+    }
     /** The request's current head SHA (the panel's timer compares it with the loaded one). */
     'mr.headCheck': { input: MrRef; output: Answer<{ head: string; base: string }> }
     /** Fast-forwards the checkout to the request's head, only when clean and tracking its branch. */
@@ -92,7 +139,22 @@ declare module 'orca' {
     'mr.risk.cancel': { input: { key: string }; output: Answer<{ cancelled: boolean }> }
     // ----- Flow (alpha): the call graph of the loaded review, built in a worker thread -----
     /** The state of the Flow graph for a model key: off (setting), none, running, done (with chunks), failed, cancelled. */
-    'flow.get': { input: { key: string }; output: Answer<{ enabled: boolean; state: string; fkey?: string; chunks?: number; size?: number; cached?: boolean; stage?: string; detail?: string; ms?: number; error?: LoadError | null; scope?: string }> }
+    'flow.get': {
+      input: { key: string }
+      output: Answer<{
+        enabled: boolean
+        state: string
+        fkey?: string
+        chunks?: number
+        size?: number
+        cached?: boolean
+        stage?: string
+        detail?: string
+        ms?: number
+        error?: LoadError | null
+        scope?: string
+      }>
+    }
     /** Starts building it (cached per head SHA and scope); progress arrives as `flow.progress`. */
     'flow.build': { input: { key: string; force?: boolean }; output: Answer<{ started: boolean; running?: boolean; cached?: boolean }> }
     'flow.cancel': { input: { key: string }; output: Answer<{ cancelled: boolean }> }

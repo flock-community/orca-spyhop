@@ -22,7 +22,11 @@ export const TAG_NAME = Object.fromEntries(TAGS.map((t) => [t[0], t[2]]))
 const PRIORITY = ['api', 'logic', 'deps', 'config', 'comments', 'formatting', 'generated', 'rename', 'tests']
 
 /** @param {unknown} s */
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+const esc = (s) =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+  )
 
 /**
  * The file's tags with the AI's "logic" reasons of a risk run added to the blocks they point at.
@@ -43,7 +47,8 @@ export function effectiveTags(f, fileRisk) {
         for (let n = a; n <= b && n - a < 400; n++) {
           const at = idx.get(`${x.side === 'old' ? 'o' : 'n'}:${n}`)
           const blk = at && blocks.find((/** @type {any} */ q) => q.h === at.h && at.i >= q.from && at.i <= q.to)
-          if (blk && !blk.tags.some((/** @type {any} */ t) => t.source === 'ai' && t.why === why)) blk.tags.push({ tag: 'logic', source: 'ai', why })
+          if (blk && !blk.tags.some((/** @type {any} */ t) => t.source === 'ai' && t.why === why))
+            blk.tags.push({ tag: 'logic', source: 'ai', why })
         }
     }
   }
@@ -51,7 +56,8 @@ export function effectiveTags(f, fileRisk) {
 }
 
 /** @param {{blocks:any[], fileTags:any[]}} e @returns {Set<string>} */
-export const tagSet = (e) => new Set([...e.fileTags.map((t) => t.tag), ...e.blocks.flatMap((b) => b.tags.map((/** @type {any} */ t) => t.tag))])
+export const tagSet = (e) =>
+  new Set([...e.fileTags.map((t) => t.tag), ...e.blocks.flatMap((b) => b.tags.map((/** @type {any} */ t) => t.tag))])
 /** Tags of one block, file-level ones included. @param {{fileTags:any[]}} e @param {{tags:any[]}} b */
 export const blockTags = (e, b) => [...e.fileTags, ...b.tags]
 
@@ -95,7 +101,10 @@ export function collapsedHunks(e, hide) {
   const byH = new Map()
   for (const b of e.blocks) byH.set(b.h, [...(byH.get(b.h) ?? []), b])
   for (const [h, bs] of byH) {
-    if (bs.every((/** @type {any} */ b) => hiddenBy(blockTags(e, b), hide))) out.set(h, [...new Set(bs.flatMap((/** @type {any} */ b) => (blockTags(e, b).length ? blockTags(e, b).map((t) => t.tag) : ['untagged'])))])
+    if (bs.every((/** @type {any} */ b) => hiddenBy(blockTags(e, b), hide)))
+      out.set(h, [
+        ...new Set(bs.flatMap((/** @type {any} */ b) => (blockTags(e, b).length ? blockTags(e, b).map((t) => t.tag) : ['untagged'])))
+      ])
   }
   return out
 }
@@ -134,10 +143,17 @@ export function chipHtml(id, tags) {
   return `<span class="tchip t-${id}${ai && !rule ? ' ai' : ''}" data-tag="${id}" title="${esc(title)}">${TAG_LABEL[id]}${br}${ai ? '<sup>AI</sup>' : ''}</span>`
 }
 /** The chips of a block, in display order. @param {any[]} tags */
-export const chipsHtml = (tags) => [...new Set(PRIORITY.filter((p) => tags.some((t) => t.tag === p)))].map((id) => chipHtml(id, tags)).join('')
+export const chipsHtml = (tags) =>
+  [...new Set(PRIORITY.filter((p) => tags.some((t) => t.tag === p)))].map((id) => chipHtml(id, tags)).join('')
 
 /** Plain-text explanation of a block's tags (click on a chip). @param {any[]} tags */
-export const whyText = (tags) => tags.map((t) => `${TAG_NAME[t.tag]}${t.source === 'ai' ? ' [AI]' : ''}${t.breaking === true ? ' (breaking)' : t.breaking === false && t.tag === 'api' ? ' (additive)' : ''}: ${t.why}`).join(' · ')
+export const whyText = (tags) =>
+  tags
+    .map(
+      (t) =>
+        `${TAG_NAME[t.tag]}${t.source === 'ai' ? ' [AI]' : ''}${t.breaking === true ? ' (breaking)' : t.breaking === false && t.tag === 'api' ? ' (additive)' : ''}: ${t.why}`
+    )
+    .join(' · ')
 
 /** The segmented bulk header (All / Hide all, "mixed" when rows differ). @param {string} state @param {string} what */
 export const bulkHtml = (state, what) =>
@@ -147,7 +163,12 @@ export const bulkHtml = (state, what) =>
 export function tagFilterHtml(counts, tf) {
   const rows = [...TAGS, ['untagged', '—', 'untagged changes', 'changes no rule tagged']].map(([id, , name, desc]) => {
     const st = tf.only.has(id) ? 'only' : tf.hide.has(id) ? 'hide' : 'all'
-    const seg = ['all', 'only', 'hide'].map((m) => `<button class="small" data-tagmode="${m}" data-tagid="${id}" aria-pressed="${st === m}" title="${m === 'all' ? 'No filter' : m === 'only' ? `Only files with ${name}` : `Hide ${name} (files and diff hunks)`}">${m === 'all' ? 'All' : m === 'only' ? 'Only' : 'Hide'}</button>`).join('')
+    const seg = ['all', 'only', 'hide']
+      .map(
+        (m) =>
+          `<button class="small" data-tagmode="${m}" data-tagid="${id}" aria-pressed="${st === m}" title="${m === 'all' ? 'No filter' : m === 'only' ? `Only files with ${name}` : `Hide ${name} (files and diff hunks)`}">${m === 'all' ? 'All' : m === 'only' ? 'Only' : 'Hide'}</button>`
+      )
+      .join('')
     const chip = id === 'untagged' ? '<span class="tchip t-untagged">NONE</span>' : chipHtml(id, [{ tag: id, why: desc, source: 'rule' }])
     return `<tr class="${counts[id] ? '' : 'none'}${st === 'hide' ? ' off' : ''}"><td>${chip}</td><td>${esc(name)} <span class="hint">(${counts[id] ?? 0})</span></td><td class="seg">${seg}</td></tr>`
   })

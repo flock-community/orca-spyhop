@@ -64,7 +64,9 @@ export function ghLoggedInHosts(file = ghHostsFile()): Set<string> {
   return out
 }
 export function ghHostsFile() {
-  const dir = process.env.GH_CONFIG_DIR || (process.env.XDG_CONFIG_HOME ? path.join(process.env.XDG_CONFIG_HOME, 'gh') : path.join(os.homedir(), '.config', 'gh'))
+  const dir =
+    process.env.GH_CONFIG_DIR ||
+    (process.env.XDG_CONFIG_HOME ? path.join(process.env.XDG_CONFIG_HOME, 'gh') : path.join(os.homedir(), '.config', 'gh'))
   return path.join(dir, 'hosts.yml')
 }
 
@@ -77,7 +79,11 @@ const OTHER = /(^|\.)(bitbucket\.org|dev\.azure\.com|visualstudio\.com|codeberg\
  * (GitHub Enterprise Server), a host name with "github" or "gitlab" in it, else GitLab (self-managed
  * GitLab on its own domain was the only case before GitHub support, so it stays the default).
  */
-export function detectProvider(host: string, hosts: HostMap = new Map(), ghHosts: Set<string> | (() => Set<string>) = () => ghLoggedInHosts()): ProviderKind | null {
+export function detectProvider(
+  host: string,
+  hosts: HostMap = new Map(),
+  ghHosts: Set<string> | (() => Set<string>) = () => ghLoggedInHosts()
+): ProviderKind | null {
   const h = host.toLowerCase()
   const mapped = hosts.get(h)
   if (mapped) return mapped
@@ -91,14 +97,16 @@ export function detectProvider(host: string, hosts: HostMap = new Map(), ghHosts
 }
 
 /** The API host for a Git host: GitHub's SSH-over-443 host speaks for github.com. */
-export const apiHost = (kind: ProviderKind, host: string) => (kind === 'github' && host.toLowerCase() === 'ssh.github.com' ? 'github.com' : host)
+export const apiHost = (kind: ProviderKind, host: string) =>
+  kind === 'github' && host.toLowerCase() === 'ssh.github.com' ? 'github.com' : host
 
 /** The words the panel and the messages use. */
 export const WORDS = {
   gitlab: { host: 'GitLab', cli: 'glab', request: 'merge request', short: 'MR', sign: '!', drafts: 'draft notes' },
   github: { host: 'GitHub', cli: 'gh', request: 'pull request', short: 'PR', sign: '#', drafts: 'a pending review' }
 } as const
-export const refText = (kind: ProviderKind | null | undefined, n: number) => `${WORDS[kind ?? 'gitlab'].short} ${WORDS[kind ?? 'gitlab'].sign}${n}`
+export const refText = (kind: ProviderKind | null | undefined, n: number) =>
+  `${WORDS[kind ?? 'gitlab'].short} ${WORDS[kind ?? 'gitlab'].sign}${n}`
 
 // ---------- the interface ----------
 

@@ -5,7 +5,10 @@
 
 /** @param {unknown} s */
 const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+  )
 
 // ---------- side by side ----------
 /**
@@ -88,7 +91,8 @@ export function wordDiff(a, b) {
   const m = B.length
   // LCS lengths, suffix form
   const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
-  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--) dp[i][j] = A[i] === B[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1])
   const ka = new Array(n).fill(false)
   const kb = new Array(m).fill(false)
   let i = 0
@@ -140,7 +144,8 @@ export function lineIndex(f) {
 }
 
 /** @param {any} f @param {any} p a position (GitLab's shape; GitHub's are mapped to it) */
-export const positionOnFile = (f, p) => !!p && (p.new_path === f.path || (!!f.oldPath && p.old_path === f.oldPath) || (p.old_path === f.path && f.status === 'deleted'))
+export const positionOnFile = (f, p) =>
+  !!p && (p.new_path === f.path || (!!f.oldPath && p.old_path === f.oldPath) || (p.old_path === f.path && f.status === 'deleted'))
 
 /**
  * Threads and drafts of one file, placed on diff lines when their position's line is in the diff.
@@ -155,7 +160,8 @@ export function placeOnFile(f, discussions, drafts, head) {
   /** @type {any[]} */
   const fileDrafts = []
   const slot = (/** @type {string} */ k) => at.get(k) ?? (at.set(k, { threads: [], drafts: [] }), /** @type {any} */ (at.get(k)))
-  const find = (/** @type {any} */ p) => (p.new_line != null ? idx.get(`n:${p.new_line}`) : p.old_line != null ? idx.get(`o:${p.old_line}`) : undefined)
+  const find = (/** @type {any} */ p) =>
+    p.new_line != null ? idx.get(`n:${p.new_line}`) : p.old_line != null ? idx.get(`o:${p.old_line}`) : undefined
   for (const d of discussions) {
     if (!positionOnFile(f, d.position)) continue
     // GitHub says itself whether a thread is outdated; GitLab: written on another head
@@ -206,7 +212,14 @@ export function linesToRuns(lines, gap = 3) {
   }
   return runs
 }
-const wordsOf = (/** @type {string} */ t) => new Set(String(t ?? '').toLowerCase().replace(/[^a-z0-9_ ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2))
+const wordsOf = (/** @type {string} */ t) =>
+  new Set(
+    String(t ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_ ]+/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2)
+  )
 /** Near-identical texts (most words shared). @param {string} a @param {string} b */
 export function similarText(a, b, threshold = 0.7) {
   const A = wordsOf(a)
@@ -228,12 +241,31 @@ export function normalizeRisk(result) {
     /** @type {any[]} */
     let list
     if (Array.isArray(fr.findings))
-      list = fr.findings.map((/** @type {any} */ x) => ({ ...x, side: x.lines?.side === 'old' ? 'old' : 'new', runs: x.lines ? [[x.lines.start, Math.max(x.lines.start, x.lines.end)]] : [] }))
+      list = fr.findings.map((/** @type {any} */ x) => ({
+        ...x,
+        side: x.lines?.side === 'old' ? 'old' : 'new',
+        runs: x.lines ? [[x.lines.start, Math.max(x.lines.start, x.lines.end)]] : []
+      }))
     else
       list = (fr.reasons ?? []).map((/** @type {any} */ r) => {
         const text = String(r.text ?? '')
         const first = text.split(/(?<=[.;])\s+/)[0] ?? text
-        return { severity: fr.risk, title: first.split(/\s+/).slice(0, 8).join(' ').replace(/[.;,:]$/, ''), risk: text, why: '', check: '', confidence: 'medium', kind: r.kind, side: r.side === 'old' ? 'old' : 'new', runs: linesToRuns(r.lines), converted: true }
+        return {
+          severity: fr.risk,
+          title: first
+            .split(/\s+/)
+            .slice(0, 8)
+            .join(' ')
+            .replace(/[.;,:]$/, ''),
+          risk: text,
+          why: '',
+          check: '',
+          confidence: 'medium',
+          kind: r.kind,
+          side: r.side === 'old' ? 'old' : 'new',
+          runs: linesToRuns(r.lines),
+          converted: true
+        }
       })
     /** @type {any[]} */
     const merged = []
@@ -242,7 +274,12 @@ export function normalizeRisk(result) {
       if (!same) merged.push({ ...x, runs: [...x.runs] })
       else {
         if (RISK_RANK[x.severity] < RISK_RANK[same.severity]) same.severity = x.severity
-        same.runs = linesToRuns(same.runs.concat(x.runs).flatMap((/** @type {[number, number]} */ [a, b]) => Array.from({ length: Math.min(b - a + 1, 400) }, (_, i) => a + i)), 3)
+        same.runs = linesToRuns(
+          same.runs
+            .concat(x.runs)
+            .flatMap((/** @type {[number, number]} */ [a, b]) => Array.from({ length: Math.min(b - a + 1, 400) }, (_, i) => a + i)),
+          3
+        )
       }
     }
     merged.sort((a, b) => RISK_RANK[a.severity] - RISK_RANK[b.severity])
@@ -296,13 +333,17 @@ export function placeFindings(f, fr) {
   })
 }
 /** "lines 52–55" / "line 52" / "old lines 3–4". @param {{start:number,end:number}|null} r @param {string} side */
-export const linesLabel = (r, side) => (!r ? 'whole file' : `${side === 'old' ? 'old ' : ''}line${r.start === r.end ? '' : 's'} ${r.start}${r.start === r.end ? '' : `–${r.end}`}`)
+export const linesLabel = (r, side) =>
+  !r ? 'whole file' : `${side === 'old' ? 'old ' : ''}line${r.start === r.end ? '' : 's'} ${r.start}${r.start === r.end ? '' : `–${r.end}`}`
 
 /** The box of one finding (shown once, after the last line of its range). @param {any} p a placeFindings entry */
 export function findingHtml(p) {
   const x = p.finding
-  const also = p.also.length ? ` <span class="hint">also ${p.also.map((/** @type {any} */ a) => (a.at ? `<a data-goto-line="${a.at.h}:${a.at.i}">${linesLabel(a, x.side).replace(/^(old )?lines? /, '')}</a>` : linesLabel(a, x.side).replace(/^(old )?lines? /, ''))).join(', ')}</span>` : ''
-  const row = (/** @type {string} */ label, /** @type {string} */ text) => (text ? `<div class="fd-row"><span class="fd-label">${label}</span> ${esc(text)}</div>` : '')
+  const also = p.also.length
+    ? ` <span class="hint">also ${p.also.map((/** @type {any} */ a) => (a.at ? `<a data-goto-line="${a.at.h}:${a.at.i}">${linesLabel(a, x.side).replace(/^(old )?lines? /, '')}</a>` : linesLabel(a, x.side).replace(/^(old )?lines? /, ''))).join(', ')}</span>`
+    : ''
+  const row = (/** @type {string} */ label, /** @type {string} */ text) =>
+    text ? `<div class="fd-row"><span class="fd-label">${label}</span> ${esc(text)}</div>` : ''
   return `<div class="finding risk-${x.severity}" data-finding="${p.k}">
 <div class="fd-head"><span class="risk-pill risk-${x.severity}">${x.severity}</span> <b class="fd-title">${esc(x.title)}</b> <span class="hint fd-lines">${linesLabel(p.range, x.side)}</span>${also}<span class="grow"></span><span class="fd-conf conf-${x.confidence}" title="How sure the model is">${esc(x.confidence)} confidence</span><button class="small" data-risk-comment="${p.k}">Make comment</button></div>
 ${x.converted ? row('Risk', x.risk) : row('Risk', x.risk) + row('Why', x.why) + row('Check', x.check)}
@@ -327,8 +368,10 @@ export function riskListHtml(m, result) {
       return `<li data-id="${esc(f?.id ?? '')}" class="risk-${r.risk}" title="${esc(r.path)}"><span class="risk-pill risk-${r.risk}">${r.risk}</span> <b>${esc(r.path.split('/').pop())}</b> <span class="hint">${esc(m.catLabel?.[f?.category] ?? f?.category ?? '')}</span><ul>${(r.findings ?? []).map((/** @type {any} */ x) => `<li><span class="risk-pill risk-${x.severity}">${x.severity[0].toUpperCase()}</span> <b>${esc(x.title)}</b>${x.runs?.length ? ` <span class="hint">${linesLabel({ start: x.runs[0][0], end: x.runs[0][1] }, x.side)}</span>` : ''}<div class="hint">${esc(x.risk)}</div></li>`).join('')}</ul></li>`
     })
     .join('')}</ol>`
-  if (result.skipped?.length) h += `<details class="skipped"><summary>${result.skipped.length} file${result.skipped.length > 1 ? 's' : ''} not analysed</summary><ul>${result.skipped.map((/** @type {any} */ s) => `<li><code>${esc(s.path)}</code> <span class="hint">${esc(s.why)}</span></li>`).join('')}</ul></details>`
-  if (result.failed?.length) h += `<div class="note err-note">${result.failed.length} part${result.failed.length > 1 ? 's' : ''} failed (${esc(result.failed[0].error)}); ${result.failed.reduce((/** @type {number} */ n, /** @type {any} */ x) => n + x.files.length, 0)} files have no rating. Re-run to try again.</div>`
+  if (result.skipped?.length)
+    h += `<details class="skipped"><summary>${result.skipped.length} file${result.skipped.length > 1 ? 's' : ''} not analysed</summary><ul>${result.skipped.map((/** @type {any} */ s) => `<li><code>${esc(s.path)}</code> <span class="hint">${esc(s.why)}</span></li>`).join('')}</ul></details>`
+  if (result.failed?.length)
+    h += `<div class="note err-note">${result.failed.length} part${result.failed.length > 1 ? 's' : ''} failed (${esc(result.failed[0].error)}); ${result.failed.reduce((/** @type {number} */ n, /** @type {any} */ x) => n + x.files.length, 0)} files have no rating. Re-run to try again.</div>`
   return h
 }
 
@@ -405,7 +448,8 @@ export function md(text) {
     }
     if (/^\s*[-*] /.test(l)) {
       const items = []
-      while (i < lines.length && /^\s*[-*] /.test(lines[i])) items.push(lines[i++].replace(/^\s*[-*] (\[[ x]\] )?/, (_, box) => (box ? (box.includes('x') ? '☑ ' : '☐ ') : '')))
+      while (i < lines.length && /^\s*[-*] /.test(lines[i]))
+        items.push(lines[i++].replace(/^\s*[-*] (\[[ x]\] )?/, (_, box) => (box ? (box.includes('x') ? '☑ ' : '☐ ') : '')))
       h += `<ul>${items.map((x) => `<li>${inline(x)}</li>`).join('')}</ul>`
       continue
     }
@@ -450,7 +494,9 @@ export function threadHtml(d, extra = {}) {
   const replies = (extra.drafts ?? []).filter((x) => x.replyTo === d.id)
   return `<div class="thread ${d.resolved ? 'resolved' : 'open'}" data-thread="${esc(d.id)}">
 <div class="th-head">${d.resolvable ? `<span class="badge ${d.resolved ? 'ok' : 'warn'}">${d.resolved ? 'resolved' : 'open'}</span>` : ''}${d.outdated ? ' <span class="badge" title="Written on an older version of the MR">outdated</span>' : ''} <span class="hint">${d.notes.length} comment${d.notes.length > 1 ? 's' : ''}</span><span class="grow"></span>${
-    d.resolvable ? `<button class="small" data-resolve="${esc(d.id)}" data-to="${d.resolved ? '0' : '1'}">${d.resolved ? 'Reopen' : 'Resolve'}</button>` : ''
+    d.resolvable
+      ? `<button class="small" data-resolve="${esc(d.id)}" data-to="${d.resolved ? '0' : '1'}">${d.resolved ? 'Reopen' : 'Resolve'}</button>`
+      : ''
   }${d.canReply === false ? '' : `<button class="small" data-reply="${esc(d.id)}">Reply</button>`}</div>
 ${d.notes.map((/** @type {any} */ n) => `<div class="note-item"><div class="note-meta"><b>${esc(n.authorName ?? n.author ?? '?')}</b> <span class="hint">@${esc(n.author ?? '')} · ${esc(when(n.createdAt))}</span></div><div class="md">${md(n.body)}</div></div>`).join('')}
 ${replies.map((r) => draftHtml(r)).join('')}
@@ -468,7 +514,11 @@ export function draftHtml(d) {
  */
 export function submitEventHtml(events) {
   if (!events || events.length < 2) return ''
-  const label = /** @type {Record<string,string>} */ ({ COMMENT: 'Comment: feedback only', APPROVE: 'Approve the pull request', REQUEST_CHANGES: 'Request changes (needs a general comment)' })
+  const label = /** @type {Record<string,string>} */ ({
+    COMMENT: 'Comment: feedback only',
+    APPROVE: 'Approve the pull request',
+    REQUEST_CHANGES: 'Request changes (needs a general comment)'
+  })
   return `<fieldset class="submit-event"><legend>Submit as</legend>${events.map((e) => `<label class="chk"><input type="radio" name="reviewEvent" value="${esc(e)}" ${e === 'COMMENT' ? 'checked' : ''} /> ${esc(label[e] ?? e)}</label>`).join('')}</fieldset>`
 }
 

@@ -15,14 +15,44 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const DEMO = { host: 'gitlab.example.com', projectPath: 'acme/bookshelf', iid: 42, branch: 'feat/reading-list-ratings', projectId: 101 }
+export const DEMO = {
+  host: 'gitlab.example.com',
+  projectPath: 'acme/bookshelf',
+  iid: 42,
+  branch: 'feat/reading-list-ratings',
+  projectId: 101
+}
 export const DEMO_GH = { host: 'github.example.com', projectPath: 'acme/bookshelf', number: 42 }
 
 const lines = (...l) => l.join('\n') + '\n'
 const BASE = {
-  'package.json': JSON.stringify({ name: 'bookshelf', private: true, scripts: { start: 'nx serve bookshelf', test: 'nx run-many -t test' }, dependencies: { '@angular/core': '19.1.0', '@angular/router': '19.1.0', '@ngrx/signals': '19.0.0', rxjs: '7.8.1' } }, null, 2) + '\n',
+  'package.json':
+    JSON.stringify(
+      {
+        name: 'bookshelf',
+        private: true,
+        scripts: { start: 'nx serve bookshelf', test: 'nx run-many -t test' },
+        dependencies: { '@angular/core': '19.1.0', '@angular/router': '19.1.0', '@ngrx/signals': '19.0.0', rxjs: '7.8.1' }
+      },
+      null,
+      2
+    ) + '\n',
   'nx.json': '{ "defaultBase": "master" }\n',
-  'tsconfig.base.json': JSON.stringify({ compilerOptions: { strict: true, paths: { '@bookshelf/models': ['libs/bookshelf/models/src/index.ts'], '@bookshelf/store': ['libs/bookshelf/store/src/index.ts'], '@bookshelf/ui': ['libs/bookshelf/ui/src/index.ts'] } } }, null, 2) + '\n',
+  'tsconfig.base.json':
+    JSON.stringify(
+      {
+        compilerOptions: {
+          strict: true,
+          paths: {
+            '@bookshelf/models': ['libs/bookshelf/models/src/index.ts'],
+            '@bookshelf/store': ['libs/bookshelf/store/src/index.ts'],
+            '@bookshelf/ui': ['libs/bookshelf/ui/src/index.ts']
+          }
+        }
+      },
+      null,
+      2
+    ) + '\n',
   'README.md': '# Bookshelf\n\nA demo reading-list app.\n',
   'libs/bookshelf/models/project.json': '{ "name": "bookshelf-models" }\n',
   'libs/bookshelf/models/src/index.ts': "export * from './lib/book.model';\n",
@@ -106,7 +136,7 @@ const BASE = {
     '/** Joins names. */',
     'export function authorLine(names: string[]): string {',
     "  if (names.length <= 2) return names.join(' & ');",
-    "  return `${names[0]} et al.`;",
+    '  return `${names[0]} et al.`;',
     '}'
   ),
   'libs/bookshelf/ui/src/i18n/en.json': '{\n  "remove": "Remove",\n  "pages": "{{count}} pages"\n}\n',
@@ -127,7 +157,7 @@ const BASE = {
     "  selector: 'bs-reading-list-page',",
     '  imports: [BookCardComponent],',
     '  providers: [ReadingListStore],',
-    "  template: `@for (b of store.books(); track b.id) { <bs-book-card [book]=\"b\" (removed)=\"store.remove($event)\" /> }`,",
+    '  template: `@for (b of store.books(); track b.id) { <bs-book-card [book]="b" (removed)="store.remove($event)" /> }`,',
     '})',
     'export class ReadingListPage {',
     '  readonly store = inject(ReadingListStore);',
@@ -145,8 +175,26 @@ const BASE = {
   ),
   // ----- a small backend (bookshelf-api): handlers -> services -> repositories, a DI container, external clients; for the Flow tab -----
   'apps/bookshelf-api/project.json': '{ "name": "bookshelf-api" }\n',
-  'apps/bookshelf-api/tsconfig.app.json': JSON.stringify({ extends: '../../tsconfig.base.json', compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', experimentalDecorators: true, skipLibCheck: true, types: [] }, include: ['src/**/*.ts'], exclude: ['src/**/*.spec.ts'] }, null, 2) + '\n',
-  'apps/bookshelf-api/tsconfig.spec.json': JSON.stringify({ extends: './tsconfig.app.json', include: ['src/**/*.spec.ts'], exclude: [] }, null, 2) + '\n',
+  'apps/bookshelf-api/tsconfig.app.json':
+    JSON.stringify(
+      {
+        extends: '../../tsconfig.base.json',
+        compilerOptions: {
+          target: 'ES2022',
+          module: 'ESNext',
+          moduleResolution: 'Bundler',
+          experimentalDecorators: true,
+          skipLibCheck: true,
+          types: []
+        },
+        include: ['src/**/*.ts'],
+        exclude: ['src/**/*.spec.ts']
+      },
+      null,
+      2
+    ) + '\n',
+  'apps/bookshelf-api/tsconfig.spec.json':
+    JSON.stringify({ extends: './tsconfig.app.json', include: ['src/**/*.spec.ts'], exclude: [] }, null, 2) + '\n',
   'apps/bookshelf-api/src/di/container.ts': lines(
     'type Ctor<T = unknown> = new (...args: never[]) => T;',
     'const providers = new Map<symbol, Ctor>();',
@@ -167,7 +215,11 @@ const BASE = {
     '',
     'container.register(RATING_REPO, { useClass: DocStoreRatingRepository });'
   ),
-  'apps/bookshelf-api/src/shared/logger.ts': lines('export function log(message: string, data?: unknown): void {', '  console.log(JSON.stringify({ message, data }));', '}'),
+  'apps/bookshelf-api/src/shared/logger.ts': lines(
+    'export function log(message: string, data?: unknown): void {',
+    '  console.log(JSON.stringify({ message, data }));',
+    '}'
+  ),
   'apps/bookshelf-api/src/middleware/with-errors.ts': lines(
     "import { log } from '../shared/logger';",
     '',
@@ -297,7 +349,17 @@ const BASE = {
 }
 
 const HEAD = {
-  'package.json': JSON.stringify({ name: 'bookshelf', private: true, scripts: { start: 'nx serve bookshelf', test: 'nx run-many -t test', e2e: 'nx e2e bookshelf-e2e' }, dependencies: { '@angular/core': '19.2.0', '@angular/router': '19.2.0', '@ngrx/signals': '19.0.0', rxjs: '7.8.1' } }, null, 2) + '\n',
+  'package.json':
+    JSON.stringify(
+      {
+        name: 'bookshelf',
+        private: true,
+        scripts: { start: 'nx serve bookshelf', test: 'nx run-many -t test', e2e: 'nx e2e bookshelf-e2e' },
+        dependencies: { '@angular/core': '19.2.0', '@angular/router': '19.2.0', '@ngrx/signals': '19.0.0', rxjs: '7.8.1' }
+      },
+      null,
+      2
+    ) + '\n',
   'libs/bookshelf/models/src/index.ts': "export * from './lib/book.model';\nexport * from './lib/rating';\n",
   'libs/bookshelf/models/src/lib/book.model.ts': lines(
     "import type { Rating } from './rating';",
@@ -366,7 +428,8 @@ const HEAD = {
     '  })),',
     ');'
   ),
-  'libs/bookshelf/ui/src/index.ts': "export * from './lib/book-card/book-card.component';\nexport * from './lib/rating-stars/rating-stars.component';\n",
+  'libs/bookshelf/ui/src/index.ts':
+    "export * from './lib/book-card/book-card.component';\nexport * from './lib/rating-stars/rating-stars.component';\n",
   'libs/bookshelf/ui/src/lib/book-card/book-card.component.ts': lines(
     "import { Component, input, output } from '@angular/core';",
     "import type { Book } from '@bookshelf/models';",
@@ -424,10 +487,11 @@ const HEAD = {
     ' */',
     'export function authorLine(names: string[]): string {',
     "  if (names.length <= 2) return names.join(' & ');",
-    "  return `${names[0]} et al.`;",
+    '  return `${names[0]} et al.`;',
     '}'
   ),
-  'libs/bookshelf/ui/src/i18n/en.json': '{\n  "remove": "Remove",\n  "pages": "{{count}} pages",\n  "rate": "Rate this book",\n  "favourites": "Favourites"\n}\n',
+  'libs/bookshelf/ui/src/i18n/en.json':
+    '{\n  "remove": "Remove",\n  "pages": "{{count}} pages",\n  "rate": "Rate this book",\n  "favourites": "Favourites"\n}\n',
   'apps/bookshelf/src/app/app.routes.ts': lines(
     "import type { Routes } from '@angular/router';",
     '',
@@ -445,7 +509,7 @@ const HEAD = {
     "  selector: 'bs-reading-list-page',",
     '  imports: [BookCardComponent],',
     '  providers: [ReadingListStore],',
-    "  template: `@for (b of store.books(); track b.id) { <bs-book-card [book]=\"b\" (removed)=\"store.remove($event)\" (rated)=\"store.rate(b.id, $event)\" /> }`,",
+    '  template: `@for (b of store.books(); track b.id) { <bs-book-card [book]="b" (removed)="store.remove($event)" (rated)="store.rate(b.id, $event)" /> }`,',
     '})',
     'export class ReadingListPage {',
     '  readonly store = inject(ReadingListStore);',
@@ -522,7 +586,15 @@ const HEAD = {
   )
 }
 
-const ENV = { ...process.env, GIT_AUTHOR_NAME: 'Demo Author', GIT_AUTHOR_EMAIL: 'demo@example.com', GIT_COMMITTER_NAME: 'Demo Author', GIT_COMMITTER_EMAIL: 'demo@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }
+const ENV = {
+  ...process.env,
+  GIT_AUTHOR_NAME: 'Demo Author',
+  GIT_AUTHOR_EMAIL: 'demo@example.com',
+  GIT_COMMITTER_NAME: 'Demo Author',
+  GIT_COMMITTER_EMAIL: 'demo@example.com',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  GIT_CONFIG_NOSYSTEM: '1'
+}
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: ENV }).trim()
 function write(root, files) {
   for (const [p, text] of Object.entries(files)) {
@@ -563,7 +635,13 @@ export function makeDemoRepo(dir, opts = {}) {
   git(root, 'add', '-A')
   git(root, 'commit', '-q', '-m', 'Rate books on the reading list')
   const head = git(root, 'rev-parse', 'HEAD')
-  git(root, 'remote', 'add', 'origin', opts.provider === 'github' ? `git@${DEMO_GH.host}:${DEMO_GH.projectPath}.git` : `git@${DEMO.host}:${DEMO.projectPath}.git`)
+  git(
+    root,
+    'remote',
+    'add',
+    'origin',
+    opts.provider === 'github' ? `git@${DEMO_GH.host}:${DEMO_GH.projectPath}.git` : `git@${DEMO.host}:${DEMO.projectPath}.git`
+  )
   git(root, 'update-ref', 'refs/remotes/origin/master', base)
   git(root, 'update-ref', `refs/remotes/origin/${DEMO.branch}`, head)
   fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), 'node_modules/\n')
@@ -573,7 +651,13 @@ export function makeDemoRepo(dir, opts = {}) {
   // a made-up typed client package (not in Git), so the Flow tab has a typed external call; @acme/catalog-sdk stays uninstalled
   write(root, {
     'node_modules/@acme/docstore/package.json': '{ "name": "@acme/docstore", "version": "1.0.0", "types": "index.d.ts" }\n',
-    'node_modules/@acme/docstore/index.d.ts': lines('export declare class DocStore<T> {', '  constructor(table: string);', '  put(key: string, item: T): void;', '  query(where: (item: T) => boolean): T[];', '}')
+    'node_modules/@acme/docstore/index.d.ts': lines(
+      'export declare class DocStore<T> {',
+      '  constructor(table: string);',
+      '  put(key: string, item: T): void;',
+      '  query(where: (item: T) => boolean): T[];',
+      '}'
+    )
   })
   return { root, base, head, typescript: ts }
 }
@@ -582,19 +666,55 @@ export function makeDemoRepo(dir, opts = {}) {
 export function demoGitlab(repo) {
   const webBase = `https://${DEMO.host}/${DEMO.projectPath}`
   const mr = {
-    id: 7001, iid: DEMO.iid, project_id: DEMO.projectId, title: 'Rate books on the reading list',
-    description: 'Readers can rate a book from one to five stars on its card. Adds a Favourites route that lists books rated four or more.\n\n- `Book.author` becomes `authors: string[]`\n- new `RatingStarsComponent`',
-    state: 'opened', draft: false, source_branch: DEMO.branch, target_branch: 'master', web_url: `${webBase}/-/merge_requests/${DEMO.iid}`,
-    author: { username: 'alex.demo', name: 'Alex Demo' }, sha: repo.head,
+    id: 7001,
+    iid: DEMO.iid,
+    project_id: DEMO.projectId,
+    title: 'Rate books on the reading list',
+    description:
+      'Readers can rate a book from one to five stars on its card. Adds a Favourites route that lists books rated four or more.\n\n- `Book.author` becomes `authors: string[]`\n- new `RatingStarsComponent`',
+    state: 'opened',
+    draft: false,
+    source_branch: DEMO.branch,
+    target_branch: 'master',
+    web_url: `${webBase}/-/merge_requests/${DEMO.iid}`,
+    author: { username: 'alex.demo', name: 'Alex Demo' },
+    sha: repo.head,
     diff_refs: { base_sha: repo.base, head_sha: repo.head, start_sha: repo.base }
   }
-  const position = { base_sha: repo.base, head_sha: repo.head, start_sha: repo.base, position_type: 'text', old_path: 'libs/bookshelf/store/src/lib/reading-list.store.ts', new_path: 'libs/bookshelf/store/src/lib/reading-list.store.ts', new_line: 11, old_line: null }
+  const position = {
+    base_sha: repo.base,
+    head_sha: repo.head,
+    start_sha: repo.base,
+    position_type: 'text',
+    old_path: 'libs/bookshelf/store/src/lib/reading-list.store.ts',
+    new_path: 'libs/bookshelf/store/src/lib/reading-list.store.ts',
+    new_line: 11,
+    old_line: null
+  }
   const discussions = [
     {
       id: 'd1'.padEnd(40, 'a'),
       notes: [
-        { id: 8001, body: 'Is 400 pages the new threshold on purpose? The issue said 500.', author: { username: 'robin.demo', name: 'Robin Demo' }, created_at: '2026-12-20T09:12:00Z', resolvable: true, resolved: false, system: false, position },
-        { id: 8002, body: 'Yes, product asked for 400 in the last refinement.', author: { username: 'alex.demo', name: 'Alex Demo' }, created_at: '2026-12-20T10:03:00Z', resolvable: true, resolved: false, system: false, position }
+        {
+          id: 8001,
+          body: 'Is 400 pages the new threshold on purpose? The issue said 500.',
+          author: { username: 'robin.demo', name: 'Robin Demo' },
+          created_at: '2026-12-20T09:12:00Z',
+          resolvable: true,
+          resolved: false,
+          system: false,
+          position
+        },
+        {
+          id: 8002,
+          body: 'Yes, product asked for 400 in the last refinement.',
+          author: { username: 'alex.demo', name: 'Alex Demo' },
+          created_at: '2026-12-20T10:03:00Z',
+          resolvable: true,
+          resolved: false,
+          system: false,
+          position
+        }
       ]
     }
   ]
@@ -613,45 +733,151 @@ export function demoGitlab(repo) {
 export function demoGithub(repo) {
   const web = `https://${DEMO_GH.host}/${DEMO_GH.projectPath}`
   const pr = {
-    number: DEMO_GH.number, node_id: 'PR_demo42', title: 'Rate books on the reading list',
+    number: DEMO_GH.number,
+    node_id: 'PR_demo42',
+    title: 'Rate books on the reading list',
     body: 'Readers can rate a book from one to five stars on its card. Adds a Favourites route that lists books rated four or more.\n\n- `Book.author` becomes `authors: string[]`\n- new `RatingStarsComponent`',
-    state: 'open', draft: false, html_url: `${web}/pull/${DEMO_GH.number}`, user: { login: 'alex-demo' },
-    head: { ref: DEMO.branch, sha: repo.head, label: `acme:${DEMO.branch}`, repo: { full_name: DEMO_GH.projectPath, owner: { login: 'acme' } } },
+    state: 'open',
+    draft: false,
+    html_url: `${web}/pull/${DEMO_GH.number}`,
+    user: { login: 'alex-demo' },
+    head: {
+      ref: DEMO.branch,
+      sha: repo.head,
+      label: `acme:${DEMO.branch}`,
+      repo: { full_name: DEMO_GH.projectPath, owner: { login: 'acme' } }
+    },
     base: { ref: 'master', sha: repo.base, repo: { id: 101, full_name: DEMO_GH.projectPath } }
   }
   const threads = [
     {
-      id: 'PRRT_demo1', isResolved: false, isOutdated: false, path: 'libs/bookshelf/store/src/lib/reading-list.store.ts', line: 11, startLine: null, diffSide: 'RIGHT', startDiffSide: null, subjectType: 'LINE',
-      comments: { nodes: [
-        { id: 'PRRC_demo1', databaseId: 8001, body: 'Is 400 pages the new threshold on purpose? The issue said 500.', createdAt: '2026-12-20T09:12:00Z', state: 'SUBMITTED', author: { login: 'robin-demo', name: 'Robin Demo' } },
-        { id: 'PRRC_demo2', databaseId: 8002, body: 'Yes, product asked for 400 in the last refinement.', createdAt: '2026-12-20T10:03:00Z', state: 'SUBMITTED', author: { login: 'alex-demo', name: 'Alex Demo' } }
-      ] }
+      id: 'PRRT_demo1',
+      isResolved: false,
+      isOutdated: false,
+      path: 'libs/bookshelf/store/src/lib/reading-list.store.ts',
+      line: 11,
+      startLine: null,
+      diffSide: 'RIGHT',
+      startDiffSide: null,
+      subjectType: 'LINE',
+      comments: {
+        nodes: [
+          {
+            id: 'PRRC_demo1',
+            databaseId: 8001,
+            body: 'Is 400 pages the new threshold on purpose? The issue said 500.',
+            createdAt: '2026-12-20T09:12:00Z',
+            state: 'SUBMITTED',
+            author: { login: 'robin-demo', name: 'Robin Demo' }
+          },
+          {
+            id: 'PRRC_demo2',
+            databaseId: 8002,
+            body: 'Yes, product asked for 400 in the last refinement.',
+            createdAt: '2026-12-20T10:03:00Z',
+            state: 'SUBMITTED',
+            author: { login: 'alex-demo', name: 'Alex Demo' }
+          }
+        ]
+      }
     }
   ]
-  const issueComments = [{ id: 8100, body: 'Screenshots of the stars are in the issue.', created_at: '2026-12-19T16:40:00Z', user: { login: 'alex-demo' } }]
+  const issueComments = [
+    { id: 8100, body: 'Screenshots of the stars are in the issue.', created_at: '2026-12-19T16:40:00Z', user: { login: 'alex-demo' } }
+  ]
   return { pr, threads, issueComments }
 }
 
 /** A mocked risk analysis of the demo MR (what `--risk mock` answers in --demo): made up, not a model's output. */
 export const DEMO_RISK = {
-  summary: 'Two changes deserve a close look: the long-read threshold in the store moved, and Book.author became authors[], which breaks every reader of the old field.',
+  summary:
+    'Two changes deserve a close look: the long-read threshold in the store moved, and Book.author became authors[], which breaks every reader of the old field.',
   files: {
-    'libs/bookshelf/store/src/lib/reading-list.store.ts': { risk: 'high', findings: [
-      { severity: 'high', lines: { start: 11, end: 12, side: 'new' }, title: 'Long-read threshold lowered to 400 pages', risk: 'Books of 400 to 500 pages now show up as long reads, and favourites use the same filter style.', why: 'The filter changed from b.pages > 500 to b.pages >= 400.', check: 'Confirm the new threshold in the ticket, and look at the longReads snapshot in reading-list.store.spec.ts.', confidence: 'high', kind: 'logic' },
-      { severity: 'medium', lines: { start: 21, end: 24, side: 'new' }, title: 'rate() drops invalid ratings silently', risk: 'A wrong value from the UI is lost without any message or log.', why: 'if (!isRating(rating)) return; has no else branch.', check: 'Check what RatingStarsComponent can emit, and whether the UI should show an error.', confidence: 'medium', kind: 'logic' }
-    ] },
-    'libs/bookshelf/models/src/lib/book.model.ts': { risk: 'high', findings: [
-      { severity: 'high', lines: { start: 6, end: 6, side: 'new' }, title: 'Book.author replaced by authors[]', risk: 'Stored books and API responses that still send author no longer render a byline.', why: 'author: string is removed and authors: string[] is required.', check: 'Look up the /api/books response in the catalog service and any saved reading lists for the old field.', confidence: 'high', kind: 'api' }
-    ] },
-    'apps/bookshelf/src/app/app.routes.ts': { risk: 'medium', findings: [
-      { severity: 'medium', lines: { start: 5, end: 5, side: 'new' }, title: 'Favourites route shows all books', risk: 'The page never reads data.only, so /favourites lists every book.', why: 'ReadingListPage is reused with data: { only: "favourites" }.', check: 'Search ReadingListPage for ActivatedRoute data; nothing reads it yet.', confidence: 'medium', kind: 'logic' }
-    ] },
-    'libs/bookshelf/ui/src/lib/rating-stars/rating-stars.component.ts': { risk: 'medium', findings: [
-      { severity: 'medium', lines: { start: 5, end: 5, side: 'new' }, title: 'Star buttons have no accessible label', risk: 'Screen readers announce only the star characters.', why: 'The buttons contain only ★ / ☆.', check: 'Add an aria-label such as "Rate 4 of 5" and check with a screen reader.', confidence: 'high', kind: 'other' }
-    ] },
-    'package.json': { risk: 'low', findings: [
-      { severity: 'low', lines: { start: 10, end: 11, side: 'new' }, title: 'Angular minor upgrade', risk: 'A minor upgrade (19.1 to 19.2); no breaking changes expected.', why: 'Both @angular packages move together.', check: 'Run the e2e suite once.', confidence: 'medium', kind: 'other' }
-    ] }
+    'libs/bookshelf/store/src/lib/reading-list.store.ts': {
+      risk: 'high',
+      findings: [
+        {
+          severity: 'high',
+          lines: { start: 11, end: 12, side: 'new' },
+          title: 'Long-read threshold lowered to 400 pages',
+          risk: 'Books of 400 to 500 pages now show up as long reads, and favourites use the same filter style.',
+          why: 'The filter changed from b.pages > 500 to b.pages >= 400.',
+          check: 'Confirm the new threshold in the ticket, and look at the longReads snapshot in reading-list.store.spec.ts.',
+          confidence: 'high',
+          kind: 'logic'
+        },
+        {
+          severity: 'medium',
+          lines: { start: 21, end: 24, side: 'new' },
+          title: 'rate() drops invalid ratings silently',
+          risk: 'A wrong value from the UI is lost without any message or log.',
+          why: 'if (!isRating(rating)) return; has no else branch.',
+          check: 'Check what RatingStarsComponent can emit, and whether the UI should show an error.',
+          confidence: 'medium',
+          kind: 'logic'
+        }
+      ]
+    },
+    'libs/bookshelf/models/src/lib/book.model.ts': {
+      risk: 'high',
+      findings: [
+        {
+          severity: 'high',
+          lines: { start: 6, end: 6, side: 'new' },
+          title: 'Book.author replaced by authors[]',
+          risk: 'Stored books and API responses that still send author no longer render a byline.',
+          why: 'author: string is removed and authors: string[] is required.',
+          check: 'Look up the /api/books response in the catalog service and any saved reading lists for the old field.',
+          confidence: 'high',
+          kind: 'api'
+        }
+      ]
+    },
+    'apps/bookshelf/src/app/app.routes.ts': {
+      risk: 'medium',
+      findings: [
+        {
+          severity: 'medium',
+          lines: { start: 5, end: 5, side: 'new' },
+          title: 'Favourites route shows all books',
+          risk: 'The page never reads data.only, so /favourites lists every book.',
+          why: 'ReadingListPage is reused with data: { only: "favourites" }.',
+          check: 'Search ReadingListPage for ActivatedRoute data; nothing reads it yet.',
+          confidence: 'medium',
+          kind: 'logic'
+        }
+      ]
+    },
+    'libs/bookshelf/ui/src/lib/rating-stars/rating-stars.component.ts': {
+      risk: 'medium',
+      findings: [
+        {
+          severity: 'medium',
+          lines: { start: 5, end: 5, side: 'new' },
+          title: 'Star buttons have no accessible label',
+          risk: 'Screen readers announce only the star characters.',
+          why: 'The buttons contain only ★ / ☆.',
+          check: 'Add an aria-label such as "Rate 4 of 5" and check with a screen reader.',
+          confidence: 'high',
+          kind: 'other'
+        }
+      ]
+    },
+    'package.json': {
+      risk: 'low',
+      findings: [
+        {
+          severity: 'low',
+          lines: { start: 10, end: 11, side: 'new' },
+          title: 'Angular minor upgrade',
+          risk: 'A minor upgrade (19.1 to 19.2); no breaking changes expected.',
+          why: 'Both @angular packages move together.',
+          check: 'Run the e2e suite once.',
+          confidence: 'medium',
+          kind: 'other'
+        }
+      ]
+    }
   }
 }
 

@@ -6,7 +6,10 @@ import * as T from './tags.js'
 
 /** @param {unknown} s */
 export const esc = (s) =>
-  String(s ?? '').replace(/[&<>"']/g, (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (c) => /** @type {Record<string,string>} */ ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
+  )
 /** @param {string} p */
 export const baseName = (p) => p.split('/').pop() ?? p
 /** @param {string} s */
@@ -16,7 +19,13 @@ export const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 
 export const STATUSES = ['added', 'changed', 'renamed', 'deleted']
 export const STATUS_SIGN = /** @type {Record<string,string>} */ ({ added: '+', changed: '~', removed: '−' })
-export const STATUS_VAR = /** @type {Record<string,string>} */ ({ added: 'add', changed: 'chg', deleted: 'del', renamed: 'ren', unchanged: 'unc' })
+export const STATUS_VAR = /** @type {Record<string,string>} */ ({
+  added: 'add',
+  changed: 'chg',
+  deleted: 'del',
+  renamed: 'ren',
+  unchanged: 'unc'
+})
 
 /** Indexes the model once. @param {any} data */
 export function prepare(data) {
@@ -34,7 +43,18 @@ export function prepare(data) {
 export const changedSyms = (f) => (f.symbols || []).filter((/** @type {any} */ s) => s.status !== 'unchanged')
 
 export function defaultFilters() {
-  return { st: new Set(STATUSES), hideTests: false, hideStories: false, hideI18n: false, showExt: true, showSyms: true, q: '', riskOnly: /** @type {Set<string>|null} */ (null), tagOnly: /** @type {Set<string>} */ (new Set()), tagHide: /** @type {Set<string>} */ (new Set()) }
+  return {
+    st: new Set(STATUSES),
+    hideTests: false,
+    hideStories: false,
+    hideI18n: false,
+    showExt: true,
+    showSyms: true,
+    q: '',
+    riskOnly: /** @type {Set<string>|null} */ (null),
+    tagOnly: /** @type {Set<string>} */ (new Set()),
+    tagHide: /** @type {Set<string>} */ (new Set())
+  }
 }
 
 /** @param {any} n @param {ReturnType<typeof defaultFilters>} filt */
@@ -43,7 +63,12 @@ export function visible(n, filt) {
   if (filt.riskOnly && !filt.riskOnly.has(n.path)) return false
   // change kinds: "only" keeps files with that tag (no unchanged imports); "hide" drops files whose every change is hidden
   if (filt.tagOnly?.size && n.category === 'unchanged') return false
-  if ((filt.tagOnly?.size || filt.tagHide?.size) && n.category !== 'unchanged' && !T.fileVisibleByTags(n.tagsEff ?? T.effectiveTags(n, null), { only: filt.tagOnly, hide: filt.tagHide })) return false
+  if (
+    (filt.tagOnly?.size || filt.tagHide?.size) &&
+    n.category !== 'unchanged' &&
+    !T.fileVisibleByTags(n.tagsEff ?? T.effectiveTags(n, null), { only: filt.tagOnly, hide: filt.tagHide })
+  )
+    return false
   if (n.category === 'unchanged') return filt.showExt && !(filt.hideTests && n.test)
   if (!filt.st.has(n.status)) return false
   if (filt.hideTests && n.test) return false
@@ -53,7 +78,8 @@ export function visible(n, filt) {
 }
 /** @param {any} n @param {ReturnType<typeof defaultFilters>} filt */
 export const matches = (n, filt) =>
-  !!filt.q && (n.path.toLowerCase().includes(filt.q) || (n.symbols || []).some((/** @type {any} */ s) => s.name.toLowerCase().includes(filt.q)))
+  !!filt.q &&
+  (n.path.toLowerCase().includes(filt.q) || (n.symbols || []).some((/** @type {any} */ s) => s.name.toLowerCase().includes(filt.q)))
 
 // ---------- layout ----------
 export const COLS = [['unchanged'], ['models'], ['store'], ['ui'], ['lazy'], ['translations', 'mock', 'e2e', 'other'], ['serialization']]
@@ -87,7 +113,20 @@ export function computeLayout(m, filt, collapsed) {
       const del = nodes.reduce((s, n) => s + (n.del || 0), 0)
       if (collapsed.has(gid)) {
         const h = 54
-        boxes.push({ kind: 'g', id: gid, cat, x: gx, y: gy, w: NODE_W + PAD * 2, h, label: m.catLabel[cat] ?? cat, count: nodes.length, add, del, collapsed: true })
+        boxes.push({
+          kind: 'g',
+          id: gid,
+          cat,
+          x: gx,
+          y: gy,
+          w: NODE_W + PAD * 2,
+          h,
+          label: m.catLabel[cat] ?? cat,
+          count: nodes.length,
+          add,
+          del,
+          collapsed: true
+        })
         nodes.forEach((n) => anchors.set(n.id, { x: gx, y: gy, w: NODE_W + PAD * 2, h, id: gid }))
         y += h + GROUP_GAP
         continue
@@ -96,9 +135,7 @@ export function computeLayout(m, filt, collapsed) {
       const pboxes = []
       for (const p of projects) {
         const pid = `p:${cat}:${p}`
-        const pn = nodes
-          .filter((n) => n.project === p)
-          .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.path.localeCompare(b.path))
+        const pn = nodes.filter((n) => n.project === p).sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.path.localeCompare(b.path))
         const py = cy
         if (collapsed.has(pid)) {
           const h = P_HEAD + 8
@@ -119,7 +156,19 @@ export function computeLayout(m, filt, collapsed) {
         pboxes.push({ kind: 'p', id: pid, x: gx + PAD / 2, y: py, w: NODE_W + PAD, h: ny - py + 2, label: p, count: pn.length })
         cy = ny + 8
       }
-      boxes.push({ kind: 'g', id: gid, cat, x: gx, y: gy, w: NODE_W + PAD * 2, h: cy - gy + 4, label: m.catLabel[cat] ?? cat, count: nodes.length, add, del })
+      boxes.push({
+        kind: 'g',
+        id: gid,
+        cat,
+        x: gx,
+        y: gy,
+        w: NODE_W + PAD * 2,
+        h: cy - gy + 4,
+        label: m.catLabel[cat] ?? cat,
+        count: nodes.length,
+        add,
+        del
+      })
       boxes.push(...pboxes)
       y = cy + GROUP_GAP
     }
@@ -172,7 +221,15 @@ export function edgePaths(m, layout, filt) {
       const c = (sx - ex) / 2
       d = `M${sx},${ay} C${sx - c},${ay} ${ex + c},${by} ${ex + 2},${by}`
     }
-    const kind = x.kinds.has('import') ? 'import' : x.kinds.has('uses') ? 'uses' : x.kinds.has('asset') ? 'asset' : x.kinds.has('re-export') ? 're-export' : 'type-import'
+    const kind = x.kinds.has('import')
+      ? 'import'
+      : x.kinds.has('uses')
+        ? 'uses'
+        : x.kinds.has('asset')
+          ? 'asset'
+          : x.kinds.has('re-export')
+            ? 're-export'
+            : 'type-import'
     out.push({ d, kind, faded: x.unchanged, ends: [...x.ends], title: x.names.join('\n') })
   }
   return out
@@ -183,12 +240,50 @@ const KW =
   'import|from|export|const|let|var|function|return|if|else|for|while|of|in|new|class|interface|type|extends|implements|readonly|private|protected|public|static|async|await|true|false|null|undefined|as|typeof|keyof|this|void|enum|default|switch|case|break|continue|throw|try|catch|finally|satisfies|declare|abstract|get|set|yield|describe|it|expect|beforeEach|afterEach'
 /** @type {Record<string, [RegExp, string][]>} */
 const RULES = {
-  ts: [[/\/\/.*$|\/\*.*?\*\/|\/\*.*$|^\s*\*.*$/y, 'com'], [/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`?/y, 'str'], [/@\w+/y, 'dec'], [new RegExp(`\\b(?:${KW})\\b`, 'y'), 'kw'], [/\b\d+(?:\.\d+)?\b/y, 'num'], [/\b[A-Z][A-Za-z0-9_]*\b/y, 'type']],
-  html: [[/<!--.*?-->|<!--.*$/y, 'com'], [/<\/?[\w-]+|\/?>/y, 'tag'], [/'[^']*'|"[^"]*"/y, 'str'], [/\{\{.*?\}\}/y, 'dec'], [/@(?:if|else|for|switch|case|default|defer|let|empty)\b/y, 'kw'], [/[\w\-[\]()*#@.:]+(?==)/y, 'attr']],
-  scss: [[/\/\/.*$|\/\*.*?\*\/|\/\*.*$/y, 'com'], [/'[^']*'|"[^"]*"/y, 'str'], [/\$[\w-]+/y, 'dec'], [/@[\w-]+/y, 'kw'], [/(?<=^\s*)[\w-]+(?=\s*:[^:])/y, 'attr'], [/#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|s|ms)?\b/y, 'num'], [/[.&][\w-]+|:{1,2}[\w-]+/y, 'tag']],
-  json: [[/"(?:\\.|[^"\\])*"(?=\s*:)/y, 'attr'], [/"(?:\\.|[^"\\])*"/y, 'str'], [/\b(?:true|false|null)\b/y, 'kw'], [/-?\b\d+(?:\.\d+)?\b/y, 'num']],
-  yaml: [[/#.*$/y, 'com'], [/(?<=^\s*-?\s*)[^:#'"\s][^:#]*?(?=:(\s|$))/y, 'attr'], [/'[^']*'|"[^"]*"/y, 'str'], [/\b(?:true|false|null)\b/y, 'kw'], [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\{[0-9A-F-]{36}\}/y, 'num']],
-  md: [[/^#+ .*$/y, 'kw'], [/`[^`]*`/y, 'str'], [/\*\*[^*]+\*\*/y, 'type'], [/\[[^\]]*\]\([^)]*\)/y, 'dec']]
+  ts: [
+    [/\/\/.*$|\/\*.*?\*\/|\/\*.*$|^\s*\*.*$/y, 'com'],
+    [/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`?/y, 'str'],
+    [/@\w+/y, 'dec'],
+    [new RegExp(`\\b(?:${KW})\\b`, 'y'), 'kw'],
+    [/\b\d+(?:\.\d+)?\b/y, 'num'],
+    [/\b[A-Z][A-Za-z0-9_]*\b/y, 'type']
+  ],
+  html: [
+    [/<!--.*?-->|<!--.*$/y, 'com'],
+    [/<\/?[\w-]+|\/?>/y, 'tag'],
+    [/'[^']*'|"[^"]*"/y, 'str'],
+    [/\{\{.*?\}\}/y, 'dec'],
+    [/@(?:if|else|for|switch|case|default|defer|let|empty)\b/y, 'kw'],
+    [/[\w\-[\]()*#@.:]+(?==)/y, 'attr']
+  ],
+  scss: [
+    [/\/\/.*$|\/\*.*?\*\/|\/\*.*$/y, 'com'],
+    [/'[^']*'|"[^"]*"/y, 'str'],
+    [/\$[\w-]+/y, 'dec'],
+    [/@[\w-]+/y, 'kw'],
+    [/(?<=^\s*)[\w-]+(?=\s*:[^:])/y, 'attr'],
+    [/#[0-9a-fA-F]{3,8}\b|\b\d+(?:\.\d+)?(?:px|rem|em|%|vh|vw|s|ms)?\b/y, 'num'],
+    [/[.&][\w-]+|:{1,2}[\w-]+/y, 'tag']
+  ],
+  json: [
+    [/"(?:\\.|[^"\\])*"(?=\s*:)/y, 'attr'],
+    [/"(?:\\.|[^"\\])*"/y, 'str'],
+    [/\b(?:true|false|null)\b/y, 'kw'],
+    [/-?\b\d+(?:\.\d+)?\b/y, 'num']
+  ],
+  yaml: [
+    [/#.*$/y, 'com'],
+    [/(?<=^\s*-?\s*)[^:#'"\s][^:#]*?(?=:(\s|$))/y, 'attr'],
+    [/'[^']*'|"[^"]*"/y, 'str'],
+    [/\b(?:true|false|null)\b/y, 'kw'],
+    [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b|\{[0-9A-F-]{36}\}/y, 'num']
+  ],
+  md: [
+    [/^#+ .*$/y, 'kw'],
+    [/`[^`]*`/y, 'str'],
+    [/\*\*[^*]+\*\*/y, 'type'],
+    [/\[[^\]]*\]\([^)]*\)/y, 'dec']
+  ]
 }
 /** @param {string} line @param {string} lang */
 export function hl(line, lang) {
@@ -252,9 +347,17 @@ export function diffTable(f, keep, opts = {}) {
   /** @type {string[]} */
   const rows = []
   ;(f.hunks || []).forEach((/** @type {any} */ hk, /** @type {number} */ h) => {
-    const entries = /** @type {[number, any[]][]} */ (hk.lines.map((/** @type {any[]} */ l, /** @type {number} */ i) => [i, l]).filter((/** @type {[number, any[]]} */ e) => !keep || keep(e[1])))
+    const entries = /** @type {[number, any[]][]} */ (
+      hk.lines
+        .map((/** @type {any[]} */ l, /** @type {number} */ i) => [i, l])
+        .filter((/** @type {[number, any[]]} */ e) => !keep || keep(e[1]))
+    )
     if (!entries.length) return
-    rows.push(split ? `<tr class="h"><td class="ln"></td><td class="code" colspan="4">${esc(hk.header)}</td></tr>` : `<tr class="h"><td class="ln"></td><td class="ln"></td><td class="sg"></td><td class="code">${esc(hk.header)}</td></tr>`)
+    rows.push(
+      split
+        ? `<tr class="h"><td class="ln"></td><td class="code" colspan="4">${esc(hk.header)}</td></tr>`
+        : `<tr class="h"><td class="ln"></td><td class="ln"></td><td class="sg"></td><td class="code">${esc(hk.header)}</td></tr>`
+    )
     const folded = opts.collapse?.(h)
     if (folded) {
       rows.push(`<tr class="hcoll" data-h="${h}"><td colspan="${cols}">${folded}</td></tr>`)
@@ -267,7 +370,12 @@ export function diffTable(f, keep, opts = {}) {
       if (wd.has(i)) return wd.get(i)
       const j = pairs.get(i)
       const l = hk.lines[i]
-      const res = j === undefined ? null : l[0] === '-' ? R.wordDiff(l[3], hk.lines[j][3])?.a ?? null : R.wordDiff(hk.lines[j][3], l[3])?.b ?? null
+      const res =
+        j === undefined
+          ? null
+          : l[0] === '-'
+            ? (R.wordDiff(l[3], hk.lines[j][3])?.a ?? null)
+            : (R.wordDiff(hk.lines[j][3], l[3])?.b ?? null)
       wd.set(i, res)
       return res
     }
@@ -292,7 +400,10 @@ export function diffTable(f, keep, opts = {}) {
         }
       }
       let out = full ? `<tr class="extra"><td colspan="${cols}">${full}</td></tr>` : ''
-      if (left || right) out += split ? `<tr class="extra side"><td colspan="2">${left}</td><td class="mid"></td><td colspan="2">${right}</td></tr>` : `<tr class="extra"><td colspan="${cols}">${left}${right}</td></tr>`
+      if (left || right)
+        out += split
+          ? `<tr class="extra side"><td colspan="2">${left}</td><td class="mid"></td><td colspan="2">${right}</td></tr>`
+          : `<tr class="extra"><td colspan="${cols}">${left}${right}</td></tr>`
       return out
     }
     if (!split) {
@@ -318,15 +429,17 @@ export function diffTable(f, keep, opts = {}) {
       const Rl = row.r === null ? null : hk.lines[row.r]
       const ctx = row.l !== null && row.l === row.r
       const left = L
-        ? `<td class="ln lo${cls(h, /** @type {number} */ (row.l)) ? ' ' + cls(h, /** @type {number} */ (row.l)) : ''}" data-side="l" title="Comment on this line (Shift: extend)">${L[0] === '\\' ? '' : L[1] ?? ''}</td><td class="code ${L[0] === '-' ? 'd' : ''}">${code(/** @type {number} */ (row.l))}</td>`
+        ? `<td class="ln lo${cls(h, /** @type {number} */ (row.l)) ? ' ' + cls(h, /** @type {number} */ (row.l)) : ''}" data-side="l" title="Comment on this line (Shift: extend)">${L[0] === '\\' ? '' : (L[1] ?? '')}</td><td class="code ${L[0] === '-' ? 'd' : ''}">${code(/** @type {number} */ (row.l))}</td>`
         : '<td class="ln fill"></td><td class="code fill"></td>'
       const right = Rl
-        ? `<td class="ln ln-new${!ctx && cls(h, /** @type {number} */ (row.r)) ? ' ' + cls(h, /** @type {number} */ (row.r)) : ''}" data-side="r" title="Comment on this line (Shift: extend)">${Rl[0] === '\\' ? '' : Rl[2] ?? ''}</td><td class="code ${Rl[0] === '+' ? 'a' : ''}">${code(/** @type {number} */ (row.r))}</td>`
+        ? `<td class="ln ln-new${!ctx && cls(h, /** @type {number} */ (row.r)) ? ' ' + cls(h, /** @type {number} */ (row.r)) : ''}" data-side="r" title="Comment on this line (Shift: extend)">${Rl[0] === '\\' ? '' : (Rl[2] ?? '')}</td><td class="code ${Rl[0] === '+' ? 'a' : ''}">${code(/** @type {number} */ (row.r))}</td>`
         : '<td class="ln fill"></td><td class="code fill"></td>'
       const line = Rl && Rl[0] !== '\\' ? Rl[2] : null
       const rowCls = [ctx ? cls(h, /** @type {number} */ (row.l)) : ''].join(' ')
       const g = [row.l, row.r].map((x) => (x === null ? '' : gut(h, x))).find(Boolean) ?? ''
-      rows.push(`<tr class="sp ${rowCls}" data-h="${h}"${row.l !== null ? ` data-l="${row.l}"` : ''}${row.r !== null ? ` data-r="${row.r}"` : ''}${line ? ` data-line="${line}"` : ''}>${left}<td class="mid ${g}"></td>${right}</tr>`)
+      rows.push(
+        `<tr class="sp ${rowCls}" data-h="${h}"${row.l !== null ? ` data-l="${row.l}"` : ''}${row.r !== null ? ` data-r="${row.r}"` : ''}${line ? ` data-line="${line}"` : ''}>${left}<td class="mid ${g}"></td>${right}</tr>`
+      )
       rows.push(extra(.../** @type {number[]} */ ([row.l, row.r].filter((x) => x !== null))))
     }
   })
@@ -355,12 +468,17 @@ export function changedLine(f, sym) {
 export function memberHtml(s, withLinks) {
   const ms = (s.members || []).filter((/** @type {any} */ mm) => mm.status !== 'unchanged' || s.status === 'added')
   const unch = (s.members || []).filter((/** @type {any} */ mm) => mm.status === 'unchanged').length
-  if (!ms.length && !s.metaChanges?.length) return unch && s.status === 'changed' ? `<div class="mem hint">${unch} members unchanged (body / implementation changed)</div>` : ''
+  if (!ms.length && !s.metaChanges?.length)
+    return unch && s.status === 'changed' ? `<div class="mem hint">${unch} members unchanged (body / implementation changed)</div>` : ''
   let h = '<div class="mem">'
-  for (const c of s.metaChanges || []) h += `<div class="bg-changed">@${esc(c.key)}: <s>${esc(JSON.stringify(c.base))}</s> <span class="arrow">→</span> ${esc(JSON.stringify(c.head))}</div>`
+  for (const c of s.metaChanges || [])
+    h += `<div class="bg-changed">@${esc(c.key)}: <s>${esc(JSON.stringify(c.base))}</s> <span class="arrow">→</span> ${esc(JSON.stringify(c.head))}</div>`
   for (const mm of ms) {
     const label = mm.status === 'type-changed' ? `${esc(mm.base)} <span class="arrow">→</span> ${esc(mm.head)}` : esc(mm.head ?? mm.base)
-    const link = withLinks && (mm.headRange || mm.baseRange) ? ` data-mh="${mm.headRange || ''}" data-mb="${mm.baseRange || ''}" class="bg-${mm.status} click" title="Show the diff of this member"` : ` class="bg-${mm.status}"`
+    const link =
+      withLinks && (mm.headRange || mm.baseRange)
+        ? ` data-mh="${mm.headRange || ''}" data-mb="${mm.baseRange || ''}" class="bg-${mm.status} click" title="Show the diff of this member"`
+        : ` class="bg-${mm.status}"`
     h += `<div${link}><span class="st-${mm.status}">${/** @type {Record<string,string>} */ ({ added: '+', removed: '−', 'type-changed': '~', 'body-changed': '~', unchanged: ' ' })[mm.status] ?? ''}</span> <span class="kind">${esc(mm.kind)}</span> ${label}${mm.status === 'body-changed' ? ' <span class="hint">(body changed)</span>' : ''}</div>`
   }
   if (unch && s.status !== 'added') h += `<div class="hint">+ ${unch} unchanged member${unch > 1 ? 's' : ''}</div>`
@@ -410,10 +528,13 @@ export function fileBodyHtml(m, f, dopts = {}) {
     for (const s of [...ch, ...un])
       h += `<tr class="click ${s.status === 'unchanged' ? 'unch' : ''}" data-sym="${esc(s.name)}"><td class="c-st st-${s.status}">${s.status}</td><td class="c-kind"><span class="kind">${esc(s.kind)}</span></td><td><b class="mono">${esc(s.name)}</b>${memberHtml(s, false)}</td></tr>`
     h += '</table>'
-  } else if (f.lang === 'ts' && m.data.symbols === false && f.status !== 'unchanged') h += `<p class="hint">Files-only view: no TypeScript compiler was found, so symbols and imports are not shown.</p>`
-  else if (f.lang !== 'ts' && f.status !== 'unchanged') h += `<p class="hint">${esc(String(f.lang).toUpperCase())} file — shown with line counts only (no symbol analysis).</p>`
+  } else if (f.lang === 'ts' && m.data.symbols === false && f.status !== 'unchanged')
+    h += `<p class="hint">Files-only view: no TypeScript compiler was found, so symbols and imports are not shown.</p>`
+  else if (f.lang !== 'ts' && f.status !== 'unchanged')
+    h += `<p class="hint">${esc(String(f.lang).toUpperCase())} file — shown with line counts only (no symbol analysis).</p>`
   h += relatedHtml(m, f)
-  if (f.status === 'unchanged') h += `<p class="hint">This file is not changed by the ${hostWords(m.data?.mr?.provider).short}. It is shown because a changed file imports it.</p>`
+  if (f.status === 'unchanged')
+    h += `<p class="hint">This file is not changed by the ${hostWords(m.data?.mr?.provider).short}. It is shown because a changed file imports it.</p>`
   else h += `<h3>Diff</h3>${dopts.top ?? ''}${f.binary ? '<p class="hint">Binary file.</p>' : diffTable(f, null, dopts)}`
   return h
 }
@@ -440,15 +561,21 @@ export function statsHtml(m) {
   /** @type {Record<string, number>} */
   const st = {}
   for (const f of m.files) st[f.status] = (st[f.status] || 0) + 1
-  h += `<tr><td colspan="5" class="left">${Object.entries(st).map(([k, v]) => `<span class="st-${k}">${v} ${k}</span>`).join(' · ')}</td></tr></table>`
+  h += `<tr><td colspan="5" class="left">${Object.entries(st)
+    .map(([k, v]) => `<span class="st-${k}">${v} ${k}</span>`)
+    .join(' · ')}</td></tr></table>`
   /** @type {Record<string, Record<string, number>>} */
   const kinds = {}
-  for (const f of m.files) for (const s of f.symbols || []) {
-    const k = (kinds[s.kind] ||= { added: 0, changed: 0, removed: 0, unchanged: 0 })
-    k[s.status]++
-  }
-  h += '<h2>Symbols by kind</h2><table class="counts"><tr><th>Kind</th><th class="st-added">add</th><th class="st-changed">chg</th><th class="st-removed">del</th><th class="st-unchanged">same</th></tr>'
-  for (const [k, v] of Object.entries(kinds).sort((a, b) => b[1].added + b[1].changed + b[1].removed - (a[1].added + a[1].changed + a[1].removed)))
+  for (const f of m.files)
+    for (const s of f.symbols || []) {
+      const k = (kinds[s.kind] ||= { added: 0, changed: 0, removed: 0, unchanged: 0 })
+      k[s.status]++
+    }
+  h +=
+    '<h2>Symbols by kind</h2><table class="counts"><tr><th>Kind</th><th class="st-added">add</th><th class="st-changed">chg</th><th class="st-removed">del</th><th class="st-unchanged">same</th></tr>'
+  for (const [k, v] of Object.entries(kinds).sort(
+    (a, b) => b[1].added + b[1].changed + b[1].removed - (a[1].added + a[1].changed + a[1].removed)
+  ))
     h += `<tr><td><span class="kind">${esc(k)}</span></td><td>${v.added || ''}</td><td>${v.changed || ''}</td><td>${v.removed || ''}</td><td>${v.unchanged || ''}</td></tr>`
   return h + '</table>'
 }
@@ -471,7 +598,13 @@ export function symbolListHtml(m, filt) {
   for (const f of [...m.files].sort((a, b) => a.order - b.order)) {
     if (!visible(f, filt)) continue
     for (const s of changedSyms(f)) {
-      if (filt.q && !s.name.toLowerCase().includes(filt.q) && !f.path.toLowerCase().includes(filt.q) && !s.kind.toLowerCase().includes(filt.q)) continue
+      if (
+        filt.q &&
+        !s.name.toLowerCase().includes(filt.q) &&
+        !f.path.toLowerCase().includes(filt.q) &&
+        !s.kind.toLowerCase().includes(filt.q)
+      )
+        continue
       const mc = (s.members || []).filter((/** @type {any} */ x) => x.status !== 'unchanged').length
       rows.push(
         `<tr class="click" data-file="${esc(f.id)}" data-sym="${esc(s.name)}"><td class="c-sg st-${s.status}">${STATUS_SIGN[s.status] ?? ''}</td><td class="c-kind"><span class="kind">${esc(s.kind)}</span></td><td><b class="mono">${esc(s.name)}</b>${mc && s.status === 'changed' ? ` <span class="hint">(${mc} member${mc > 1 ? 's' : ''})</span>` : ''}${s.meta?.movedTo || s.meta?.movedFrom ? ' <span class="st-renamed">(moved)</span>' : ''}<div class="hint">${esc(baseName(f.path))}</div></td></tr>`
@@ -485,7 +618,9 @@ export function symbolListHtml(m, filt) {
 /** @param {any} data */
 export function unclassifiedHtml(data) {
   return data.unclassified.length
-    ? '<ul class="uncl">' + data.unclassified.map((/** @type {any} */ u) => `<li><code>${esc(baseName(u.file))}</code>: ${esc(u.what)}</li>`).join('') + '</ul>'
+    ? '<ul class="uncl">' +
+        data.unclassified.map((/** @type {any} */ u) => `<li><code>${esc(baseName(u.file))}</code>: ${esc(u.what)}</li>`).join('') +
+        '</ul>'
     : 'Everything was classified.'
 }
 
@@ -493,7 +628,14 @@ export function unclassifiedHtml(data) {
 export function unresolvedHtml(data) {
   const u = data.unresolved ?? []
   return u.length
-    ? '<ul class="uncl">' + u.map((/** @type {any} */ x) => `<li title="${esc(x.file)}"><code>${esc(baseName(x.file))}</code> imports <code>${esc(x.spec)}</code>: ${esc(x.why)}</li>`).join('') + '</ul>'
+    ? '<ul class="uncl">' +
+        u
+          .map(
+            (/** @type {any} */ x) =>
+              `<li title="${esc(x.file)}"><code>${esc(baseName(x.file))}</code> imports <code>${esc(x.spec)}</code>: ${esc(x.why)}</li>`
+          )
+          .join('') +
+        '</ul>'
     : 'Every internal import resolved to a file.'
 }
 
@@ -551,7 +693,11 @@ export function chooseWorkspace(list, opts) {
 }
 
 /** @param {PickWs} w @param {string} q */
-const wsMatches = (w, q) => !q || [w.name, w.branch ?? '', w.project, baseName(w.path), w.mr ? `${reqRef(w.provider, w.mr.iid)} ${w.mr.iid} ${w.mr.title}` : ''].some((x) => x.toLowerCase().includes(q))
+const wsMatches = (w, q) =>
+  !q ||
+  [w.name, w.branch ?? '', w.project, baseName(w.path), w.mr ? `${reqRef(w.provider, w.mr.iid)} ${w.mr.iid} ${w.mr.title}` : ''].some((x) =>
+    x.toLowerCase().includes(q)
+  )
 
 /** @param {PickWs|null|undefined} w */
 export function workspaceLabel(w) {
@@ -617,28 +763,56 @@ export function layoutRulesHtml(data) {
 
 /** The suggested-order hint, from the layout's column weights. @param {any} data */
 export function orderHint(data) {
-  if (!data.layout || data.layout.id === 'frontend') return 'models → store / services → UI → lazy / routes / guards → templates & styles → translations → content serialization → tests. Within a step, dependencies first.'
+  if (!data.layout || data.layout.id === 'frontend')
+    return 'models → store / services → UI → lazy / routes / guards → templates & styles → translations → content serialization → tests. Within a step, dependencies first.'
   const used = new Set(data.files.map((/** @type {any} */ f) => f.category))
-  const labels = (data.layoutColumns ?? data.categories.map((/** @type {any} */ c) => [c[0], c[1], 0])).filter((/** @type {any} */ c) => used.has(c[0]))
+  const labels = (data.layoutColumns ?? data.categories.map((/** @type {any} */ c) => [c[0], c[1], 0])).filter((/** @type {any} */ c) =>
+    used.has(c[0])
+  )
   return `${labels.map((/** @type {any} */ c) => c[1]).join(' → ')}. Types and schemas first; within a step, dependencies first; tests last.`
 }
 
 /** "fetched 1.2 s · " / "fetch failed · " for the header. @param {any} f */
 export function fetchText(f) {
   if (!f || f.skipped) return ''
-  return f.ok ? `fetched ${esc(f.what)} in ${(f.ms / 1000).toFixed(1)} s · ` : `<span class="st-deleted" title="${esc(f.error ?? '')}">fetch failed (using the clone as it is)</span> · `
+  return f.ok
+    ? `fetched ${esc(f.what)} in ${(f.ms / 1000).toFixed(1)} s · `
+    : `<span class="st-deleted" title="${esc(f.error ?? '')}">fetch failed (using the clone as it is)</span> · `
 }
 
 /** The note when the workspace is on the request's branch but not at its head. @param {any} c @param {string} [short] MR or PR */
 export function checkoutNoteHtml(c, short = 'MR') {
   if (!c || (!c.behind && !c.ahead)) return ''
-  if (!c.behind) return `<div class="note">Your checkout has ${c.ahead} local commit${c.ahead > 1 ? 's' : ''} that the ${short} head does not (not pushed yet?). Files open from your checkout.</div>`
+  if (!c.behind)
+    return `<div class="note">Your checkout has ${c.ahead} local commit${c.ahead > 1 ? 's' : ''} that the ${short} head does not (not pushed yet?). Files open from your checkout.</div>`
   const n = `${c.behind} commit${c.behind > 1 ? 's' : ''}`
   return `<div class="note behind">Your checkout is behind the ${short} head (${n}). ${c.canUpdate ? `<button class="small primary" id="updateCheckout" title="git merge --ff-only to the ${short} head: only a fast-forward, nothing local is lost">Update checkout</button>` : `<span class="hint">Cannot update here: ${esc(c.why)}.</span>`}</div>`
 }
 
 /** Orca theme variables captured for the pop-out window (it has no Orca tokens of its own). */
-export const ORCA_TOKENS = ['background', 'foreground', 'card', 'card-foreground', 'popover', 'popover-foreground', 'primary', 'primary-foreground', 'secondary', 'secondary-foreground', 'muted', 'muted-foreground', 'accent', 'accent-foreground', 'destructive', 'border', 'input', 'ring', 'radius', 'font-sans', 'font-mono'].map((n) => `--orca-${n}`)
+export const ORCA_TOKENS = [
+  'background',
+  'foreground',
+  'card',
+  'card-foreground',
+  'popover',
+  'popover-foreground',
+  'primary',
+  'primary-foreground',
+  'secondary',
+  'secondary-foreground',
+  'muted',
+  'muted-foreground',
+  'accent',
+  'accent-foreground',
+  'destructive',
+  'border',
+  'input',
+  'ring',
+  'radius',
+  'font-sans',
+  'font-mono'
+].map((n) => `--orca-${n}`)
 
 /**
  * Which workspace / MR an editor tab (.spyhop JSON) or the pop-out boot data points at; null when
@@ -668,7 +842,12 @@ export function pointerFrom(src) {
 export function channelHint(err) {
   const code = String(err?.code ?? '')
   const msg = String(err?.message ?? '')
-  if (/^(timeout|unavailable|unknown_method|not_permitted|consent_required|capability_denied|plugin_disabled|approval_required|bad_answer|action_failed)$/.test(code) || /approv|disabled|not running|no handler|timed out/i.test(msg))
+  if (
+    /^(timeout|unavailable|unknown_method|not_permitted|consent_required|capability_denied|plugin_disabled|approval_required|bad_answer|action_failed)$/.test(
+      code
+    ) ||
+    /approv|disabled|not running|no handler|timed out/i.test(msg)
+  )
     return 'The plugin may have been changed, stopped or need approval: reopen the panel, or run `orca plugin dev load <plugin folder> --json` and approve what it lists (Settings → Plugins works too), then Retry.'
   return ''
 }

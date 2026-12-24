@@ -23,7 +23,12 @@ const okRef = (b: string) => /^[\w./-]+$/.test(b) && !b.startsWith('-') && !b.in
 const shortErr = (e: unknown) => {
   const err = e as { stderr?: string; message?: string; timeout?: boolean }
   const text = String(err.stderr || err.message || e)
-  const line = text.split('\n').map((l) => l.trim()).filter(Boolean).find((l) => /fatal|error|denied|could not|timed out|unable/i.test(l)) ?? text.split('\n')[0]
+  const line =
+    text
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .find((l) => /fatal|error|denied|could not|timed out|unable/i.test(l)) ?? text.split('\n')[0]
   return line.replace(/^fatal:\s*/, '').slice(0, 200)
 }
 
@@ -32,13 +37,21 @@ const shortErr = (e: unknown) => {
  * and for a fork MR `+refs/merge-requests/<iid>/head:refs/remotes/<remote>/merge-requests/<iid>`
  * (`extra`: the host's own ref for the request, such as GitHub's `refs/pull/<n>/head`).
  */
-export function fetchRefs(run: Run, root: string, remote: string, spec: { branches?: string[]; mrIid?: number | null; extra?: { src: string; dst: string } | null }, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS): FetchResult {
+export function fetchRefs(
+  run: Run,
+  root: string,
+  remote: string,
+  spec: { branches?: string[]; mrIid?: number | null; extra?: { src: string; dst: string } | null },
+  timeoutMs = DEFAULT_FETCH_TIMEOUT_MS
+): FetchResult {
   const t0 = Date.now()
   const refspecs: string[] = []
   for (const b of new Set(spec.branches ?? [])) if (b && okRef(b)) refspecs.push(`+refs/heads/${b}:refs/remotes/${remote}/${b}`)
-  if (spec.mrIid && Number.isInteger(spec.mrIid)) refspecs.push(`+refs/merge-requests/${spec.mrIid}/head:refs/remotes/${remote}/merge-requests/${spec.mrIid}`)
+  if (spec.mrIid && Number.isInteger(spec.mrIid))
+    refspecs.push(`+refs/merge-requests/${spec.mrIid}/head:refs/remotes/${remote}/merge-requests/${spec.mrIid}`)
   const x = spec.extra
-  if (x && /^refs\/(merge-requests|pull)\/\d+\/head$/.test(x.src) && x.dst.startsWith(`refs/remotes/${remote}/`) && okRef(x.dst)) refspecs.push(`+${x.src}:${x.dst}`)
+  if (x && /^refs\/(merge-requests|pull)\/\d+\/head$/.test(x.src) && x.dst.startsWith(`refs/remotes/${remote}/`) && okRef(x.dst))
+    refspecs.push(`+${x.src}:${x.dst}`)
   if (!refspecs.length || !okRef(remote)) return { ok: true, ms: 0, refs: [], skipped: true }
   try {
     git(run, root, ['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--quiet', remote, ...refspecs], timeoutMs)
@@ -53,8 +66,22 @@ export function fetchRefs(run: Run, root: string, remote: string, spec: { branch
  * `refs/merge-requests/<iid>/head`, GitHub `refs/pull/<n>/head`); that ref is also the fallback
  * when a SHA is still missing (source branch deleted, force-pushed away).
  */
-export function fetchForRequest(run: Run, root: string, remote: string, plan: FetchPlan, fork: boolean, shas: string[], timeoutMs?: number): FetchResult {
-  const r = fetchRefs(run, root, remote, fork ? { branches: plan.branches, extra: plan.requestRef } : { branches: plan.branches }, timeoutMs)
+export function fetchForRequest(
+  run: Run,
+  root: string,
+  remote: string,
+  plan: FetchPlan,
+  fork: boolean,
+  shas: string[],
+  timeoutMs?: number
+): FetchResult {
+  const r = fetchRefs(
+    run,
+    root,
+    remote,
+    fork ? { branches: plan.branches, extra: plan.requestRef } : { branches: plan.branches },
+    timeoutMs
+  )
   if (r.ok && !fork && shas.some((s) => !hasCommit(run, root, s))) {
     const r2 = fetchRefs(run, root, remote, { extra: plan.requestRef }, timeoutMs)
     return { ok: r2.ok, ms: r.ms + r2.ms, refs: [...r.refs, ...r2.refs], ...(r2.error ? { error: r2.error } : {}) }
@@ -63,9 +90,26 @@ export function fetchForRequest(run: Run, root: string, remote: string, plan: Fe
 }
 
 /** GitLab's MR: its branches (target project) or its merge-request ref (fork or deleted source branch). */
-export function fetchForMr(run: Run, root: string, remote: string, mr: { iid: number; source_branch: string; target_branch: string; source_project_id?: number; target_project_id?: number; project_id?: number }, shas: string[], timeoutMs?: number): FetchResult {
+export function fetchForMr(
+  run: Run,
+  root: string,
+  remote: string,
+  mr: {
+    iid: number
+    source_branch: string
+    target_branch: string
+    source_project_id?: number
+    target_project_id?: number
+    project_id?: number
+  },
+  shas: string[],
+  timeoutMs?: number
+): FetchResult {
   const fork = mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
-  const plan = { branches: fork ? [mr.target_branch] : [mr.source_branch, mr.target_branch], requestRef: { src: `refs/merge-requests/${mr.iid}/head`, dst: `refs/remotes/${remote}/merge-requests/${mr.iid}` } }
+  const plan = {
+    branches: fork ? [mr.target_branch] : [mr.source_branch, mr.target_branch],
+    requestRef: { src: `refs/merge-requests/${mr.iid}/head`, dst: `refs/remotes/${remote}/merge-requests/${mr.iid}` }
+  }
   return fetchForRequest(run, root, remote, plan, fork, shas, timeoutMs)
 }
 
@@ -89,7 +133,13 @@ export type CheckoutState = {
   why: string | null
 }
 
-export function checkoutState(run: Run, root: string, branch: string | null, head: string, remoteBranch: string | null): CheckoutState | null {
+export function checkoutState(
+  run: Run,
+  root: string,
+  branch: string | null,
+  head: string,
+  remoteBranch: string | null
+): CheckoutState | null {
   if (!branch) return null
   const behind = Number(tryGit(run, root, 'rev-list', '--count', `HEAD..${head}`) ?? 'NaN')
   const ahead = Number(tryGit(run, root, 'rev-list', '--count', `${head}..HEAD`) ?? 'NaN')
@@ -107,7 +157,13 @@ export function checkoutState(run: Run, root: string, branch: string | null, hea
 }
 
 /** "Update checkout": a fast-forward to the MR head, only when every check still holds. */
-export function updateCheckout(run: Run, root: string, branch: string | null, head: string, remoteBranch: string | null): { ok: boolean; message: string } {
+export function updateCheckout(
+  run: Run,
+  root: string,
+  branch: string | null,
+  head: string,
+  remoteBranch: string | null
+): { ok: boolean; message: string } {
   const st = checkoutState(run, root, branch, head, remoteBranch)
   if (!st) return { ok: false, message: 'The checkout is not on a branch.' }
   if (!st.canUpdate) return { ok: false, message: st.behind ? `Not updated: ${st.why}.` : 'The checkout is already at the MR head.' }

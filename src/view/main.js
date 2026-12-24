@@ -96,14 +96,17 @@ function orcaMode() {
 function applyTheme() {
   const om = orcaMode()
   const sys = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  const mode = S.theme === 'auto' ? om ?? sys : S.theme
+  const mode = S.theme === 'auto' ? (om ?? sys) : S.theme
   const root = document.documentElement
   root.dataset.mode = mode
   // Orca's tokens describe its current mode; use them unless the person forced the other one.
   if (om && (S.theme === 'auto' || S.theme === om)) root.dataset.tokens = 'orca'
   else delete root.dataset.tokens
   const btn = $('#themeBtn')
-  btn.title = S.theme === 'auto' ? `Theme: follows Orca (${mode}). Click for light.` : `Theme: ${S.theme}. Click for ${S.theme === 'light' ? 'dark' : 'follow Orca'}.`
+  btn.title =
+    S.theme === 'auto'
+      ? `Theme: follows Orca (${mode}). Click for light.`
+      : `Theme: ${S.theme}. Click for ${S.theme === 'light' ? 'dark' : 'follow Orca'}.`
   btn.textContent = S.theme === 'auto' ? '◐' : S.theme === 'light' ? '☀' : '☾'
 }
 $('#themeBtn').onclick = () => {
@@ -123,19 +126,26 @@ function busy(/** @type {string} */ text, /** @type {string} */ detail = '') {
 /** @param {{code:string,message:string,hint?:string}} err @param {(() => void)|null} [retry] */
 function showError(err, retry = null) {
   const hint = err.hint ?? V.channelHint(err)
-  setState(`<div class="box err"><b>${V.esc(err.message)}</b>${hint ? `<div>${V.esc(hint)}</div>` : ''}<div class="hint">${V.esc(err.code)}</div>${retry ? '<div class="retry-row"><button class="small primary" id="retryBtn">Retry</button></div>' : ''}</div>`)
+  setState(
+    `<div class="box err"><b>${V.esc(err.message)}</b>${hint ? `<div>${V.esc(hint)}</div>` : ''}<div class="hint">${V.esc(err.code)}</div>${retry ? '<div class="retry-row"><button class="small primary" id="retryBtn">Retry</button></div>' : ''}</div>`
+  )
   if (retry) $('#retryBtn').onclick = retry
 }
 /** GitLab or GitHub for what is shown (or the picked workspace before it loads). */
 function provider() {
-  return S.m?.data.mr?.provider ?? S.load?.remote?.provider ?? S.workspaces.find((/** @type {any} */ w) => w.id === S.workspaceId)?.provider ?? null
+  return (
+    S.m?.data.mr?.provider ??
+    S.load?.remote?.provider ??
+    S.workspaces.find((/** @type {any} */ w) => w.id === S.workspaceId)?.provider ??
+    null
+  )
 }
 const W = () => V.hostWords(provider())
 function headerHeight() {
   document.documentElement.style.setProperty('--header-h', `${$('#top').offsetHeight}px`)
 }
 function syncSourceControls() {
-  /** @type {HTMLSelectElement} */ ($('#mode')).value = S.mode
+  ;/** @type {HTMLSelectElement} */ ($('#mode')).value = S.mode
   const num = /** @type {HTMLInputElement} */ ($('#mrNum'))
   num.hidden = S.mode !== 'mr'
   if (S.mode === 'mr' && S.mr) num.value = String(S.mr)
@@ -147,8 +157,12 @@ function renderWhere() {
     return
   }
   const ws = l.workspace
-  const target = l.target.mode === 'mr' ? `${W().short} ${V.reqRef(provider(), l.target.mr)}` : `branch vs ${V.esc(l.target.baseRef ?? 'default branch')}`
-  $('#where').innerHTML = `<span><b>${V.esc(ws?.name ?? '')}</b> · <code>${V.esc(l.repo.branch ?? '(detached)')}</code> · ${target} · base <code title="${V.esc(l.target.base)}">${V.shortSha(l.target.base)}</code> head <code title="${V.esc(l.target.head)}">${V.shortSha(l.target.head)}</code></span><span class="hint" title="${V.esc(l.typescript?.path ?? 'No TypeScript compiler found')}">${V.tsSourceText(l.typescript)} · ${V.fetchText(l.fetch)}${l.cached ? 'cached' : `built in ${(l.ms / 1000).toFixed(1)} s`}</span>`
+  const target =
+    l.target.mode === 'mr'
+      ? `${W().short} ${V.reqRef(provider(), l.target.mr)}`
+      : `branch vs ${V.esc(l.target.baseRef ?? 'default branch')}`
+  $('#where').innerHTML =
+    `<span><b>${V.esc(ws?.name ?? '')}</b> · <code>${V.esc(l.repo.branch ?? '(detached)')}</code> · ${target} · base <code title="${V.esc(l.target.base)}">${V.shortSha(l.target.base)}</code> head <code title="${V.esc(l.target.head)}">${V.shortSha(l.target.head)}</code></span><span class="hint" title="${V.esc(l.typescript?.path ?? 'No TypeScript compiler found')}">${V.tsSourceText(l.typescript)} · ${V.fetchText(l.fetch)}${l.cached ? 'cached' : `built in ${(l.ms / 1000).toFixed(1)} s`}</span>`
 }
 function renderNotes() {
   const l = S.load
@@ -157,22 +171,28 @@ function renderNotes() {
   $('#notes').innerHTML =
     notes.map((/** @type {string} */ n) => `<div class="note">${V.esc(n)}</div>`).join('') +
     V.checkoutNoteHtml(l?.checkout ?? null, W().short) +
-    (S.newHead ? `<div class="note new-head">New commits on the ${W().short} (head ${V.shortSha(l?.target.head)} → ${V.shortSha(S.newHead)}). <button class="small primary" id="newHeadRefresh">Refresh</button></div>` : '') +
-    (alts.length ? `<div class="note alt">Other open ${W().short}s for this branch: ${alts.map((/** @type {any} */ a) => `<a data-mr="${a.iid}" title="${V.esc(a.title)}">${V.reqRef(provider(), a.iid)} → ${V.esc(a.target)}</a>`).join('')}</div>` : '')
+    (S.newHead
+      ? `<div class="note new-head">New commits on the ${W().short} (head ${V.shortSha(l?.target.head)} → ${V.shortSha(S.newHead)}). <button class="small primary" id="newHeadRefresh">Refresh</button></div>`
+      : '') +
+    (alts.length
+      ? `<div class="note alt">Other open ${W().short}s for this branch: ${alts.map((/** @type {any} */ a) => `<a data-mr="${a.iid}" title="${V.esc(a.title)}">${V.reqRef(provider(), a.iid)} → ${V.esc(a.target)}</a>`).join('')}</div>`
+      : '')
   document.getElementById('updateCheckout')?.addEventListener('click', () => void doUpdateCheckout())
   document.getElementById('newHeadRefresh')?.addEventListener('click', () => {
     S.newHead = null
     void load()
   })
-  $('#notes').querySelectorAll('[data-mr]').forEach((a) => {
-    /** @type {HTMLElement} */ (a).onclick = () => {
-      S.mode = 'mr'
-      S.mr = Number(/** @type {HTMLElement} */ (a).dataset.mr)
-      syncSourceControls()
-      void rememberSource()
-      void load()
-    }
-  })
+  $('#notes')
+    .querySelectorAll('[data-mr]')
+    .forEach((a) => {
+      ;/** @type {HTMLElement} */ (a).onclick = () => {
+        S.mode = 'mr'
+        S.mr = Number(/** @type {HTMLElement} */ (a).dataset.mr)
+        syncSourceControls()
+        void rememberSource()
+        void load()
+      }
+    })
 }
 function renderTitle() {
   const d = S.m?.data
@@ -182,7 +202,8 @@ function renderTitle() {
     return
   }
   if (d.mr) {
-    $('#title').innerHTML = `<a id="mrLink" title="Open the ${W().request} on ${W().host} in the browser">${V.reqRef(provider(), d.mr.iid)}</a> ${V.esc(d.mr.title)}`
+    $('#title').innerHTML =
+      `<a id="mrLink" title="Open the ${W().request} on ${W().host} in the browser">${V.reqRef(provider(), d.mr.iid)}</a> ${V.esc(d.mr.title)}`
     $('#title').title = `${d.mr.title}\n${d.mr.source} → ${d.mr.target}${d.mr.author ? ` · @${d.mr.author}` : ''}`
     $('#mrLink').onclick = () => {
       const url = d.mr.url
@@ -219,7 +240,13 @@ async function load(opts = {}) {
     return
   }
   const my = ++S.seq
-  busy(S.mode === 'mr' ? `Loading ${W().short} ${V.reqRef(provider(), S.mr)}…` : provider() ? `Finding the ${W().request}…` : 'Finding the merge or pull request…')
+  busy(
+    S.mode === 'mr'
+      ? `Loading ${W().short} ${V.reqRef(provider(), S.mr)}…`
+      : provider()
+        ? `Finding the ${W().request}…`
+        : 'Finding the merge or pull request…'
+  )
   $('#refreshBtn').setAttribute('disabled', '')
   try {
     const input = { workspaceId: S.workspaceId, mode: S.mode, mr: S.mode === 'mr' ? S.mr : null, force: !!opts.force }
@@ -229,7 +256,8 @@ async function load(opts = {}) {
       S.load = null
       renderWhere()
       renderNotes()
-      if (res?.workspace) $('#where').innerHTML = `Workspace <b>${V.esc(res.workspace.name)}</b> <span class="hint">${V.esc(res.workspace.path)}</span>`
+      if (res?.workspace)
+        $('#where').innerHTML = `Workspace <b>${V.esc(res.workspace.name)}</b> <span class="hint">${V.esc(res.workspace.path)}</span>`
       showError(res?.error ?? { code: 'failed', message: 'The worker gave no answer.' }, () => void load(opts))
       clearMap()
       return
@@ -256,7 +284,17 @@ async function load(opts = {}) {
   } catch (e) {
     if (my !== S.seq) return
     const err = /** @type {any} */ (e)
-    showError({ code: err?.code ?? 'failed', message: err?.message ?? String(e), hint: err?.code === 'timeout' ? 'Building the model took longer than two minutes. If this keeps happening, the plugin may have been changed or need approval: reopen the panel, or run orca plugin dev load <plugin folder> --json and approve.' : undefined }, () => void load(opts))
+    showError(
+      {
+        code: err?.code ?? 'failed',
+        message: err?.message ?? String(e),
+        hint:
+          err?.code === 'timeout'
+            ? 'Building the model took longer than two minutes. If this keeps happening, the plugin may have been changed or need approval: reopen the panel, or run orca plugin dev load <plugin folder> --json and approve.'
+            : undefined
+      },
+      () => void load(opts)
+    )
   } finally {
     if (my === S.seq) $('#refreshBtn').removeAttribute('disabled')
     headerHeight()
@@ -320,7 +358,10 @@ function renderStatusFilters() {
   const state = S.filt.st.size === V.STATUSES.length ? 'all' : S.filt.st.size === 0 ? 'none' : 'mixed'
   $('#statusFilters').innerHTML =
     T.bulkHtml(state, 'status') +
-    V.STATUSES.map((s) => `<label class="chk"><input type="checkbox" data-st="${s}" ${S.filt.st.has(s) ? 'checked' : ''} /> <span class="st-${s}">■</span> ${s} (${files.filter((/** @type {any} */ f) => f.status === s).length})</label>`).join('')
+    V.STATUSES.map(
+      (s) =>
+        `<label class="chk"><input type="checkbox" data-st="${s}" ${S.filt.st.has(s) ? 'checked' : ''} /> <span class="st-${s}">■</span> ${s} (${files.filter((/** @type {any} */ f) => f.status === s).length})</label>`
+    ).join('')
   const changed = () => {
     void storeSet('statusFilter', [...S.filt.st])
     renderStatusFilters()
@@ -328,43 +369,54 @@ function renderStatusFilters() {
     render()
     drawDetail()
   }
-  $('#statusFilters').querySelectorAll('[data-st]').forEach((c) => {
-    const box = /** @type {HTMLInputElement} */ (c)
-    box.onchange = () => {
-      const st = /** @type {string} */ (box.dataset.st)
-      box.checked ? S.filt.st.add(st) : S.filt.st.delete(st)
-      changed()
-    }
-  })
-  $('#statusFilters').querySelectorAll('[data-bulk]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => {
-      S.filt.st = new Set(/** @type {HTMLElement} */ (b).dataset.bulk === 'all' ? V.STATUSES : [])
-      changed()
-    }
-  })
+  $('#statusFilters')
+    .querySelectorAll('[data-st]')
+    .forEach((c) => {
+      const box = /** @type {HTMLInputElement} */ (c)
+      box.onchange = () => {
+        const st = /** @type {string} */ (box.dataset.st)
+        box.checked ? S.filt.st.add(st) : S.filt.st.delete(st)
+        changed()
+      }
+    })
+  $('#statusFilters')
+    .querySelectorAll('[data-bulk]')
+    .forEach((b) => {
+      ;/** @type {HTMLElement} */ (b).onclick = () => {
+        S.filt.st = new Set(/** @type {HTMLElement} */ (b).dataset.bulk === 'all' ? V.STATUSES : [])
+        changed()
+      }
+    })
 }
 function renderTagFilters() {
   if (!S.m) return
-  $('#tagFilters').innerHTML = T.tagFilterHtml(T.tagCounts(S.m.files.map((/** @type {any} */ f) => f.tagsEff)), { only: S.filt.tagOnly, hide: S.filt.tagHide })
-  $('#tagFilters').querySelectorAll('[data-tagmode]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => {
-      const id = /** @type {string} */ (/** @type {HTMLElement} */ (b).dataset.tagid)
-      const mode = /** @type {HTMLElement} */ (b).dataset.tagmode
-      S.filt.tagOnly.delete(id)
-      S.filt.tagHide.delete(id)
-      if (mode === 'only') S.filt.tagOnly.add(id)
-      if (mode === 'hide') S.filt.tagHide.add(id)
-      tagFilterChanged()
-    }
+  $('#tagFilters').innerHTML = T.tagFilterHtml(T.tagCounts(S.m.files.map((/** @type {any} */ f) => f.tagsEff)), {
+    only: S.filt.tagOnly,
+    hide: S.filt.tagHide
   })
-  $('#tagFilters').querySelectorAll('[data-bulk]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => {
-      S.filt.tagOnly.clear()
-      S.filt.tagHide.clear()
-      if (/** @type {HTMLElement} */ (b).dataset.bulk === 'none') for (const t of T.FILTER_IDS) S.filt.tagHide.add(t)
-      tagFilterChanged()
-    }
-  })
+  $('#tagFilters')
+    .querySelectorAll('[data-tagmode]')
+    .forEach((b) => {
+      ;/** @type {HTMLElement} */ (b).onclick = () => {
+        const id = /** @type {string} */ (/** @type {HTMLElement} */ (b).dataset.tagid)
+        const mode = /** @type {HTMLElement} */ (b).dataset.tagmode
+        S.filt.tagOnly.delete(id)
+        S.filt.tagHide.delete(id)
+        if (mode === 'only') S.filt.tagOnly.add(id)
+        if (mode === 'hide') S.filt.tagHide.add(id)
+        tagFilterChanged()
+      }
+    })
+  $('#tagFilters')
+    .querySelectorAll('[data-bulk]')
+    .forEach((b) => {
+      ;/** @type {HTMLElement} */ (b).onclick = () => {
+        S.filt.tagOnly.clear()
+        S.filt.tagHide.clear()
+        if (/** @type {HTMLElement} */ (b).dataset.bulk === 'none') for (const t of T.FILTER_IDS) S.filt.tagHide.add(t)
+        tagFilterChanged()
+      }
+    })
 }
 /** One place for the map, the lists and the diff folding to follow a tag filter change. */
 function tagFilterChanged() {
@@ -430,10 +482,12 @@ $('#symList').onclick = (e) => {
   }
 }
 document.querySelectorAll('.tab').forEach((t) => {
-  /** @type {HTMLElement} */ (t).onclick = () => {
+  ;/** @type {HTMLElement} */ (t).onclick = () => {
     const tab = /** @type {HTMLElement} */ (t).dataset.tab
     document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('sel', x === t))
-    document.querySelectorAll('.tabpage').forEach((p) => (/** @type {HTMLElement} */ (p).hidden = /** @type {HTMLElement} */ (p).dataset.page !== tab))
+    document
+      .querySelectorAll('.tabpage')
+      .forEach((p) => /** @type {HTMLElement} */ ((p).hidden = /** @type {HTMLElement} */ (p).dataset.page !== tab))
   }
 })
 for (const k of /** @type {const} */ (['hideTests', 'hideStories', 'hideI18n', 'showExt', 'showSyms'])) {
@@ -473,7 +527,10 @@ function groupTags(/** @type {string} */ cat) {
   if (!S.m) return ''
   const files = S.m.files.filter((/** @type {any} */ f) => f.category === cat && V.visible(f, S.filt))
   const c = T.tagCounts(files.map((/** @type {any} */ f) => f.tagsEff))
-  return ['api', 'logic', 'formatting'].filter((t) => c[t]).map((t) => ` · ${T.TAG_LABEL[t]} ${c[t]}`).join('')
+  return ['api', 'logic', 'formatting']
+    .filter((t) => c[t])
+    .map((t) => ` · ${T.TAG_LABEL[t]} ${c[t]}`)
+    .join('')
 }
 function render() {
   if (!S.m) return
@@ -484,7 +541,18 @@ function render() {
   gN.textContent = ''
   for (const b of S.layout.boxes) {
     const g = el('g', {}, gB)
-    el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: b.kind === 'g' ? 10 : 6, class: b.collapsed ? 'collapsed-box' : b.kind === 'g' ? 'g-box' : 'p-box' }, g)
+    el(
+      'rect',
+      {
+        x: b.x,
+        y: b.y,
+        width: b.w,
+        height: b.h,
+        rx: b.kind === 'g' ? 10 : 6,
+        class: b.collapsed ? 'collapsed-box' : b.kind === 'g' ? 'g-box' : 'p-box'
+      },
+      g
+    )
     const t = el('text', { x: b.x + 10, y: b.y + (b.kind === 'g' ? 20 : 15), class: b.kind === 'g' ? 'g-title' : 'p-title' }, g)
     const caret = b.collapsed ? '▸ ' : '▾ '
     t.textContent =
@@ -498,7 +566,8 @@ function render() {
       S.collapsed.has(b.id) ? S.collapsed.delete(b.id) : S.collapsed.add(b.id)
       render()
     })
-    if (b.collapsed && b.kind === 'g') el('text', { x: b.x + 10, y: b.y + 40, class: 'n-sub' }, g).textContent = 'collapsed — click the title to expand'
+    if (b.collapsed && b.kind === 'g')
+      el('text', { x: b.x + 10, y: b.y + 40, class: 'n-sub' }, g).textContent = 'collapsed — click the title to expand'
   }
   const maxLines = Math.max(...m.files.map((/** @type {any} */ f) => f.add + f.del), 1)
   for (const n of m.all) {
@@ -506,20 +575,40 @@ function render() {
     if (!r) continue
     const fr = n.status !== 'unchanged' ? S.riskMap.get(n.path) : null
     const risk = fr && fr.risk !== 'low' ? fr.risk : null
-    const g = el('g', { class: `node ${n.status === 'unchanged' ? 'unchanged' : ''} ${S.selected === n.id ? 'sel' : ''} ${V.matches(n, S.filt) ? 'match' : ''} ${risk ? `risk-${risk}` : ''}`, 'data-id': n.id }, gN)
+    const g = el(
+      'g',
+      {
+        class: `node ${n.status === 'unchanged' ? 'unchanged' : ''} ${S.selected === n.id ? 'sel' : ''} ${V.matches(n, S.filt) ? 'match' : ''} ${risk ? `risk-${risk}` : ''}`,
+        'data-id': n.id
+      },
+      gN
+    )
     el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 5, class: 'n-rect' }, g)
     el('rect', { x: r.x, y: r.y, width: 5, height: r.h, rx: 2, fill: `var(--${V.STATUS_VAR[n.status]})` }, g)
     if (n.order) el('text', { x: r.x + 12, y: r.y + 15, class: 'n-num' }, g).textContent = `#${n.order}`
-    el('text', { x: r.x + (n.order ? 40 : 12), y: r.y + 15, class: 'n-label' }, g).textContent = V.trunc(V.baseName(n.path), n.order ? 36 : 40)
+    el('text', { x: r.x + (n.order ? 40 : 12), y: r.y + 15, class: 'n-label' }, g).textContent = V.trunc(
+      V.baseName(n.path),
+      n.order ? 36 : 40
+    )
     const dir = n.path.split('/').slice(0, -1).join('/')
     // room for the change-kind pills on the right of the second line
-    const pillIds = n.tagsEff ? ['api', 'logic', 'deps', 'config', 'comments', 'formatting', 'generated', 'rename', 'tests'].filter((t) => T.tagSet(n.tagsEff).has(t)) : []
-    const pillW = pillIds.slice(0, 3).reduce((w, t) => w + T.TAG_LABEL[t].length * 5.6 + 11, 0) + (pillIds.length > 3 ? 14 : 0) + (S.counts.get(n.id) ? 34 : 0)
+    const pillIds = n.tagsEff
+      ? ['api', 'logic', 'deps', 'config', 'comments', 'formatting', 'generated', 'rename', 'tests'].filter((t) =>
+          T.tagSet(n.tagsEff).has(t)
+        )
+      : []
+    const pillW =
+      pillIds.slice(0, 3).reduce((w, t) => w + T.TAG_LABEL[t].length * 5.6 + 11, 0) +
+      (pillIds.length > 3 ? 14 : 0) +
+      (S.counts.get(n.id) ? 34 : 0)
     const subMax = Math.max(12, Math.floor((r.w - 24 - pillW) / 5.4))
     el('text', { x: r.x + 12, y: r.y + 28, class: 'n-sub' }, g).textContent =
-      n.status === 'renamed' ? V.trunc(`from ${n.oldPath}`, subMax) : V.trunc(n.status === 'unchanged' && n.names?.length ? 'uses: ' + n.names.join(', ') : '…' + dir.slice(-(subMax - 1)), subMax)
+      n.status === 'renamed'
+        ? V.trunc(`from ${n.oldPath}`, subMax)
+        : V.trunc(n.status === 'unchanged' && n.names?.length ? 'uses: ' + n.names.join(', ') : '…' + dir.slice(-(subMax - 1)), subMax)
     const cc = S.counts.get(n.id)
-    el('title', {}, g).textContent = `${n.path}\n${n.status}${n.status !== 'unchanged' ? ` · +${n.add} −${n.del}` : ''}${n.test ? ' · test' : ''}\nproject: ${n.project}${cc ? `\nthreads: ${cc.open} open, ${cc.resolved} resolved` : ''}${fr ? `\n\n${fr.risk.toUpperCase()} risk:\n${(fr.findings ?? []).map((/** @type {any} */ x) => `• ${x.title}: ${x.risk}`).join('\n')}` : ''}`
+    el('title', {}, g).textContent =
+      `${n.path}\n${n.status}${n.status !== 'unchanged' ? ` · +${n.add} −${n.del}` : ''}${n.test ? ' · test' : ''}\nproject: ${n.project}${cc ? `\nthreads: ${cc.open} open, ${cc.resolved} resolved` : ''}${fr ? `\n\n${fr.risk.toUpperCase()} risk:\n${(fr.findings ?? []).map((/** @type {any} */ x) => `• ${x.title}: ${x.risk}`).join('\n')}` : ''}`
     if (risk) {
       const bw = risk === 'high' ? 38 : 34
       const bg = el('g', { class: `risk-badge risk-${risk}` }, g)
@@ -529,7 +618,9 @@ function render() {
     // change kinds: small chips on the second line, right-aligned
     let right = r.x + r.w - 8
     if (n.tagsEff) {
-      const ids = ['api', 'logic', 'deps', 'config', 'comments', 'formatting', 'generated', 'rename', 'tests'].filter((t) => T.tagSet(n.tagsEff).has(t))
+      const ids = ['api', 'logic', 'deps', 'config', 'comments', 'formatting', 'generated', 'rename', 'tests'].filter((t) =>
+        T.tagSet(n.tagsEff).has(t)
+      )
       const shown = ids.slice(0, 3)
       if (ids.length > 3) {
         const more = el('text', { x: right, y: r.y + 28, 'text-anchor': 'end', class: 'n-sub' }, g)
@@ -566,10 +657,22 @@ function render() {
       V.changedSyms(n).forEach((/** @type {any} */ s, /** @type {number} */ i) => {
         const sy = r.y + V.L.NODE_H + i * V.L.SYM_H
         const sg = el('g', { class: 'sym' }, g)
-        el('rect', { x: r.x + 10, y: sy, width: r.w - 18, height: V.L.SYM_H - 2, rx: 3, class: `bg-${s.status}`, stroke: 'transparent' }, sg)
+        el(
+          'rect',
+          { x: r.x + 10, y: sy, width: r.w - 18, height: V.L.SYM_H - 2, rx: 3, class: `bg-${s.status}`, stroke: 'transparent' },
+          sg
+        )
         const tx = el('text', { x: r.x + 14, y: sy + 11 }, sg)
         const mc = (s.members || []).filter((/** @type {any} */ x) => x.status !== 'unchanged').length
-        el('tspan', { class: `st-${s.status}`, 'font-weight': 600, fill: `var(--${V.STATUS_VAR[s.status === 'removed' ? 'deleted' : s.status] ?? 'chg'})` }, tx).textContent = V.STATUS_SIGN[s.status] ?? ''
+        el(
+          'tspan',
+          {
+            class: `st-${s.status}`,
+            'font-weight': 600,
+            fill: `var(--${V.STATUS_VAR[s.status === 'removed' ? 'deleted' : s.status] ?? 'chg'})`
+          },
+          tx
+        ).textContent = V.STATUS_SIGN[s.status] ?? ''
         tx.appendChild(document.createTextNode(' '))
         el('tspan', { fill: 'var(--muted)' }, tx).textContent = s.kind
         tx.appendChild(document.createTextNode(` ${V.trunc(s.name, Math.max(8, 40 - s.kind.length))}`))
@@ -596,7 +699,11 @@ function render() {
   }
   S.edges = V.edgePaths(m, S.layout, S.filt)
   S.edges.forEach((e, k) => {
-    const p = el('path', { d: e.d, class: `edge ${e.kind} ${e.faded ? 'faded' : ''}`, 'marker-end': 'url(#arr)', 'data-ends': e.ends.join(' '), 'data-k': k }, gE)
+    const p = el(
+      'path',
+      { d: e.d, class: `edge ${e.kind} ${e.faded ? 'faded' : ''}`, 'marker-end': 'url(#arr)', 'data-ends': e.ends.join(' '), 'data-k': k },
+      gE
+    )
     el('title', {}, p).textContent = e.title
   })
   applyFocus()
@@ -644,7 +751,9 @@ function renderSelNote() {
   const shown = S.detail?.fileId
   $('#pSel').innerHTML = n
     ? `Selected in the map: <b>${V.esc(V.baseName(n.path))}</b>${S.detail?.sym && shown === n.id ? ` · symbol <code>${V.esc(S.detail.sym)}</code>` : ''}${shown && shown !== n.id ? ' <span class="hint">(this drawer shows another file)</span>' : ''}${!S.layout?.pos.has(n.id) ? ' <span class="hint">(inside a collapsed group, which is highlighted)</span>' : ''}`
-    : shown ? '<span class="hint">Nothing selected in the map (click a node to select it).</span>' : ''
+    : shown
+      ? '<span class="hint">Nothing selected in the map (click a node to select it).</span>'
+      : ''
 }
 $('#legend').innerHTML = V.legendHtml()
 
@@ -767,7 +876,10 @@ function applyWidths() {
   appEl.style.setProperty('--side-w', `${side}px`)
   const drawer = Z.effectiveWidth('drawer', widths.drawer, mainEl.clientWidth || appEl.clientWidth - side)
   $('#panel').style.setProperty('--panel-w', `${drawer}px`)
-  for (const [id, h, w] of /** @type {[Z.PanelId, string, number][]} */ ([['side', '#sideHandle', side], ['drawer', '#panelHandle', drawer]])) {
+  for (const [id, h, w] of /** @type {[Z.PanelId, string, number][]} */ ([
+    ['side', '#sideHandle', side],
+    ['drawer', '#panelHandle', drawer]
+  ])) {
     const lim = Z.limits(id, totalOf(id))
     const el = $(h)
     el.setAttribute('aria-valuenow', String(w))
@@ -876,8 +988,14 @@ async function openInEditor(/** @type {any} */ f, /** @type {number|null} */ lin
   msg.classList.remove('err')
   msg.textContent = 'Opening…'
   try {
-    const res = await orcaApi.plugin.request('mr.openFile', { workspaceId: S.load?.workspace?.id ?? S.workspaceId, path: f.path, line: line ?? null, head: S.load?.target?.head ?? null }, { timeoutMs: 20000 })
-    msg.textContent = res?.opened ? res.message ?? `Opened ${f.path}.` : `Could not open the file: ${res?.message ?? 'no answer'}${res?.code ? ` (${res.code})` : ''}`
+    const res = await orcaApi.plugin.request(
+      'mr.openFile',
+      { workspaceId: S.load?.workspace?.id ?? S.workspaceId, path: f.path, line: line ?? null, head: S.load?.target?.head ?? null },
+      { timeoutMs: 20000 }
+    )
+    msg.textContent = res?.opened
+      ? (res.message ?? `Opened ${f.path}.`)
+      : `Could not open the file: ${res?.message ?? 'no answer'}${res?.code ? ` (${res.code})` : ''}`
     msg.classList.toggle('err', !res?.opened)
   } catch (e) {
     const err = /** @type {any} */ (e)
@@ -920,18 +1038,38 @@ function selKeys(/** @type {string} */ fileId) {
 }
 function cmHtml(/** @type {string} */ place) {
   const c = S.cm
-  return c && c.place === place ? R.composerHtml({ label: c.label, text: c.text, editing: !!c.draftId, reply: c.kind === 'reply' && !c.draftId, error: c.error, warning: c.warning, busy: c.busy }) : ''
+  return c && c.place === place
+    ? R.composerHtml({
+        label: c.label,
+        text: c.text,
+        editing: !!c.draftId,
+        reply: c.kind === 'reply' && !c.draftId,
+        error: c.error,
+        warning: c.warning,
+        busy: c.busy
+      })
+    : ''
 }
 const threadVisible = (/** @type {any} */ t) => S.showResolved || !t.resolved || S.cm?.discussionId === t.id
 function threadsHtml(/** @type {any[]} */ list, /** @type {string} */ place) {
   return list
     .filter(threadVisible)
-    .map((t) => R.threadHtml(t, { drafts: S.review?.drafts ?? [] }) + (S.cm?.kind === 'reply' && S.cm.discussionId === t.id ? cmHtml(place) : ''))
+    .map(
+      (t) =>
+        R.threadHtml(t, { drafts: S.review?.drafts ?? [] }) + (S.cm?.kind === 'reply' && S.cm.discussionId === t.id ? cmHtml(place) : '')
+    )
     .join('')
 }
 function diffOpts(/** @type {any} */ f) {
   const head = S.m?.data.refs.head
-  const place = S.review ? R.placeOnFile(f, S.review.discussions, S.review.drafts.filter((d) => !d.replyTo), head) : null
+  const place = S.review
+    ? R.placeOnFile(
+        f,
+        S.review.discussions,
+        S.review.drafts.filter((d) => !d.replyTo),
+        head
+      )
+    : null
   const fr = S.riskMap.get(f.path)
   // each finding once: its box after the last line of its range, a bar over all its lines
   const placed = /** @type {any[]} */ (R.placeFindings(f, fr))
@@ -946,13 +1084,19 @@ function diffOpts(/** @type {any} */ f) {
   const te = f.tagsEff ?? T.effectiveTags(f, fr)
   const lt = T.lineTags(te)
   const folded = T.collapsedHunks(te, S.filt.tagHide)
-  const resolvedHidden = place ? [...place.at.values()].reduce((n, x) => n + x.threads.filter((t) => !threadVisible(t)).length, 0) + place.fileThreads.filter((t) => !threadVisible(t)).length : 0
+  const resolvedHidden = place
+    ? [...place.at.values()].reduce((n, x) => n + x.threads.filter((t) => !threadVisible(t)).length, 0) +
+      place.fileThreads.filter((t) => !threadVisible(t)).length
+    : 0
   let top = ''
   if (fr) {
     // an overview with links; the full boxes sit on their lines (or here, when not on a line of this diff)
     top += `<div class="risk-box risk-${fr.risk}"><div><span class="risk-pill risk-${fr.risk}">${fr.risk} risk</span> <span class="hint">AI analysis (${V.esc(S.risk?.model ?? '')}), may be wrong</span></div>${
       placed.length
-        ? `<ul class="fd-index">${placed.map((p) => `<li><span class="risk-pill risk-${p.finding.severity}">${p.finding.severity[0].toUpperCase()}</span> ${p.anchor ? `<a data-goto-line="${p.anchor.h}:${p.anchor.i}">${V.esc(p.finding.title)}</a>` : V.esc(p.finding.title)} <span class="hint">${R.linesLabel(p.range ?? (p.finding.runs[0] ? { start: p.finding.runs[0][0], end: p.finding.runs[0][1] } : null), p.side)}${p.anchor ? '' : p.finding.runs.length ? ' (not in this diff)' : ''}</span></li>`).join('')}</ul>${placed.filter((p) => !p.anchor).map((p) => R.findingHtml(p)).join('')}`
+        ? `<ul class="fd-index">${placed.map((p) => `<li><span class="risk-pill risk-${p.finding.severity}">${p.finding.severity[0].toUpperCase()}</span> ${p.anchor ? `<a data-goto-line="${p.anchor.h}:${p.anchor.i}">${V.esc(p.finding.title)}</a>` : V.esc(p.finding.title)} <span class="hint">${R.linesLabel(p.range ?? (p.finding.runs[0] ? { start: p.finding.runs[0][0], end: p.finding.runs[0][1] } : null), p.side)}${p.anchor ? '' : p.finding.runs.length ? ' (not in this diff)' : ''}</span></li>`).join('')}</ul>${placed
+            .filter((p) => !p.anchor)
+            .map((p) => R.findingHtml(p))
+            .join('')}`
         : '<div class="hint">No findings for this file.</div>'
     }</div>`
   }
@@ -962,15 +1106,19 @@ function diffOpts(/** @type {any} */ f) {
     if (ft || fd) top += `<div class="file-threads"><div class="hint">On this file (not on a line of this diff)</div>${ft}${fd}</div>`
   }
   if (S.cm?.kind === 'file' && S.cm.fileId === f.id) top += cmHtml('drawer')
-  if (resolvedHidden) top += `<div class="hint">${resolvedHidden} resolved thread${resolvedHidden > 1 ? 's' : ''} hidden · <a data-show-resolved>show</a></div>`
+  if (resolvedHidden)
+    top += `<div class="hint">${resolvedHidden} resolved thread${resolvedHidden > 1 ? 's' : ''} hidden · <a data-show-resolved>show</a></div>`
   if (S.reviewError && S.m?.data.mr) top += `<div class="hint">Threads not loaded: ${V.esc(S.reviewError)}</div>`
-  if (te.fileTags.length) top += `<div class="file-tags">${T.chipsHtml(te.fileTags)} <span class="hint">${V.esc(T.whyText(te.fileTags))}</span></div>`
+  if (te.fileTags.length)
+    top += `<div class="file-tags">${T.chipsHtml(te.fileTags)} <span class="hint">${V.esc(T.whyText(te.fileTags))}</span></div>`
   return {
     view: S.view,
     top,
     chip: (/** @type {number} */ h, /** @type {number} */ i) => {
       const x = lt.get(hk(h, i))
-      return x?.first ? `<span class="tchips" data-why="${V.esc(T.whyText(x.tags))}">${T.chipsHtml(x.tags.filter((t) => !te.fileTags.includes(t)).length ? x.tags.filter((t) => !te.fileTags.includes(t)) : x.tags)}</span>` : ''
+      return x?.first
+        ? `<span class="tchips" data-why="${V.esc(T.whyText(x.tags))}">${T.chipsHtml(x.tags.filter((t) => !te.fileTags.includes(t)).length ? x.tags.filter((t) => !te.fileTags.includes(t)) : x.tags)}</span>`
+        : ''
     },
     gut: (/** @type {number} */ h, /** @type {number} */ i) => {
       const x = lt.get(hk(h, i))
@@ -990,12 +1138,19 @@ function diffOpts(/** @type {any} */ f) {
       const k = hk(h, i)
       let x = ''
       const at = place?.at.get(k)
-      if (at) x += threadsHtml(at.threads, 'drawer') + at.drafts.map((d) => (S.cm?.draftId === d.id ? cmHtml('drawer') : R.draftHtml(d))).join('')
+      if (at)
+        x += threadsHtml(at.threads, 'drawer') + at.drafts.map((d) => (S.cm?.draftId === d.id ? cmHtml('drawer') : R.draftHtml(d))).join('')
       if (cmKey === k && !S.cm.draftId) x += cmHtml('drawer')
       // findings on the side their lines are on (split view: not across both sides)
       const fb = boxesAt.get(k) ?? []
-      const left = fb.filter((p) => p.side === 'old').map(R.findingHtml).join('')
-      const right = fb.filter((p) => p.side !== 'old').map(R.findingHtml).join('')
+      const left = fb
+        .filter((p) => p.side === 'old')
+        .map(R.findingHtml)
+        .join('')
+      const right = fb
+        .filter((p) => p.side !== 'old')
+        .map(R.findingHtml)
+        .join('')
       return left || right ? { full: x, left, right } : x
     }
   }
@@ -1008,40 +1163,47 @@ function drawDetail(/** @type {boolean} */ fresh = false) {
   const scroll = $('#pBody').scrollTop
   const s = S.detail.sym ? f.symbols.find((/** @type {any} */ x) => x.name === S.detail?.sym) : null
   $('#pTitle').innerHTML = V.fileHeadHtml(S.m, f)
-  setOpenButton(f, f.status === 'unchanged' ? null : s ? (s.status === 'removed' ? V.changedLine(f) : V.changedLine(f, s)) : V.changedLine(f))
+  setOpenButton(
+    f,
+    f.status === 'unchanged' ? null : s ? (s.status === 'removed' ? V.changedLine(f) : V.changedLine(f, s)) : V.changedLine(f)
+  )
   const o = diffOpts(f)
   $('#pBody').innerHTML = s ? V.symbolBodyHtml(f, s, o) : V.fileBodyHtml(S.m, f, o)
   $('#pBody').scrollTop = fresh ? 0 : scroll
   ;/** @type {HTMLButtonElement} */ ($('#pComment')).disabled = !S.m.data.mr || f.status === 'unchanged'
-  $('#pComment').title = S.m.data.mr ? 'Comment on the whole file (a draft until you submit the review)' : 'Comments need a merge or pull request (not the branch comparison)'
+  $('#pComment').title = S.m.data.mr
+    ? 'Comment on the whole file (a draft until you submit the review)'
+    : 'Comments need a merge or pull request (not the branch comparison)'
   renderSelNote()
   wireDetail(f, s)
 }
 function wireDetail(/** @type {any} */ f, /** @type {any} */ s) {
   const body = $('#pBody')
   body.querySelectorAll('[data-open]').forEach((a) => {
-    /** @type {HTMLElement} */ (a).onclick = () => {
+    ;/** @type {HTMLElement} */ (a).onclick = () => {
       const id = /** @type {string} */ (/** @type {HTMLElement} */ (a).dataset.open)
       openFile(id)
       focusNode(id)
     }
   })
   body.querySelectorAll('tr[data-sym]').forEach((tr) => {
-    /** @type {HTMLElement} */ (tr).onclick = () => openSymbol(f.id, /** @type {string} */ (/** @type {HTMLElement} */ (tr).dataset.sym))
+    ;/** @type {HTMLElement} */ (tr).onclick = () => openSymbol(f.id, /** @type {string} */ (/** @type {HTMLElement} */ (tr).dataset.sym))
   })
   if (s) {
     body.querySelectorAll('[data-mh],[data-mb]').forEach((d) => {
-      /** @type {HTMLElement} */ (d).onclick = () => {
+      ;/** @type {HTMLElement} */ (d).onclick = () => {
         const p = (/** @type {string|undefined} */ v) => (v ? v.split(',').map(Number) : null)
         const de = /** @type {HTMLElement} */ (d)
-        $('#symDiff').innerHTML = `<div class="crumbs"><a id="backSym">← whole symbol</a></div>` + V.diffTable(f, V.rangeKeep(p(de.dataset.mh), p(de.dataset.mb)), diffOpts(f))
+        $('#symDiff').innerHTML =
+          `<div class="crumbs"><a id="backSym">← whole symbol</a></div>` +
+          V.diffTable(f, V.rangeKeep(p(de.dataset.mh), p(de.dataset.mb)), diffOpts(f))
         $('#backSym').onclick = () => openSymbol(f.id, s.name)
         wireLines(f)
       }
     })
   }
   body.querySelectorAll('[data-show-resolved]').forEach((a) => {
-    /** @type {HTMLElement} */ (a).onclick = () => {
+    ;/** @type {HTMLElement} */ (a).onclick = () => {
       S.showResolved = true
       ;/** @type {HTMLInputElement} */ ($('#showResolved')).checked = true
       drawDetail()
@@ -1049,22 +1211,24 @@ function wireDetail(/** @type {any} */ f, /** @type {any} */ s) {
     }
   })
   body.querySelectorAll('[data-risk-comment]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => riskComment(f, Number(/** @type {HTMLElement} */ (b).dataset.riskComment))
+    ;/** @type {HTMLElement} */ (b).onclick = () => riskComment(f, Number(/** @type {HTMLElement} */ (b).dataset.riskComment))
   })
   body.querySelectorAll('[data-goto-line]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => {
-      const [h, i] = String(/** @type {HTMLElement} */ (b).dataset.gotoLine).split(':').map(Number)
+    ;/** @type {HTMLElement} */ (b).onclick = () => {
+      const [h, i] = String(/** @type {HTMLElement} */ (b).dataset.gotoLine)
+        .split(':')
+        .map(Number)
       scrollToLine({ h, i })
     }
   })
   body.querySelectorAll('[data-show-hunk]').forEach((a) => {
-    /** @type {HTMLElement} */ (a).onclick = () => {
+    ;/** @type {HTMLElement} */ (a).onclick = () => {
       S.showHunks.add(`${f.id}:${/** @type {HTMLElement} */ (a).dataset.showHunk}`)
       drawDetail()
     }
   })
   body.querySelectorAll('.tchips').forEach((c) => {
-    /** @type {HTMLElement} */ (c).onclick = (e) => {
+    ;/** @type {HTMLElement} */ (c).onclick = (e) => {
       e.stopPropagation()
       $('#pMsg').classList.remove('err')
       $('#pMsg').textContent = /** @type {HTMLElement} */ (c).dataset.why ?? ''
@@ -1075,22 +1239,28 @@ function wireDetail(/** @type {any} */ f, /** @type {any} */ s) {
   wireComposer(body)
 }
 function scrollToLine(/** @type {{h:number,i:number}} */ at) {
-  const tr = /** @type {HTMLElement|null} */ ($('#pBody').querySelector(`tr[data-h="${at.h}"][data-i="${at.i}"], tr[data-h="${at.h}"][data-l="${at.i}"], tr[data-h="${at.h}"][data-r="${at.i}"]`))
+  const tr = /** @type {HTMLElement|null} */ (
+    $('#pBody').querySelector(
+      `tr[data-h="${at.h}"][data-i="${at.i}"], tr[data-h="${at.h}"][data-l="${at.i}"], tr[data-h="${at.h}"][data-r="${at.i}"]`
+    )
+  )
   tr?.scrollIntoView({ block: 'center' })
   tr?.classList.add('flash')
   setTimeout(() => tr?.classList.remove('flash'), 1200)
 }
 /** Line numbers pick lines for a comment; Shift extends within the hunk. */
 function wireLines(/** @type {any} */ f) {
-  $('#pBody').querySelectorAll('table.diff td.ln').forEach((td) => {
-    const cell = /** @type {HTMLElement} */ (td)
-    const tr = /** @type {HTMLElement} */ (cell.parentElement)
-    if (!tr.dataset.h || cell.classList.contains('fill')) return
-    const h = Number(tr.dataset.h)
-    const i = Number(cell.dataset.side === 'l' ? tr.dataset.l : cell.dataset.side === 'r' ? tr.dataset.r : tr.dataset.i)
-    if (!Number.isInteger(i)) return
-    cell.onclick = (e) => pickLine(f, { h, i }, e.shiftKey)
-  })
+  $('#pBody')
+    .querySelectorAll('table.diff td.ln')
+    .forEach((td) => {
+      const cell = /** @type {HTMLElement} */ (td)
+      const tr = /** @type {HTMLElement} */ (cell.parentElement)
+      if (!tr.dataset.h || cell.classList.contains('fill')) return
+      const h = Number(tr.dataset.h)
+      const i = Number(cell.dataset.side === 'l' ? tr.dataset.l : cell.dataset.side === 'r' ? tr.dataset.r : tr.dataset.i)
+      if (!Number.isInteger(i)) return
+      cell.onclick = (e) => pickLine(f, { h, i }, e.shiftKey)
+    })
 }
 function pickLine(/** @type {any} */ f, /** @type {{h:number,i:number}} */ at, /** @type {boolean} */ extend) {
   if (!S.m?.data.mr) {
@@ -1104,7 +1274,7 @@ function pickLine(/** @type {any} */ f, /** @type {{h:number,i:number}} */ at, /
   else S.lineSel = { fileId: f.id, a: at, b: at }
   const sel = /** @type {{fileId:string, a:{h:number,i:number}, b:{h:number,i:number}}} */ (S.lineSel)
   const [a, b] = sel.a.i <= sel.b.i ? [sel.a, sel.b] : [sel.b, sel.a]
-  const text = S.cm && S.cm.kind === 'line' && S.cm.fileId === f.id ? S.cm.text : S.cm?.prefill ?? ''
+  const text = S.cm && S.cm.kind === 'line' && S.cm.fileId === f.id ? S.cm.text : (S.cm?.prefill ?? '')
   S.cm = { kind: 'line', place: 'drawer', fileId: f.id, a, b, label: `Comment on ${lineLabel(f, a, b)}`, text }
   drawDetail()
   focusComposer()
@@ -1127,8 +1297,23 @@ function riskComment(/** @type {any} */ f, /** @type {number} */ k) {
   if (S.detail?.fileId !== f.id) openFile(f.id)
   if (r) {
     S.lineSel = { fileId: f.id, a: r.a, b: r.b }
-    S.cm = { kind: 'line', place: 'drawer', fileId: f.id, a: r.a, b: r.b, label: `Comment on ${lineLabel(f, r.a, r.b)} (from the risk analysis)`, text: prefill }
-  } else S.cm = { kind: 'file', place: 'drawer', fileId: f.id, label: `Comment on ${V.baseName(f.path)} (whole file, from the risk analysis)`, text: prefill }
+    S.cm = {
+      kind: 'line',
+      place: 'drawer',
+      fileId: f.id,
+      a: r.a,
+      b: r.b,
+      label: `Comment on ${lineLabel(f, r.a, r.b)} (from the risk analysis)`,
+      text: prefill
+    }
+  } else
+    S.cm = {
+      kind: 'file',
+      place: 'drawer',
+      fileId: f.id,
+      label: `Comment on ${V.baseName(f.path)} (whole file, from the risk analysis)`,
+      text: prefill
+    }
   drawDetail()
   if (at) scrollToLine(at)
   focusComposer()
@@ -1157,7 +1342,13 @@ function focusComposer() {
 $('#pComment').onclick = () => {
   const f = S.detail ? S.m?.byId.get(S.detail.fileId) : null
   if (!f || !S.m?.data.mr) return
-  S.cm = { kind: 'file', place: 'drawer', fileId: f.id, label: `Comment on ${V.baseName(f.path)} (whole file)`, text: S.cm?.kind === 'file' && S.cm.fileId === f.id ? S.cm.text : '' }
+  S.cm = {
+    kind: 'file',
+    place: 'drawer',
+    fileId: f.id,
+    label: `Comment on ${V.baseName(f.path)} (whole file)`,
+    text: S.cm?.kind === 'file' && S.cm.fileId === f.id ? S.cm.text : ''
+  }
   drawDetail()
   focusComposer()
 }
@@ -1221,7 +1412,13 @@ async function loadReview() {
     const res = await orcaApi.plugin.request('mr.review.state', mrRef(), { timeoutMs: 60000 })
     if (key !== S.key) return
     if (!res?.ok) throw Object.assign(new Error(res?.error?.message ?? 'no answer'), { code: res?.error?.code })
-    S.review = { drafts: res.drafts, discussions: res.discussions, refs: res.refs, draftsError: res.draftsError, events: res.events ?? ['COMMENT'] }
+    S.review = {
+      drafts: res.drafts,
+      discussions: res.discussions,
+      refs: res.refs,
+      draftsError: res.draftsError,
+      events: res.events ?? ['COMMENT']
+    }
     S.reviewError = null
   } catch (e) {
     if (key !== S.key) return
@@ -1233,7 +1430,9 @@ async function loadReview() {
   drawDetail()
 }
 function reviewMsg(/** @type {string} */ text, /** @type {'ok'|'err'|''} */ kind = '') {
-  $('#reviewMsg').innerHTML = text ? `<div class="note ${kind === 'err' ? 'err-note' : kind === 'ok' ? 'ok-note' : ''}">${V.esc(text)}</div>` : ''
+  $('#reviewMsg').innerHTML = text
+    ? `<div class="note ${kind === 'err' ? 'err-note' : kind === 'ok' ? 'ok-note' : ''}">${V.esc(text)}</div>`
+    : ''
 }
 function draftWhere(/** @type {any} */ d) {
   if (d.replyTo) return 'Reply to a thread'
@@ -1247,10 +1446,15 @@ function renderReview() {
   const r = S.review
   const n = r?.drafts.length ?? 0
   const has = !!S.m?.data.mr
-  $('#draftCount').textContent = !has ? 'Comments need a merge or pull request.' : S.reviewError ? '' : `${n} draft${n === 1 ? '' : 's'} pending`
-  $('#reviewHint').innerHTML = provider() === 'github'
-    ? 'Comments go into your <b>pending review</b> on GitHub: only you see them until you submit the review (GitHub keeps one pending review per person and PR, also the one you started on github.com). Click a line number in a diff to comment on it (Shift-click: a range).'
-    : 'Comments are saved as GitLab <b>draft notes</b>: only you see them until you submit the review. Click a line number in a diff to comment on it (Shift-click: a range).'
+  $('#draftCount').textContent = !has
+    ? 'Comments need a merge or pull request.'
+    : S.reviewError
+      ? ''
+      : `${n} draft${n === 1 ? '' : 's'} pending`
+  $('#reviewHint').innerHTML =
+    provider() === 'github'
+      ? 'Comments go into your <b>pending review</b> on GitHub: only you see them until you submit the review (GitHub keeps one pending review per person and PR, also the one you started on github.com). Click a line number in a diff to comment on it (Shift-click: a range).'
+      : 'Comments are saved as GitLab <b>draft notes</b>: only you see them until you submit the review. Click a line number in a diff to comment on it (Shift-click: a range).'
   $('#submitReview').title = `Publish all your draft comments on ${W().host} (asks first)`
   $('#reviewRefresh').title = `Reload drafts and threads from ${W().host}`
   ;/** @type {HTMLButtonElement} */ ($('#submitReview')).disabled = !n
@@ -1277,12 +1481,15 @@ function renderReview() {
     (n
       ? r.drafts
           .map((d) => {
-            const f = d.position ? byPath.get(d.position.new_path) ?? byPath.get(d.position.old_path) : null
+            const f = d.position ? (byPath.get(d.position.new_path) ?? byPath.get(d.position.old_path)) : null
             return `<div class="draft-row"><div class="hint">${f ? `<a data-goto-file="${V.esc(f.id)}">${V.esc(draftWhere(d))}</a>` : V.esc(draftWhere(d))}</div>${S.cm?.draftId === d.id && S.cm.place === 'tab' ? cmHtml('tab') : R.draftHtml(d)}</div>`
           })
           .join('')
       : '<p class="hint">No drafts. Click a line number in a file diff to start one.</p>')
-  $('#generalBox').innerHTML = S.cm?.kind === 'general' ? cmHtml('tab') : `<button id="generalBtn" ${has ? '' : 'disabled'}>${provider() === 'github' ? 'Write a general comment (review summary)…' : `Write a comment on the ${W().short}…`}</button>`
+  $('#generalBox').innerHTML =
+    S.cm?.kind === 'general'
+      ? cmHtml('tab')
+      : `<button id="generalBtn" ${has ? '' : 'disabled'}>${provider() === 'github' ? 'Write a general comment (review summary)…' : `Write a comment on the ${W().short}…`}</button>`
   const gb = document.getElementById('generalBtn')
   if (gb)
     gb.onclick = () => {
@@ -1310,13 +1517,18 @@ function renderReview() {
   markListSelection(false)
   const page = /** @type {HTMLElement} */ ($('[data-page="review"]'))
   page.querySelectorAll('[data-goto-file]').forEach((a) => {
-    /** @type {HTMLElement} */ (a).onclick = () => {
+    ;/** @type {HTMLElement} */ (a).onclick = () => {
       const id = /** @type {string} */ (/** @type {HTMLElement} */ (a).dataset.gotoFile)
       select(id)
       openFile(id)
       focusNode(id)
       const tid = /** @type {HTMLElement} */ (a).dataset.gotoThread
-      if (tid) requestAnimationFrame(() => $('#pBody').querySelector(`[data-thread="${CSS.escape(tid)}"]`)?.scrollIntoView({ block: 'center' }))
+      if (tid)
+        requestAnimationFrame(() =>
+          $('#pBody')
+            .querySelector(`[data-thread="${CSS.escape(tid)}"]`)
+            ?.scrollIntoView({ block: 'center' })
+        )
     }
   })
   wireThreads(page, 'tab', null)
@@ -1325,21 +1537,33 @@ function renderReview() {
 /** Reply / resolve on threads and edit / delete on drafts, in the drawer or the Review tab. */
 function wireThreads(/** @type {Element} */ root, /** @type {string} */ place, /** @type {any} */ f) {
   root.querySelectorAll('[data-reply]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => {
+    ;/** @type {HTMLElement} */ (b).onclick = () => {
       S.cm = { kind: 'reply', place, discussionId: /** @type {HTMLElement} */ (b).dataset.reply, label: 'Reply (draft)', text: '' }
       redrawComments()
       focusComposer()
     }
   })
   root.querySelectorAll('[data-resolve]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => void resolveThread(/** @type {string} */ (/** @type {HTMLElement} */ (b).dataset.resolve), /** @type {HTMLElement} */ (b).dataset.to === '1')
+    ;/** @type {HTMLElement} */ (b).onclick = () =>
+      void resolveThread(
+        /** @type {string} */ (/** @type {HTMLElement} */ (b).dataset.resolve),
+        /** @type {HTMLElement} */ (b).dataset.to === '1'
+      )
   })
   root.querySelectorAll('[data-edit-draft]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => {
+    ;/** @type {HTMLElement} */ (b).onclick = () => {
       const id = Number(/** @type {HTMLElement} */ (b).dataset.editDraft)
       const d = S.review?.drafts.find((x) => x.id === id)
       if (!d) return
-      S.cm = { kind: 'edit', place, draftId: id, discussionId: d.replyTo ?? undefined, fileId: f?.id, label: `Edit draft · ${draftWhere(d)}`, text: d.note }
+      S.cm = {
+        kind: 'edit',
+        place,
+        draftId: id,
+        discussionId: d.replyTo ?? undefined,
+        fileId: f?.id,
+        label: `Edit draft · ${draftWhere(d)}`,
+        text: d.note
+      }
       if (d.position && place === 'drawer' && f) {
         const at = R.placeOnFile(f, [], [d], S.m?.data.refs.head ?? '')
         if (!at.at.size) S.cm.place = 'tab' // a file-level draft: edit it in the Review tab
@@ -1349,10 +1573,10 @@ function wireThreads(/** @type {Element} */ root, /** @type {string} */ place, /
     }
   })
   root.querySelectorAll('[data-del-draft]').forEach((b) => {
-    /** @type {HTMLElement} */ (b).onclick = () => void deleteDraft(Number(/** @type {HTMLElement} */ (b).dataset.delDraft))
+    ;/** @type {HTMLElement} */ (b).onclick = () => void deleteDraft(Number(/** @type {HTMLElement} */ (b).dataset.delDraft))
   })
   root.querySelectorAll('.md a[data-href]').forEach((a) => {
-    /** @type {HTMLElement} */ (a).onclick = () => {
+    ;/** @type {HTMLElement} */ (a).onclick = () => {
       const url = /** @type {HTMLElement} */ (a).dataset.href
       if (url && orcaApi?.shell?.openExternal) void orcaApi.shell.openExternal(url).catch(() => {})
     }
@@ -1374,7 +1598,7 @@ function wireComposer(/** @type {Element} */ root) {
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') /** @type {HTMLElement} */ (box.querySelector('[data-cm-save]')).click()
   }
   box.querySelectorAll('[data-cm-tab]').forEach((t) => {
-    /** @type {HTMLElement} */ (t).onclick = () => {
+    ;/** @type {HTMLElement} */ (t).onclick = () => {
       const pv = /** @type {HTMLElement} */ (t).dataset.cmTab === 'preview'
       box.querySelectorAll('[data-cm-tab]').forEach((x) => x.classList.toggle('sel', x === t))
       prev.innerHTML = pv ? R.md(ta.value) || '<p class="hint">Nothing to preview.</p>' : ''
@@ -1387,7 +1611,8 @@ function wireComposer(/** @type {Element} */ root) {
     S.lineSel = null
     redrawComments()
   }
-  ;/** @type {HTMLElement} */ (box.querySelector('[data-cm-save]')).onclick = () => void saveComment(/** @type {HTMLInputElement|null} */ (box.querySelector('[data-cm-resolve]'))?.checked ?? false)
+  ;/** @type {HTMLElement} */ (box.querySelector('[data-cm-save]')).onclick = () =>
+    void saveComment(/** @type {HTMLInputElement|null} */ (box.querySelector('[data-cm-resolve]'))?.checked ?? false)
 }
 async function saveComment(/** @type {boolean} */ resolve) {
   const c = S.cm
@@ -1416,7 +1641,10 @@ async function saveComment(/** @type {boolean} */ resolve) {
     }
     S.cm = null
     S.lineSel = null
-    reviewMsg(res.warning ? `Draft saved. ${res.warning}` : 'Draft saved (only you see it until you submit the review).', res.warning ? '' : 'ok')
+    reviewMsg(
+      res.warning ? `Draft saved. ${res.warning}` : 'Draft saved (only you see it until you submit the review).',
+      res.warning ? '' : 'ok'
+    )
     if (res.warning) $('#pMsg').textContent = res.warning
     await loadReview()
   } catch (e) {
@@ -1429,7 +1657,9 @@ async function deleteDraft(/** @type {number} */ id) {
   const d = S.review?.drafts.find((x) => x.id === id)
   if (!d) return
   if (!(await confirmModal(`<b>Delete this draft?</b><div class="md quote">${R.md(d.note)}</div>`, 'Delete draft', true))) return
-  const res = await orcaApi.plugin.request('mr.draft.delete', { ...mrRef(), id }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  const res = await orcaApi.plugin
+    .request('mr.draft.delete', { ...mrRef(), id }, { timeoutMs: 60000 })
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   reviewMsg(res?.ok ? 'Draft deleted.' : `Could not delete: ${res?.error?.message}`, res?.ok ? 'ok' : 'err')
   await loadReview()
 }
@@ -1441,7 +1671,9 @@ async function resolveThread(/** @type {string} */ id, /** @type {boolean} */ re
     resolved ? 'Resolve thread' : 'Reopen thread'
   )
   if (!ok) return
-  const res = await orcaApi.plugin.request('mr.discussion.resolve', { ...mrRef(), discussionId: id, resolved }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  const res = await orcaApi.plugin
+    .request('mr.discussion.resolve', { ...mrRef(), discussionId: id, resolved }, { timeoutMs: 60000 })
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   const msg = res?.ok ? `Thread ${resolved ? 'resolved' : 'reopened'}.` : `Could not change the thread: ${res?.error?.message}`
   reviewMsg(msg, res?.ok ? 'ok' : 'err')
   $('#pMsg').textContent = msg
@@ -1449,19 +1681,35 @@ async function resolveThread(/** @type {string} */ id, /** @type {boolean} */ re
 }
 async function submitReview() {
   if (!S.m?.data.mr) return
-  const pre = await orcaApi.plugin.request('mr.review.preview', { ...mrRef(), key: S.key }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  const pre = await orcaApi.plugin
+    .request('mr.review.preview', { ...mrRef(), key: S.key }, { timeoutMs: 60000 })
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   if (!pre?.ok) return reviewMsg(`Could not read your drafts: ${pre?.error?.message}`, 'err')
   if (!pre.items.length) return reviewMsg('No drafts to publish.')
   const w = W()
   const html = `<b>Publish ${pre.items.length} comment${pre.items.length > 1 ? 's' : ''} on ${w.short} ${V.reqRef(provider(), S.m.data.mr.iid)}?</b><p class="hint">Everyone on the ${w.short} will see ${pre.items.length > 1 ? 'them' : 'it'} and get notified. This is exactly what will be posted:</p>${pre.warnings.map((/** @type {string} */ x) => `<div class="note">${V.esc(x)}</div>`).join('')}<ol class="publish-list">${pre.items
-    .map((/** @type {any} */ i) => `<li><div class="hint">${V.esc(i.where)}${i.outdated ? ' · <b>outdated position</b>' : ''}${i.resolve ? ' · resolves the thread' : ''}</div><div class="md quote">${R.md(i.note)}</div></li>`)
+    .map(
+      (/** @type {any} */ i) =>
+        `<li><div class="hint">${V.esc(i.where)}${i.outdated ? ' · <b>outdated position</b>' : ''}${i.resolve ? ' · resolves the thread' : ''}</div><div class="md quote">${R.md(i.note)}</div></li>`
+    )
     .join('')}</ol>${R.submitEventHtml(pre.events ?? ['COMMENT'])}`
   if (!(await confirmModal(html, `Publish ${pre.items.length} comment${pre.items.length > 1 ? 's' : ''}`))) return
   const event = /** @type {HTMLInputElement|null} */ ($('#modalBody').querySelector('[name="reviewEvent"]:checked'))?.value ?? 'COMMENT'
   $('#submitReview').setAttribute('disabled', '')
-  const res = await orcaApi.plugin.request('mr.review.publish', { ...mrRef(), key: S.key, ids: pre.items.map((/** @type {any} */ i) => i.id), event }, { timeoutMs: 120000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  const res = await orcaApi.plugin
+    .request(
+      'mr.review.publish',
+      { ...mrRef(), key: S.key, ids: pre.items.map((/** @type {any} */ i) => i.id), event },
+      { timeoutMs: 120000 }
+    )
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   const as = event === 'APPROVE' ? ' and approved' : event === 'REQUEST_CHANGES' ? ', requesting changes' : ''
-  reviewMsg(res?.ok ? `Published ${res.published} comment${res.published > 1 ? 's' : ''} on ${w.host}${as}.${(res.warnings ?? []).length ? ` ${res.warnings.join(' ')}` : ''}` : `Not published: ${res?.error?.message}`, res?.ok ? ((res.warnings ?? []).length ? 'err' : 'ok') : 'err')
+  reviewMsg(
+    res?.ok
+      ? `Published ${res.published} comment${res.published > 1 ? 's' : ''} on ${w.host}${as}.${(res.warnings ?? []).length ? ` ${res.warnings.join(' ')}` : ''}`
+      : `Not published: ${res?.error?.message}`,
+    res?.ok ? ((res.warnings ?? []).length ? 'err' : 'ok') : 'err'
+  )
   await loadReview()
 }
 $('#submitReview').onclick = () => void submitReview()
@@ -1473,7 +1721,9 @@ $('#showResolved').onchange = (e) => {
 function showTab(/** @type {string} */ tab) {
   setSide(true)
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('sel', /** @type {HTMLElement} */ (x).dataset.tab === tab))
-  document.querySelectorAll('.tabpage').forEach((p) => (/** @type {HTMLElement} */ (p).hidden = /** @type {HTMLElement} */ (p).dataset.page !== tab))
+  document
+    .querySelectorAll('.tabpage')
+    .forEach((p) => /** @type {HTMLElement} */ ((p).hidden = /** @type {HTMLElement} */ (p).dataset.page !== tab))
 }
 $('#reviewBtn').onclick = () => showTab('review')
 $('#riskBtn').onclick = () => showTab('risks')
@@ -1492,7 +1742,9 @@ function updateRiskFilter() {
 async function loadRisk() {
   if (!S.key) return
   const key = S.key
-  const res = await orcaApi.plugin.request('mr.risk.get', { key, workspaceId: S.load?.workspace?.id }, { timeoutMs: 30000 }).catch(() => null)
+  const res = await orcaApi.plugin
+    .request('mr.risk.get', { key, workspaceId: S.load?.workspace?.id }, { timeoutMs: 30000 })
+    .catch(() => null)
   if (key !== S.key || !res?.ok) return
   S.riskPlan = res.plan
   S.riskRunning = res.running
@@ -1511,39 +1763,52 @@ function renderRisk(/** @type {any} */ info) {
   const model = info?.model ?? r?.model ?? ''
   let st = ''
   if (run) st = `<div class="note"><span class="spinner"></span>${V.esc(run.stage)}${run.total ? ` (${run.done}/${run.total})` : ''}</div>`
-  else if (S.riskError && S.riskError.code !== 'cancelled') st = `<div class="note err-note">${V.esc(S.riskError.message)}${S.riskError.hint ? `<div>${V.esc(S.riskError.hint)}</div>` : ''}</div>`
+  else if (S.riskError && S.riskError.code !== 'cancelled')
+    st = `<div class="note err-note">${V.esc(S.riskError.message)}${S.riskError.hint ? `<div>${V.esc(S.riskError.hint)}</div>` : ''}</div>`
   else if (S.riskError?.code === 'cancelled') st = '<div class="note">Cancelled.</div>'
-  if (r) st += `<div class="hint">Ran ${V.esc(new Date(r.ranAt).toLocaleString())} · ${V.esc(r.model)}${r.effort ? ` · effort ${V.esc(r.effort)}` : ''} · ${(r.ms / 1000).toFixed(0)} s · ${r.chunks} part${r.chunks > 1 ? 's' : ''}${r.costUsd != null ? ` · ~$${r.costUsd.toFixed(2)}` : ''} · head <code>${V.shortSha(r.head)}</code></div>`
-  else if (!run) st += `<div class="hint">Not run for this head. Would send ${info?.plan ? `${info.plan.files} files (${Math.round(info.plan.chars / 1000)}k characters, ${info.plan.chunks} part${info.plan.chunks > 1 ? 's' : ''})` : 'the diff'} to ${V.esc(model)}.</div>`
-  if (r && (r.version ?? 1) < 3) st += '<div class="note">This analysis is in the older format (one text per reason). Re-run for findings with Risk / Why / Check and line ranges.</div>'
+  if (r)
+    st += `<div class="hint">Ran ${V.esc(new Date(r.ranAt).toLocaleString())} · ${V.esc(r.model)}${r.effort ? ` · effort ${V.esc(r.effort)}` : ''} · ${(r.ms / 1000).toFixed(0)} s · ${r.chunks} part${r.chunks > 1 ? 's' : ''}${r.costUsd != null ? ` · ~$${r.costUsd.toFixed(2)}` : ''} · head <code>${V.shortSha(r.head)}</code></div>`
+  else if (!run)
+    st += `<div class="hint">Not run for this head. Would send ${info?.plan ? `${info.plan.files} files (${Math.round(info.plan.chars / 1000)}k characters, ${info.plan.chunks} part${info.plan.chunks > 1 ? 's' : ''})` : 'the diff'} to ${V.esc(model)}.</div>`
+  if (r && (r.version ?? 1) < 3)
+    st +=
+      '<div class="note">This analysis is in the older format (one text per reason). Re-run for findings with Risk / Why / Check and line ranges.</div>'
   $('#riskStatus').innerHTML = st
   $('#riskSummary').innerHTML = r?.summary ? `<div class="risk-summary">${R.md(r.summary)}</div>` : ''
   $('#riskList').innerHTML = S.m && r ? R.riskListHtml(S.m, r) : ''
   markListSelection(false)
   $('#risksTab').textContent = r ? `Risks (${r.files.filter((/** @type {any} */ x) => x.risk === 'high').length}▲)` : 'Risks'
-  $('#riskList').querySelectorAll('li[data-id]').forEach((li) => {
-    const id = /** @type {HTMLElement} */ (li).dataset.id
-    if (!id) return
-    ;/** @type {HTMLElement} */ (li).onclick = (e) => {
-      e.stopPropagation()
-      select(id)
-      openFile(id)
-      focusNode(id)
-    }
-  })
+  $('#riskList')
+    .querySelectorAll('li[data-id]')
+    .forEach((li) => {
+      const id = /** @type {HTMLElement} */ (li).dataset.id
+      if (!id) return
+      ;/** @type {HTMLElement} */ (li).onclick = (e) => {
+        e.stopPropagation()
+        select(id)
+        openFile(id)
+        focusNode(id)
+      }
+    })
 }
 async function runRisk() {
   if (!S.key || !S.m) return
-  const info = await orcaApi.plugin.request('mr.risk.get', { key: S.key, workspaceId: S.load?.workspace?.id }, { timeoutMs: 30000 }).catch(() => null)
+  const info = await orcaApi.plugin
+    .request('mr.risk.get', { key: S.key, workspaceId: S.load?.workspace?.id }, { timeoutMs: 30000 })
+    .catch(() => null)
   const plan = info?.plan
   const html = `<b>Send this ${W().short} to Claude for a risk analysis?</b><p>The ${W().short} title and description and the diff of <b>${plan?.files ?? '?'} files</b> (${plan ? Math.round(plan.chars / 1000) : '?'}k characters, ${plan?.chunks ?? '?'} call${plan?.chunks > 1 ? 's' : ''}), with their columns, changed symbols and imports, go to <b>Claude (Anthropic)</b>, model <code>${V.esc(info?.model ?? '')}</code>, through your local Claude Code login (<code>claude -p</code>, no tools). Nothing is posted to ${W().host}.</p>${
-    plan?.skipped?.length ? `<details><summary>${plan.skipped.length} file${plan.skipped.length > 1 ? 's' : ''} not sent</summary><ul>${plan.skipped.map((/** @type {any} */ x) => `<li><code>${V.esc(x.path)}</code> <span class="hint">${V.esc(x.why)}</span></li>`).join('')}</ul></details>` : ''
+    plan?.skipped?.length
+      ? `<details><summary>${plan.skipped.length} file${plan.skipped.length > 1 ? 's' : ''} not sent</summary><ul>${plan.skipped.map((/** @type {any} */ x) => `<li><code>${V.esc(x.path)}</code> <span class="hint">${V.esc(x.why)}</span></li>`).join('')}</ul></details>`
+      : ''
   }`
   if (!(await confirmModal(html, 'Send to Claude'))) return
   S.riskError = null
   S.riskRunning = { stage: 'Starting', done: 0, total: plan?.chunks ?? 0 }
   renderRisk(info)
-  const res = await orcaApi.plugin.request('mr.risk.run', { key: S.key, workspaceId: S.load?.workspace?.id, force: true }, { timeoutMs: 30000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { code: e.code ?? 'failed', message: e.message } }))
+  const res = await orcaApi.plugin
+    .request('mr.risk.run', { key: S.key, workspaceId: S.load?.workspace?.id, force: true }, { timeoutMs: 30000 })
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { code: e.code ?? 'failed', message: e.message } }))
   if (!res?.ok) {
     S.riskRunning = null
     S.riskError = res?.error
@@ -1554,7 +1819,9 @@ $('#riskRun').onclick = () => void runRisk()
 $('#riskCancel').onclick = () => {
   if (!S.key) return
   $('#riskCancel').setAttribute('disabled', '')
-  void orcaApi.plugin.request('mr.risk.cancel', { key: S.key }, { timeoutMs: 30000 }).finally(() => $('#riskCancel').removeAttribute('disabled'))
+  void orcaApi.plugin
+    .request('mr.risk.cancel', { key: S.key }, { timeoutMs: 30000 })
+    .finally(() => $('#riskCancel').removeAttribute('disabled'))
 }
 $('#onlyRisk').onchange = (e) => {
   S.onlyRisk = /** @type {HTMLInputElement} */ (e.target).checked
@@ -1580,7 +1847,7 @@ $('#mode').onchange = (e) => {
   syncSourceControls()
   headerHeight()
   if (S.mode === 'mr') {
-    /** @type {HTMLInputElement} */ ($('#mrNum')).focus()
+    ;/** @type {HTMLInputElement} */ ($('#mrNum')).focus()
     if (!S.mr) return
   }
   void rememberSource()
@@ -1617,7 +1884,8 @@ let wsError = null
 async function refreshWorkspaces(/** @type {boolean} */ withMrs, refresh = false) {
   try {
     const res = await orcaApi.plugin.request('mr.workspaces', { withMrs, refresh }, { timeoutMs: withMrs ? 60000 : 20000 })
-    if (!res || !Array.isArray(res.workspaces)) throw Object.assign(new Error('The plugin worker gave no workspace list.'), { code: 'bad_answer' })
+    if (!res || !Array.isArray(res.workspaces))
+      throw Object.assign(new Error('The plugin worker gave no workspace list.'), { code: 'bad_answer' })
     S.workspaces = res.workspaces
     if (res.focusedId) S.focusedId = res.focusedId
     S.mrsKnown = res.mrsKnown
@@ -1625,7 +1893,8 @@ async function refreshWorkspaces(/** @type {boolean} */ withMrs, refresh = false
     wsError = null
   } catch (e) {
     const err = /** @type {any} */ (e)
-    if (withMrs && S.workspaces.length) S.mrFailed = [String(err?.message ?? e)] // the list is there; only the MR lookup failed
+    if (withMrs && S.workspaces.length)
+      S.mrFailed = [String(err?.message ?? e)] // the list is there; only the MR lookup failed
     else {
       wsError = { code: err?.code ?? 'failed', message: `Could not read the workspace list: ${err?.message ?? e}` }
       if (!S.load) showError(wsError, retryStart)
@@ -1641,7 +1910,10 @@ async function retryStart() {
   await refreshWorkspaces(true, true)
   if (S.workspaceId) void load({})
   else {
-    const id = V.chooseWorkspace(S.workspaces, { picked: SURFACE === 'panel' ? await storeGet('pickedWorkspace', null) : FIXED ? { id: FIXED.workspaceId } : null, focusedId: S.focusedId })
+    const id = V.chooseWorkspace(S.workspaces, {
+      picked: SURFACE === 'panel' ? await storeGet('pickedWorkspace', null) : FIXED ? { id: FIXED.workspaceId } : null,
+      focusedId: S.focusedId
+    })
     if (id) void selectWorkspace(id, false)
     else setState('')
   }
@@ -1651,14 +1923,22 @@ function currentWs() {
 }
 function renderPicker() {
   const w = currentWs()
-  $('#wsLabel').textContent = w ? V.workspaceLabel(w) : S.workspaces.length ? 'Pick a workspace' : wsError ? 'Workspace list unavailable (see the message)' : 'Finding workspaces…'
+  $('#wsLabel').textContent = w
+    ? V.workspaceLabel(w)
+    : S.workspaces.length
+      ? 'Pick a workspace'
+      : wsError
+        ? 'Workspace list unavailable (see the message)'
+        : 'Finding workspaces…'
   $('#wsBtn').title = w ? `${w.path}\nClick to pick another workspace` : 'Pick the workspace to review'
   if (!$('#wsMenu').hidden) renderMenu()
 }
 function renderMenu() {
   $('#wsList').innerHTML = V.workspaceMenuHtml(S.workspaces, /** @type {HTMLInputElement} */ ($('#wsQ')).value, S.workspaceId, S.focusedId)
   const n = S.workspaces.length
-  $('#wsFoot').textContent = wsError ? `${wsError.message} ${V.channelHint(wsError)}` : `${n} Git workspace${n === 1 ? '' : 's'}${S.mrsKnown ? '' : ' · looking up MRs and PRs…'}${S.mrFailed.length ? ` · MR / PR lookup failed: ${S.mrFailed.join(', ')}` : ''}`
+  $('#wsFoot').textContent = wsError
+    ? `${wsError.message} ${V.channelHint(wsError)}`
+    : `${n} Git workspace${n === 1 ? '' : 's'}${S.mrsKnown ? '' : ' · looking up MRs and PRs…'}${S.mrFailed.length ? ` · MR / PR lookup failed: ${S.mrFailed.join(', ')}` : ''}`
 }
 function setMenu(/** @type {boolean} */ open) {
   $('#wsMenu').hidden = !open
@@ -1690,7 +1970,9 @@ document.addEventListener('mousedown', (e) => {
 function renderPin() {
   const b = $('#pinBtn')
   b.setAttribute('aria-pressed', String(S.pinned))
-  b.title = S.pinned ? 'Pinned: stays on this workspace. Click to follow the focused Git workspace again.' : 'Following the focused workspace (Git workspaces only; bot chats and plain folders are ignored). Click to pin this one.'
+  b.title = S.pinned
+    ? 'Pinned: stays on this workspace. Click to follow the focused Git workspace again.'
+    : 'Following the focused workspace (Git workspaces only; bot chats and plain folders are ignored). Click to pin this one.'
 }
 $('#pinBtn').onclick = () => {
   S.pinned = !S.pinned
@@ -1725,7 +2007,8 @@ async function onFocus(/** @type {string|null} */ rawId) {
   const first = S.lastFocusRaw === undefined
   S.lastFocusRaw = rawId
   if (!rawId) return
-  const match = (/** @type {any[]} */ list) => list.find((w) => w.id === rawId || rawId.endsWith(`::${w.path}`) || w.id.endsWith(`::${rawId}`))
+  const match = (/** @type {any[]} */ list) =>
+    list.find((w) => w.id === rawId || rawId.endsWith(`::${w.path}`) || w.id.endsWith(`::${rawId}`))
   let w = match(S.workspaces)
   if (!w && !first && S.workspaces.length) {
     await refreshWorkspaces(S.mrsKnown, true) // maybe a workspace created since the list was read
@@ -1742,9 +2025,14 @@ async function onFocus(/** @type {string|null} */ rawId) {
 async function doUpdateCheckout() {
   const c = S.load?.checkout
   if (!c?.canUpdate || !S.m?.data.mr) return
-  const ok = await confirmModal(`<b>Update your checkout?</b><p>Runs <code>git merge --ff-only</code> on <code>${V.esc(S.load.repo.branch)}</code> in ${V.esc(S.load.repo.root)}: ${c.behind} commit${c.behind > 1 ? 's' : ''} to the ${W().short} head <code>${V.shortSha(S.load.target.head)}</code>. Only a fast-forward: nothing of yours is changed or lost, and it stops if anything is in the way.</p>`, 'Fast-forward')
+  const ok = await confirmModal(
+    `<b>Update your checkout?</b><p>Runs <code>git merge --ff-only</code> on <code>${V.esc(S.load.repo.branch)}</code> in ${V.esc(S.load.repo.root)}: ${c.behind} commit${c.behind > 1 ? 's' : ''} to the ${W().short} head <code>${V.shortSha(S.load.target.head)}</code>. Only a fast-forward: nothing of yours is changed or lost, and it stops if anything is in the way.</p>`,
+    'Fast-forward'
+  )
   if (!ok) return
-  const res = await orcaApi.plugin.request('mr.updateCheckout', { workspaceId: S.load?.workspace?.id ?? S.workspaceId, mr: S.m.data.mr.iid }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  const res = await orcaApi.plugin
+    .request('mr.updateCheckout', { workspaceId: S.load?.workspace?.id ?? S.workspaceId, mr: S.m.data.mr.iid }, { timeoutMs: 60000 })
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   const msg = res?.ok ? res.message : `Not updated: ${res?.error?.message}`
   $('#notes').insertAdjacentHTML('afterbegin', `<div class="note ${res?.ok && res.updated ? 'ok-note' : 'err-note'}">${V.esc(msg)}</div>`)
   if (res?.ok && res.updated) void load()
@@ -1764,7 +2052,9 @@ async function checkHead() {
   if (document.visibilityState === 'hidden' || !S.load || S.load.target.mode !== 'mr' || !S.m?.data.mr) return
   lastHeadCheck = Date.now()
   const key = S.key
-  const res = await orcaApi.plugin.request('mr.headCheck', { workspaceId: S.load.workspace?.id ?? S.workspaceId, mr: S.m.data.mr.iid }, { timeoutMs: 30000 }).catch(() => null)
+  const res = await orcaApi.plugin
+    .request('mr.headCheck', { workspaceId: S.load.workspace?.id ?? S.workspaceId, mr: S.m.data.mr.iid }, { timeoutMs: 30000 })
+    .catch(() => null)
   if (!res?.ok || key !== S.key) return
   const moved = res.head !== S.load.target.head ? res.head : null
   if (moved !== S.newHead) {
@@ -1792,10 +2082,15 @@ async function renderSurfaceButtons() {
   const info = await orcaApi.plugin.request('mr.surfaces', null, { timeoutMs: 10000 }).catch(() => null)
   $('#popBtn').hidden = SURFACE === 'popout' || !info?.popout
   $('#tabBtn').hidden = SURFACE === 'tab' || !info?.editorTab
-  flowInfo = { enabled: info?.flow !== false, docs: typeof info?.flowDocs === 'string' ? info.flowDocs : null, collapseAbove: Number(info?.flowCollapseAbove) || 250 }
+  flowInfo = {
+    enabled: info?.flow !== false,
+    docs: typeof info?.flowDocs === 'string' ? info.flowDocs : null,
+    collapseAbove: Number(info?.flowCollapseAbove) || 250
+  }
   $('#vFlow').hidden = !flowInfo.enabled
   if (!flowInfo.enabled && mainView === 'flow') setMainView('map', false)
-  else if (flowInfo.enabled && mainView !== (await storeGet('mainView', 'map'))) setMainView((await storeGet('mainView', 'map')) === 'flow' ? 'flow' : 'map', false)
+  else if (flowInfo.enabled && mainView !== (await storeGet('mainView', 'map')))
+    setMainView((await storeGet('mainView', 'map')) === 'flow' ? 'flow' : 'map', false)
 }
 
 // ---------- the main view: the map, or Flow (alpha) ----------
@@ -1857,9 +2152,22 @@ function popMsg(/** @type {string} */ html) {
 }
 $('#popBtn').onclick = async () => {
   popMsg('<span class="spinner"></span>Opening a browser window…')
-  const res = await orcaApi.plugin.request('mr.popout.open', { workspaceId: S.load?.workspace?.id ?? S.workspaceId, mode: S.mode, mr: S.mode === 'mr' ? S.mr : (S.m?.data.mr?.iid ?? null), theme: captureTheme() }, { timeoutMs: 20000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  const res = await orcaApi.plugin
+    .request(
+      'mr.popout.open',
+      {
+        workspaceId: S.load?.workspace?.id ?? S.workspaceId,
+        mode: S.mode,
+        mr: S.mode === 'mr' ? S.mr : (S.m?.data.mr?.iid ?? null),
+        theme: captureTheme()
+      },
+      { timeoutMs: 20000 }
+    )
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
   if (!res?.ok) return popMsg(`Could not pop out: ${V.esc(res?.error?.message ?? 'no answer')} <a id="popClose">close</a>`)
-  popMsg(`${res.opened ? 'Opened in your browser.' : 'Open this link in your browser:'} The window is served by the plugin on 127.0.0.1 only, with a one-time token; it stops with the plugin. <input id="popUrl" readonly value="${V.esc(res.url)}" aria-label="Pop-out link" /> <button class="small" id="popCopy">Copy link</button> <a id="popClose">close</a>`)
+  popMsg(
+    `${res.opened ? 'Opened in your browser.' : 'Open this link in your browser:'} The window is served by the plugin on 127.0.0.1 only, with a one-time token; it stops with the plugin. <input id="popUrl" readonly value="${V.esc(res.url)}" aria-label="Pop-out link" /> <button class="small" id="popCopy">Copy link</button> <a id="popClose">close</a>`
+  )
   const input = /** @type {HTMLInputElement} */ ($('#popUrl'))
   $('#popCopy').onclick = async () => {
     input.select()
@@ -1877,8 +2185,25 @@ function wirePopClose() {
 }
 $('#tabBtn').onclick = async () => {
   popMsg('<span class="spinner"></span>Opening an editor tab…')
-  const res = await orcaApi.plugin.request('mr.openTab', { workspaceId: S.load?.workspace?.id ?? S.workspaceId, mode: S.mode, mr: S.mode === 'mr' ? S.mr : (S.m?.data.mr?.iid ?? null), baseRef: S.load?.target?.baseRef ?? null }, { timeoutMs: 20000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
-  popMsg(res?.ok ? (res.opened ? '' : `${V.esc(res.message ?? 'Could not open the tab.')} <a id="popClose">close</a>`) : `Could not open a tab: ${V.esc(res?.error?.message ?? 'no answer')} <a id="popClose">close</a>`)
+  const res = await orcaApi.plugin
+    .request(
+      'mr.openTab',
+      {
+        workspaceId: S.load?.workspace?.id ?? S.workspaceId,
+        mode: S.mode,
+        mr: S.mode === 'mr' ? S.mr : (S.m?.data.mr?.iid ?? null),
+        baseRef: S.load?.target?.baseRef ?? null
+      },
+      { timeoutMs: 20000 }
+    )
+    .catch((/** @type {any} */ e) => ({ ok: false, error: { message: e.message } }))
+  popMsg(
+    res?.ok
+      ? res.opened
+        ? ''
+        : `${V.esc(res.message ?? 'Could not open the tab.')} <a id="popClose">close</a>`
+      : `Could not open a tab: ${V.esc(res?.error?.message ?? 'no answer')} <a id="popClose">close</a>`
+  )
   wirePopClose()
 }
 
@@ -1936,7 +2261,10 @@ async function start() {
   if (SURFACE === 'popout') FIXED = V.pointerFrom(/** @type {any} */ (globalThis).__spyhopBoot)
   if (SURFACE === 'tab') {
     try {
-      const doc = await Promise.race([orcaApi.document.get(), new Promise((_r, rej) => setTimeout(() => rej(new Error('no document')), 10000))])
+      const doc = await Promise.race([
+        orcaApi.document.get(),
+        new Promise((_r, rej) => setTimeout(() => rej(new Error('no document')), 10000))
+      ])
       FIXED = V.pointerFrom(doc?.content?.kind === 'text' ? doc.content.text : null)
     } catch {
       FIXED = null
@@ -1967,10 +2295,37 @@ async function start() {
     const id = V.chooseWorkspace(S.workspaces, { picked, focusedId: S.focusedId })
     if (id) void selectWorkspace(id, false)
     else if (wsError) showError(wsError, retryStart)
-    else showError({ code: 'no_workspaces', message: 'No Git workspace found in Orca.', hint: 'The panel reviews workspaces whose folder is a Git repository on this machine.' }, retryStart)
+    else
+      showError(
+        {
+          code: 'no_workspaces',
+          message: 'No Git workspace found in Orca.',
+          hint: 'The panel reviews workspaces whose folder is a Git repository on this machine.'
+        },
+        retryStart
+      )
   }
 }
 void start()
 
 // For the headless harness and debugging.
-;/** @type {any} */ (globalThis).__spyhop = { S, checkHead, doUpdateCheckout, openFile, openSymbol, fit, load, selectWorkspace, onFocus, select, pickLine, setView, loadReview, loadRisk, drawDetail, state: () => ({ k, tx, ty }), setMainView, flow: () => flow?.debug() ?? null }
+;/** @type {any} */ (globalThis).__spyhop = {
+  S,
+  checkHead,
+  doUpdateCheckout,
+  openFile,
+  openSymbol,
+  fit,
+  load,
+  selectWorkspace,
+  onFocus,
+  select,
+  pickLine,
+  setView,
+  loadReview,
+  loadRisk,
+  drawDetail,
+  state: () => ({ k, tx, ty }),
+  setMainView,
+  flow: () => flow?.debug() ?? null
+}

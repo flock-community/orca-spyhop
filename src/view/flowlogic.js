@@ -32,7 +32,14 @@ export function prepareFlow(/** @type {any} */ G) {
   /** @type {FNode[]} */ const N = G.nodes
   /** @type {FFile[]} */ const F = G.files
   /** @type {[number, number, number, number][]} */ const E = G.edges
-  /** @type {[string, string][]} */ const layers = G.layers ?? [['tests', 'Tests'], ['api', 'API / entry points'], ['services', 'Services'], ['repository', 'Repository'], ['other', 'Other'], ['external', 'External']]
+  /** @type {[string, string][]} */ const layers = G.layers ?? [
+    ['tests', 'Tests'],
+    ['api', 'API / entry points'],
+    ['services', 'Services'],
+    ['repository', 'Repository'],
+    ['other', 'Other'],
+    ['external', 'External']
+  ]
   const lidx = Object.fromEntries(layers.map((l, i) => [l[0], i]))
   /** @type {number[][]} */ const out = N.map(() => [])
   /** @type {number[][]} */ const inn = N.map(() => [])
@@ -50,7 +57,8 @@ export function prepareFlow(/** @type {any} */ G) {
     }
     return g
   }
-  const layerOf = (/** @type {number} */ i) => (N[i].k === 'external' ? 'external' : N[i].k === 'test' ? 'tests' : F[N[i].f]?.layer ?? 'other')
+  const layerOf = (/** @type {number} */ i) =>
+    N[i].k === 'external' ? 'external' : N[i].k === 'test' ? 'tests' : (F[N[i].f]?.layer ?? 'other')
   // a folder level only where a project has many files in more than one folder
   /** @type {Map<string, {files: Set<number>, folders: Set<string>}>} */ const per = new Map()
   N.forEach((n, i) => {
@@ -102,7 +110,24 @@ export function prepareFlow(/** @type {any} */ G) {
   chainOf.forEach((ch, i) => ch.forEach((g) => groups.get(g)?.nodes.push(i)))
   const changed = N.map((n, i) => (n.d ? i : -1)).filter((i) => i >= 0)
   const entries = N.map((n, i) => (n.en ? i : -1)).filter((i) => i >= 0)
-  return { G, N, F, E, out, inn, groups, chainOf, layers, lidx, layerOf, changed, entries, diffs: G.diffs ?? {}, rules: G.rules ?? [], meta: G.meta ?? {} }
+  return {
+    G,
+    N,
+    F,
+    E,
+    out,
+    inn,
+    groups,
+    chainOf,
+    layers,
+    lidx,
+    layerOf,
+    changed,
+    entries,
+    diffs: G.diffs ?? {},
+    rules: G.rules ?? [],
+    meta: G.meta ?? {}
+  }
 }
 /** @typedef {ReturnType<typeof prepareFlow>} Flow */
 
@@ -149,7 +174,8 @@ export function ruleTransparent(/** @type {Flow} */ M, /** @type {FlowState} */ 
 export function isTransparent(/** @type {Flow} */ M, /** @type {FlowState} */ st, /** @type {number} */ i) {
   return ruleTransparent(M, st, i) || st.transp.has(`n:${i}`) || M.chainOf[i].some((g) => st.transp.has(g))
 }
-const isHidden = (/** @type {Flow} */ M, /** @type {FlowState} */ st, /** @type {number} */ i) => st.hidden.has(`n:${i}`) || M.chainOf[i].some((g) => st.hidden.has(g))
+const isHidden = (/** @type {Flow} */ M, /** @type {FlowState} */ st, /** @type {number} */ i) =>
+  st.hidden.has(`n:${i}`) || M.chainOf[i].some((g) => st.hidden.has(g))
 
 /**
  * The diff chain: the changed functions, every caller path up to them (entry points included) and
@@ -165,7 +191,7 @@ export function diffChain(/** @type {Flow} */ M, /** @type {FlowState} */ st) {
     for (let d = 1; front.length && d <= st.depth; d++) {
       /** @type {number[]} */ const next = []
       for (const i of front) {
-        if (d > 1 && (isTransparent(M, st, i) && !M.N[i].d)) continue // reached, but not walked through
+        if (d > 1 && isTransparent(M, st, i) && !M.N[i].d) continue // reached, but not walked through
         for (const j of adj[i]) {
           const e = M.E[j]
           if (!st.kindOn[e[2]]) continue
@@ -185,7 +211,12 @@ export function diffChain(/** @type {Flow} */ M, /** @type {FlowState} */ st) {
 }
 
 /** Functions within `depth` calls of `start`, up and down (edge kind filters on). */
-export function neighbourhood(/** @type {Flow} */ M, /** @type {number[]} */ start, /** @type {number} */ depth, /** @type {FlowState} */ st) {
+export function neighbourhood(
+  /** @type {Flow} */ M,
+  /** @type {number[]} */ start,
+  /** @type {number} */ depth,
+  /** @type {FlowState} */ st
+) {
   const set = new Set(start)
   const go = (/** @type {number[][]} */ adj, /** @type {0|1} */ end) => {
     let front = [...start]
@@ -382,7 +413,10 @@ export function layoutScene(/** @type {Flow} */ M, /** @type {FlowState} */ st, 
         // a stack (layer, project, folder, root): kids and rows top to bottom, wrapped into columns
         const top = t.kind === 'layer' ? LAYER_HDR : t.kind === 'root' ? 0 : GROUP_HDR
         const gap = t.kind === 'layer' ? GAP_GROUP : GAP_FILE
-        const parts = [...t.rows.map((r) => ({ id: r, w: widthOf(/** @type {any} */ (rows.get(r)).label, 26), h: ROW_H + 6 })), ...t.kids.map((k) => ({ id: k, ...measure(k) }))]
+        const parts = [
+          ...t.rows.map((r) => ({ id: r, w: widthOf(/** @type {any} */ (rows.get(r)).label, 26), h: ROW_H + 6 })),
+          ...t.kids.map((k) => ({ id: k, ...measure(k) }))
+        ]
         if (t.kind === 'root') {
           let x = 0
           for (const p of parts) {
@@ -426,7 +460,12 @@ export function layoutScene(/** @type {Flow} */ M, /** @type {FlowState} */ st, 
           const parentW = r.w
           const row = rows.get(it.id)
           const inCard = T.get(id)?.kind === 'file' || T.get(id)?.kind === 'class'
-          pos.set(it.id, { x: ox + it.x, y: oy + it.y, w: inCard ? parentW - 2 * it.x : widthOf(row?.label ?? '', 26), h: inCard ? ROW_H : ROW_H + 6 })
+          pos.set(it.id, {
+            x: ox + it.x,
+            y: oy + it.y,
+            w: inCard ? parentW - 2 * it.x : widthOf(row?.label ?? '', 26),
+            h: inCard ? ROW_H : ROW_H + 6
+          })
         }
       }
     }
@@ -483,7 +522,17 @@ export function layoutScene(/** @type {Flow} */ M, /** @type {FlowState} */ st, 
       const p = /** @type {any} */ (pos.get(id))
       const fns = M.groups.get(id)?.nodes ?? []
       const ds = fns.filter((i) => sc.vis.has(i) && M.N[i].d).map((i) => M.N[i].d)
-      boxes.push({ id, kind: t.kind, label: t.label, x: p.x, y: p.y, w: p.w, h: p.h, changed: ds.length ? (ds.every((d) => d === 'added') ? 'added' : 'changed') : null, collapsedKids: depth })
+      boxes.push({
+        id,
+        kind: t.kind,
+        label: t.label,
+        x: p.x,
+        y: p.y,
+        w: p.w,
+        h: p.h,
+        changed: ds.length ? (ds.every((d) => d === 'added') ? 'added' : 'changed') : null,
+        collapsedKids: depth
+      })
     }
     for (const k of t.kids) walk(k, depth + 1)
   }
@@ -493,11 +542,22 @@ export function layoutScene(/** @type {Flow} */ M, /** @type {FlowState} */ st, 
     return { ...r, x: p.x, y: p.y, w: p.w, h: p.h }
   })
   const rootPos = /** @type {any} */ (pos.get('root'))
-  return { boxes, rows: rowList, pos, bbox: { x: 0, y: 0, w: rootPos.w, h: rootPos.h }, edges: sc.edges.map((x) => ({ ...x, k: kindOfMask(x.kinds), d: edgePath(pos, x.a, x.b, rows) })) }
+  return {
+    boxes,
+    rows: rowList,
+    pos,
+    bbox: { x: 0, y: 0, w: rootPos.w, h: rootPos.h },
+    edges: sc.edges.map((x) => ({ ...x, k: kindOfMask(x.kinds), d: edgePath(pos, x.a, x.b, rows) }))
+  }
 }
 
 /** A curve from the caller's right side to the callee: forward into its left side, back or within a column around the right. */
-export function edgePath(/** @type {Map<string, {x:number,y:number,w:number,h:number}>} */ pos, /** @type {string} */ a, /** @type {string} */ b, /** @type {Map<string, any>} */ _rows) {
+export function edgePath(
+  /** @type {Map<string, {x:number,y:number,w:number,h:number}>} */ pos,
+  /** @type {string} */ a,
+  /** @type {string} */ b,
+  /** @type {Map<string, any>} */ _rows
+) {
   const p = pos.get(a)
   const q = pos.get(b)
   if (!p || !q) return ''
@@ -564,7 +624,7 @@ export function searchFlow(/** @type {Flow} */ M, /** @type {string} */ q) {
   if (!s) return []
   /** @type {number[]} */ const hits = []
   M.N.forEach((n, i) => {
-    if (`${fullName(M, i)} ${n.f >= 0 ? M.F[n.f].p : n.pkg ?? ''}`.toLowerCase().includes(s)) hits.push(i)
+    if (`${fullName(M, i)} ${n.f >= 0 ? M.F[n.f].p : (n.pkg ?? '')}`.toLowerCase().includes(s)) hits.push(i)
   })
   return hits
 }
@@ -578,7 +638,8 @@ function fnLink(/** @type {Flow} */ M, /** @type {number} */ i, extra = '') {
   const where = n.f >= 0 ? `${M.F[n.f].p}:${n.l}` : n.sig
   return `<li>${extra}<a data-fn="${i}" title="${esc(where)}">${esc(fullName(M, i))}</a>${dBadge(n.d)}${n.t ? ' <span class="hint">infra</span>' : ''}</li>`
 }
-const kindBadge = (/** @type {number} */ k, /** @type {number} */ n) => `<span class="badge fl-k${k}" title="${n} call site${n > 1 ? 's' : ''}">${esc(KLABEL[/** @type {'direct'} */ (KINDS[k])])}${n > 1 ? ` ×${n}` : ''}</span>`
+const kindBadge = (/** @type {number} */ k, /** @type {number} */ n) =>
+  `<span class="badge fl-k${k}" title="${n} call site${n > 1 ? 's' : ''}">${esc(KLABEL[/** @type {'direct'} */ (KINDS[k])])}${n > 1 ? ` ×${n}` : ''}</span>`
 export function diffHtml(/** @type {string} */ t) {
   return t
     .split('\n')
@@ -591,15 +652,17 @@ export function targetsFor(/** @type {Flow} */ M, /** @type {string} */ id) {
   if (id.startsWith('n:')) t.push(['function', id])
   const g = M.groups.get(id)
   if (g) t.push([g.kind, id])
-  const anc = id.startsWith('n:') ? M.chainOf[Number(id.slice(2))] : (() => {
-    /** @type {string[]} */ const a = []
-    let p = g?.parent ?? null
-    while (p) {
-      a.unshift(p)
-      p = M.groups.get(p)?.parent ?? null
-    }
-    return a
-  })()
+  const anc = id.startsWith('n:')
+    ? M.chainOf[Number(id.slice(2))]
+    : (() => {
+        /** @type {string[]} */ const a = []
+        let p = g?.parent ?? null
+        while (p) {
+          a.unshift(p)
+          p = M.groups.get(p)?.parent ?? null
+        }
+        return a
+      })()
   for (const x of [...anc].reverse()) {
     const k = M.groups.get(x)?.kind
     if (k && k !== 'layer' && !t.some((y) => y[1] === x)) t.push([k === 'class' ? 'class' : k, x])
@@ -611,37 +674,54 @@ export function nameOf(/** @type {Flow} */ M, /** @type {string} */ id) {
   const g = M.groups.get(id)
   return g ? `${g.kind} ${g.label}` : id
 }
-function actionsHtml(/** @type {Flow} */ M, /** @type {FlowState} */ st, /** @type {string} */ id, /** @type {{canComment:boolean}} */ ctx) {
+function actionsHtml(
+  /** @type {Flow} */ M,
+  /** @type {FlowState} */ st,
+  /** @type {string} */ id,
+  /** @type {{canComment:boolean}} */ ctx
+) {
   let h = '<div class="fl-actions">'
   if (id.startsWith('n:')) {
     const i = Number(id.slice(2))
     const n = M.N[i]
-    if (n.f >= 0 && !n.old) h += `<button class="small primary" data-act="open" data-t="${i}" title="Open ${esc(M.F[n.f].p)} at line ${n.l} in Orca's editor">Open in editor · L${n.l}</button>`
-    if (n.d && n.cm && ctx.canComment) h += `<button class="small" data-act="comment" data-t="${i}" title="Write a draft review comment on this function's changed lines">💬 Make comment</button>`
+    if (n.f >= 0 && !n.old)
+      h += `<button class="small primary" data-act="open" data-t="${i}" title="Open ${esc(M.F[n.f].p)} at line ${n.l} in Orca's editor">Open in editor · L${n.l}</button>`
+    if (n.d && n.cm && ctx.canComment)
+      h += `<button class="small" data-act="comment" data-t="${i}" title="Write a draft review comment on this function's changed lines">💬 Make comment</button>`
   }
   h += `<button class="small" data-act="isolate" data-t="${esc(id)}" title="Show only this and its callers / callees (depth)">Isolate chain</button>`
   const fg = id.startsWith('n:') ? fileG(M, Number(id.slice(2))) : M.groups.get(id)?.kind !== 'layer' ? id : null
-  if (fg && M.groups.has(fg)) h += `<button class="small" data-act="toggle" data-t="${esc(fg)}">${st.collapsed.has(fg) ? 'Expand' : 'Collapse'} ${esc(M.groups.get(fg)?.kind ?? '')}</button>`
+  if (fg && M.groups.has(fg))
+    h += `<button class="small" data-act="toggle" data-t="${esc(fg)}">${st.collapsed.has(fg) ? 'Expand' : 'Collapse'} ${esc(M.groups.get(fg)?.kind ?? '')}</button>`
   h += '</div><div class="fl-actions">'
-  for (const [k, t] of targetsFor(M, id).slice(0, 4)) h += `<button class="small" data-act="hide" data-t="${esc(t)}" title="Hide ${esc(nameOf(M, t))}">Hide ${esc(k)}</button>`
+  for (const [k, t] of targetsFor(M, id).slice(0, 4))
+    h += `<button class="small" data-act="hide" data-t="${esc(t)}" title="Hide ${esc(nameOf(M, t))}">Hide ${esc(k)}</button>`
   h += '</div><div class="fl-actions">'
-  for (const [k, t] of targetsFor(M, id).slice(0, 4)) h += `<button class="small" data-act="transp" data-t="${esc(t)}" title="Draw ${esc(nameOf(M, t))} transparent">${st.transp.has(t) ? 'Opaque' : 'Transparent'} ${esc(k)}</button>`
+  for (const [k, t] of targetsFor(M, id).slice(0, 4))
+    h += `<button class="small" data-act="transp" data-t="${esc(t)}" title="Draw ${esc(nameOf(M, t))} transparent">${st.transp.has(t) ? 'Opaque' : 'Transparent'} ${esc(k)}</button>`
   return `${h}</div>`
 }
 
 /** The side panel: the selected function or box, else an overview; and the restore list. */
-export function sideHtml(/** @type {Flow} */ M, /** @type {FlowState} */ st, /** @type {{canComment:boolean, chainSize?:number, shown?:number, layoutMs?:number}} */ ctx) {
+export function sideHtml(
+  /** @type {Flow} */ M,
+  /** @type {FlowState} */ st,
+  /** @type {{canComment:boolean, chainSize?:number, shown?:number, layoutMs?:number}} */ ctx
+) {
   const id = st.sel
   let h = ''
-  if (st.focus) h += `<div class="fl-iso"><span>Isolated: <b>${esc(st.focusLabel)}</b> (${st.focus.size} functions)</span> <button class="small" data-act="unisolate">Show all</button></div>`
+  if (st.focus)
+    h += `<div class="fl-iso"><span>Isolated: <b>${esc(st.focusLabel)}</b> (${st.focus.size} functions)</span> <button class="small" data-act="unisolate">Show all</button></div>`
   if (id && id.startsWith('n:') && M.N[Number(id.slice(2))]) {
     const i = Number(id.slice(2))
     const n = M.N[i]
     const f = n.f >= 0 ? M.F[n.f] : null
     h += `<h2>${esc(fullName(M, i))}</h2>`
     h += `<div class="hint">${esc(n.k)}${n.x ? ' · exported' : ''}${n.en ? ` · <b>entry point (${esc(n.en)})</b>` : ''} ${dBadge(n.d)} ${(n.tg ?? []).map((t) => `<span class="tag t-${esc(t)}">${esc(t)}</span>`).join(' ')}</div>`
-    if (n.t) h += `<div class="hint">Transparent by the <b>${esc(n.t)}</b> rule (${esc(M.rules.find((/** @type {any} */ r) => r.id === n.t)?.why ?? 'infrastructure')}): the diff chain does not walk through it.</div>`
-    if (f) h += `<div class="hint"><code>${esc(f.p)}:${n.l}${n.e > n.l ? `-${n.e}` : ''}</code>${n.old ? ' (base version: deleted at the head)' : ''}<br>layer <code>${esc(M.layerOf(i))}</code>${f.why ? ` (${esc(f.why)})` : ''} · project <code>${esc(f.proj ?? '')}</code></div>`
+    if (n.t)
+      h += `<div class="hint">Transparent by the <b>${esc(n.t)}</b> rule (${esc(M.rules.find((/** @type {any} */ r) => r.id === n.t)?.why ?? 'infrastructure')}): the diff chain does not walk through it.</div>`
+    if (f)
+      h += `<div class="hint"><code>${esc(f.p)}:${n.l}${n.e > n.l ? `-${n.e}` : ''}</code>${n.old ? ' (base version: deleted at the head)' : ''}<br>layer <code>${esc(M.layerOf(i))}</code>${f.why ? ` (${esc(f.why)})` : ''} · project <code>${esc(f.proj ?? '')}</code></div>`
     if (n.cdk?.length) h += `<div class="hint">referenced by ${n.cdk.map((p) => `<code>${esc(p)}</code>`).join(', ')}</div>`
     h += `<pre class="fl-sig">${esc(n.sig)}</pre>`
     h += actionsHtml(M, st, id, ctx)
@@ -649,24 +729,51 @@ export function sideHtml(/** @type {Flow} */ M, /** @type {FlowState} */ st, /**
     const outs = M.out[i].map((j) => M.E[j])
     h += `<h3>Callers (${ins.length})</h3><ul class="fl-lst">${ins.map((e) => fnLink(M, e[0], kindBadge(e[2], e[3]))).join('') || '<li class="hint">none found</li>'}</ul>`
     h += `<h3>Callees (${outs.length})</h3><ul class="fl-lst">${outs.map((e) => fnLink(M, e[1], kindBadge(e[2], e[3]))).join('') || '<li class="hint">none</li>'}</ul>`
-    if (M.diffs[i]) h += `<h3>Diff in this ${ctx.canComment || M.meta.mr ? (M.meta.mr?.provider === 'github' ? 'PR' : 'MR') : 'branch'}</h3><pre class="fl-diff">${diffHtml(M.diffs[i])}</pre>`
+    if (M.diffs[i])
+      h += `<h3>Diff in this ${ctx.canComment || M.meta.mr ? (M.meta.mr?.provider === 'github' ? 'PR' : 'MR') : 'branch'}</h3><pre class="fl-diff">${diffHtml(M.diffs[i])}</pre>`
   } else if (id && M.groups.has(id)) {
     const g = /** @type {Group} */ (M.groups.get(id))
     h += `<h2>${esc(g.label)}</h2><div class="hint">${esc(g.kind)} · ${g.nodes.length} function${g.nodes.length === 1 ? '' : 's'}${g.kind === 'file' && id !== 'F:ext' ? `<br><code>${esc(M.F[Number(id.slice(2))]?.p ?? '')}</code>` : ''}</div>`
     h += actionsHtml(M, st, id, ctx)
-    h += `<h3>Functions</h3><ul class="fl-lst">${g.nodes.slice(0, 300).map((i) => fnLink(M, i)).join('')}${g.nodes.length > 300 ? `<li class="hint">… ${g.nodes.length - 300} more</li>` : ''}</ul>`
+    h += `<h3>Functions</h3><ul class="fl-lst">${g.nodes
+      .slice(0, 300)
+      .map((i) => fnLink(M, i))
+      .join('')}${g.nodes.length > 300 ? `<li class="hint">… ${g.nodes.length - 300} more</li>` : ''}</ul>`
   } else {
     const c = M.meta.counts ?? {}
     h += `<h2>Flow <span class="badge fl-alpha">ALPHA</span></h2>`
     h += `<div class="hint">Functions as rows in a box per file, calls as arrows, columns by layer (API → Services → Repository → Other → External). ${st.view === 'chain' ? '<b>Diff chain:</b> the changed functions, the call paths from entry points to them and from them down to externals.' : '<b>Whole app:</b> everything in the scope.'}</div>`
     h += `<h3>How to use</h3><div class="hint">Click a function: its callers and callees light up (Depth). Double-click a file header: collapse or expand it. Right-click: hide, make transparent, isolate. Functions of common infrastructure (logging, middleware, metrics, DI setup, infra) are drawn transparent and the chain does not walk through them.</div>`
-    h += `<h3>Counts</h3><div class="hint">${c.functions ?? 0} functions in ${M.F.length} files · ${c.edges ?? 0} calls (${Object.entries(c.edgesPerKind ?? {}).map(([k, v]) => `${esc(KLABEL[/** @type {'direct'} */ (k)] ?? k)} ${v}`).join(', ')}) · ${M.entries.length} entry points · ${c.externals ?? 0} external packages${ctx.chainSize !== undefined ? ` · diff chain ${ctx.chainSize}` : ''}${ctx.shown !== undefined ? ` · ${ctx.shown} drawn` : ''}</div>`
+    h += `<h3>Counts</h3><div class="hint">${c.functions ?? 0} functions in ${M.F.length} files · ${c.edges ?? 0} calls (${Object.entries(
+      c.edgesPerKind ?? {}
+    )
+      .map(([k, v]) => `${esc(KLABEL[/** @type {'direct'} */ (k)] ?? k)} ${v}`)
+      .join(
+        ', '
+      )}) · ${M.entries.length} entry points · ${c.externals ?? 0} external packages${ctx.chainSize !== undefined ? ` · diff chain ${ctx.chainSize}` : ''}${ctx.shown !== undefined ? ` · ${ctx.shown} drawn` : ''}</div>`
     if (M.meta.scope?.why) h += `<div class="hint">Scope: ${esc(M.meta.scope.why)}.</div>`
-    if (M.changed.length) h += `<h3>Changed (${M.changed.length})</h3><ul class="fl-lst">${M.changed.slice(0, 200).map((i) => fnLink(M, i)).join('')}</ul>`
-    else h += '<h3>Changed</h3><div class="hint">No changed functions in the scope (the changes are in other files, or only in types and constants).</div>'
-    if (M.entries.length) h += `<h3>Entry points (${M.entries.length})</h3><ul class="fl-lst">${M.entries.slice(0, 100).map((i) => fnLink(M, i, badge(M.N[i].en ?? 'entry'))).join('')}</ul>`
+    if (M.changed.length)
+      h += `<h3>Changed (${M.changed.length})</h3><ul class="fl-lst">${M.changed
+        .slice(0, 200)
+        .map((i) => fnLink(M, i))
+        .join('')}</ul>`
+    else
+      h +=
+        '<h3>Changed</h3><div class="hint">No changed functions in the scope (the changes are in other files, or only in types and constants).</div>'
+    if (M.entries.length)
+      h += `<h3>Entry points (${M.entries.length})</h3><ul class="fl-lst">${M.entries
+        .slice(0, 100)
+        .map((i) => fnLink(M, i, badge(M.N[i].en ?? 'entry')))
+        .join('')}</ul>`
     const un = Object.entries(c.unresolved ?? {})
-    if (un.length) h += `<h3>Calls not resolved</h3><ul class="fl-lst">${un.slice(0, 8).map(([why, u]) => `<li class="hint" title="${esc((/** @type {any} */ (u).ex ?? []).join('\n'))}">${/** @type {any} */ (u).n} × ${esc(why)}</li>`).join('')}</ul>`
+    if (un.length)
+      h += `<h3>Calls not resolved</h3><ul class="fl-lst">${un
+        .slice(0, 8)
+        .map(
+          ([why, u]) =>
+            `<li class="hint" title="${esc(/** @type {any} */ ((u).ex ?? []).join('\n'))}">${/** @type {any} */ (u).n} × ${esc(why)}</li>`
+        )
+        .join('')}</ul>`
   }
   // restore list
   const hid = [...st.hidden]
@@ -675,8 +782,15 @@ export function sideHtml(/** @type {Flow} */ M, /** @type {FlowState} */ st, /**
   if (hid.length || tr.length || rules.length) {
     h += '<h3>Hidden and transparent</h3><ul class="fl-lst">'
     h += hid.map((x) => `<li>${badge('hidden')}<span>${esc(nameOf(M, x))}</span> <a data-restore="${esc(x)}">restore</a></li>`).join('')
-    h += tr.map((x) => `<li>${badge('transparent')}<span>${esc(nameOf(M, x))}</span> <a data-untransp="${esc(x)}">restore</a></li>`).join('')
-    h += rules.map((/** @type {any} */ r) => `<li>${badge(st.rulesOff.has(r.id) ? 'rule off' : 'rule')}<span title="layoutRules → flow">${esc(r.why)} (${r.n})</span> <a data-rule="${esc(r.id)}">${st.rulesOff.has(r.id) ? 'make transparent' : 'make opaque'}</a></li>`).join('')
+    h += tr
+      .map((x) => `<li>${badge('transparent')}<span>${esc(nameOf(M, x))}</span> <a data-untransp="${esc(x)}">restore</a></li>`)
+      .join('')
+    h += rules
+      .map(
+        (/** @type {any} */ r) =>
+          `<li>${badge(st.rulesOff.has(r.id) ? 'rule off' : 'rule')}<span title="layoutRules → flow">${esc(r.why)} (${r.n})</span> <a data-rule="${esc(r.id)}">${st.rulesOff.has(r.id) ? 'make transparent' : 'make opaque'}</a></li>`
+      )
+      .join('')
     h += '</ul>'
     if (hid.length || tr.length) h += '<div class="fl-actions"><button class="small" data-act="restoreAll">Restore all</button></div>'
   }

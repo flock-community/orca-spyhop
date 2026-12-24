@@ -58,7 +58,15 @@ export function gitWorkspaces(rows: WorkspaceRow[], run: Run, opts: RemoteOption
       root,
       branch: ref && ref !== 'HEAD' ? ref : null,
       lastActivityAt: w.status?.lastActivityAt ?? null,
-      remote: remote ? { host: remote.host, projectPath: remote.projectPath, provider: remote.provider ?? null, name: remote.name, ...(remote.headOwners ? { headOwners: remote.headOwners } : {}) } : null
+      remote: remote
+        ? {
+            host: remote.host,
+            projectPath: remote.projectPath,
+            provider: remote.provider ?? null,
+            name: remote.name,
+            ...(remote.headOwners ? { headOwners: remote.headOwners } : {})
+          }
+        : null
     })
   }
   return out
@@ -66,7 +74,11 @@ export function gitWorkspaces(rows: WorkspaceRow[], run: Run, opts: RemoteOption
 
 /** Open requests by source branch, one paged list per GitLab or GitHub project (glab / gh, GET only).
  *  Other hosts are skipped, not reported; a failed lookup leaves its project out. */
-export function openMrsByProject(list: GitWorkspace[], run: Run, maxPages = 3): { byKey: Map<string, Map<string, OpenMr>>; failed: string[] } {
+export function openMrsByProject(
+  list: GitWorkspace[],
+  run: Run,
+  maxPages = 3
+): { byKey: Map<string, Map<string, OpenMr>>; failed: string[] } {
   const byKey = new Map<string, Map<string, OpenMr>>()
   const failed: string[] = []
   const seen = new Map<string, GitWorkspace>()
@@ -74,7 +86,11 @@ export function openMrsByProject(list: GitWorkspace[], run: Run, maxPages = 3): 
   for (const [key, w] of seen) {
     try {
       const r = w.remote!
-      const p = providerFor({ name: r.name ?? 'origin', url: '', host: r.host, projectPath: r.projectPath, provider: r.provider, headOwners: r.headOwners }, run, w.root)
+      const p = providerFor(
+        { name: r.name ?? 'origin', url: '', host: r.host, projectPath: r.projectPath, provider: r.provider, headOwners: r.headOwners },
+        run,
+        w.root
+      )
       if (p) byKey.set(key, p.listOpen(maxPages))
     } catch {
       failed.push(key)

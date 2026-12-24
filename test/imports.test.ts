@@ -11,7 +11,19 @@ import { loadTypescript, makeModel, resolveRepo, resolveTarget } from '../src/co
 import { findTypescriptDir } from './fixture.ts'
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } })
+  execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't',
+      GIT_AUTHOR_EMAIL: 't@example.invalid',
+      GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@example.invalid',
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1'
+    }
+  })
 const write = (root: string, files: Record<string, string>) => {
   for (const [p, t] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, p)), { recursive: true })
@@ -23,11 +35,22 @@ const PKG = 'libs/clients/carrier'
 const BASE: Record<string, string> = {
   'package.json': '{ "name": "parcel-platform", "private": true }\n',
   'pnpm-workspace.yaml': `packages:\n  - apps/parcel-tracker\n  - ${PKG}\n`,
-  'tsconfig.base.json': '{ "compilerOptions": { /* comments are fine */ "paths": { "@parcel-tracker/*": ["apps/parcel-tracker/src/*"] } } }\n',
-  [`${PKG}/package.json`]: JSON.stringify({
-    name: '@acme/carrier-client', main: './dist/src/index.js', types: './dist/src/index.d.ts',
-    exports: { '.': { 'acme-source': './src/index.ts', import: './dist/src/index.js', require: './dist/src/index.js' }, './di': { 'acme-source': './src/di.ts', import: './dist/src/di.js' }, './package.json': './package.json' }
-  }, null, 2),
+  'tsconfig.base.json':
+    '{ "compilerOptions": { /* comments are fine */ "paths": { "@parcel-tracker/*": ["apps/parcel-tracker/src/*"] } } }\n',
+  [`${PKG}/package.json`]: JSON.stringify(
+    {
+      name: '@acme/carrier-client',
+      main: './dist/src/index.js',
+      types: './dist/src/index.d.ts',
+      exports: {
+        '.': { 'acme-source': './src/index.ts', import: './dist/src/index.js', require: './dist/src/index.js' },
+        './di': { 'acme-source': './src/di.ts', import: './dist/src/di.js' },
+        './package.json': './package.json'
+      }
+    },
+    null,
+    2
+  ),
   [`${PKG}/src/index.ts`]: "export * from './CarrierRestClient';\nexport * from './CarrierQueueClient';\n",
   [`${PKG}/src/CarrierRestClient.ts`]: 'export class CarrierRestClient {}\n',
   [`${PKG}/src/CarrierQueueClient.ts`]: 'export class CarrierQueueClient {\n  run(): number {\n    return 1;\n  }\n}\n',
@@ -35,7 +58,8 @@ const BASE: Record<string, string> = {
   'apps/parcel-tracker/package.json': '{ "name": "@acme/parcel-tracker", "dependencies": { "@acme/carrier-client": "workspace:*" } }\n',
   'apps/parcel-tracker/src/tracking/models.ts': 'export interface Parcel { id: string }\n',
   // a nested tsconfig with its own paths, for files under apps/parcel-tracker only
-  'apps/parcel-tracker/tsconfig.json': '{ "extends": "../../tsconfig.base.json", "compilerOptions": { "baseUrl": ".", "paths": { "~models": ["src/tracking/models.ts"] } } }\n'
+  'apps/parcel-tracker/tsconfig.json':
+    '{ "extends": "../../tsconfig.base.json", "compilerOptions": { "baseUrl": ".", "paths": { "~models": ["src/tracking/models.ts"] } } }\n'
 }
 const SERVICE = 'apps/parcel-tracker/src/tracking/services/GetParcelStatusService.ts'
 const HEAD: Record<string, string> = {
@@ -76,7 +100,8 @@ function repo() {
 function build(root: string, showBarrels = false) {
   const tsDir = findTypescriptDir()!
   fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true })
-  if (!fs.existsSync(path.join(root, 'node_modules', 'typescript'))) fs.symlinkSync(tsDir, path.join(root, 'node_modules', 'typescript'), 'dir')
+  if (!fs.existsSync(path.join(root, 'node_modules', 'typescript')))
+    fs.symlinkSync(tsDir, path.join(root, 'node_modules', 'typescript'), 'dir')
   const run = makeRun()
   const r = resolveRepo(root, run)
   const t = resolveTarget({ mode: 'branch' }, r, null, run)
@@ -93,10 +118,12 @@ test('workspace package import: edge to the declaring file through the barrel; s
     const m = build(root)
     const svc = m.files.find((f) => f.path === SERVICE)!
     assert.ok(svc)
-    const targets = m.edges.filter((e) => e.from === svc.id).map((e) => {
-      const n = m.external.find((x) => x.id === e.to) ?? m.files.find((x) => x.id === e.to)
-      return [n?.path, e.kind]
-    })
+    const targets = m.edges
+      .filter((e) => e.from === svc.id)
+      .map((e) => {
+        const n = m.external.find((x) => x.id === e.to) ?? m.files.find((x) => x.id === e.to)
+        return [n?.path, e.kind]
+      })
     assert.deepEqual(targets.sort(), [
       ['apps/parcel-tracker/src/tracking/models.ts', 'type-import'],
       [`${PKG}/src/CarrierQueueClient.ts`, 'import'],
@@ -105,7 +132,11 @@ test('workspace package import: edge to the declaring file through the barrel; s
     const lambda = m.edges.find((e) => m.external.find((x) => x.id === e.to)?.path.endsWith('CarrierQueueClient.ts'))!
     assert.deepEqual(lambda.names, ['CarrierQueueClient (via @acme/carrier-client)'])
     // npm packages and node builtins are not "unresolved"; internal-looking misses are
-    assert.deepEqual(m.unresolved.map((u) => u.spec).sort(), ['./does-not-exist', '@acme/not-a-package', '@parcel-tracker/tracking/missing'])
+    assert.deepEqual(m.unresolved.map((u) => u.spec).sort(), [
+      './does-not-exist',
+      '@acme/not-a-package',
+      '@parcel-tracker/tracking/missing'
+    ])
     assert.match(m.unresolved.find((u) => u.spec === '@acme/not-a-package')!.why, /no workspace package/)
     // showBarrels: through the package's index.ts instead
     const viaIndex = build(root, true)

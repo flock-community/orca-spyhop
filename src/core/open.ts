@@ -38,7 +38,8 @@ export type OpenResult = { opened: boolean; via?: 'orca-cli' | 'plugin-api'; lin
 export type CliRun = (exe: string, args: string[]) => string
 export type HostCall = (method: string, params: Record<string, unknown>) => Promise<unknown>
 
-export const defaultCliRun: CliRun = (exe, args) => execFileSync(exe, args, { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] })
+export const defaultCliRun: CliRun = (exe, args) =>
+  execFileSync(exe, args, { encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'] })
 
 /**
  * `abs` must be inside the workspace folder `wsPath` and exist on disk (the workspace's checkout,
@@ -55,13 +56,28 @@ export async function openInOrca(opts: {
   mode?: 'auto' | 'plugin-api'
 }): Promise<OpenResult> {
   const rel = path.relative(opts.wsPath, opts.abs).split(path.sep).join('/')
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return { opened: false, code: 'outside_workspace', message: `${opts.abs} is outside the workspace folder ${opts.wsPath}.` }
-  if (!fs.existsSync(opts.abs)) return { opened: false, code: 'missing_in_checkout', message: `${rel} does not exist in the workspace's checkout (${opts.wsPath}). The workspace may be on another branch or commit than the MR head.` }
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel))
+    return { opened: false, code: 'outside_workspace', message: `${opts.abs} is outside the workspace folder ${opts.wsPath}.` }
+  if (!fs.existsSync(opts.abs))
+    return {
+      opened: false,
+      code: 'missing_in_checkout',
+      message: `${rel} does not exist in the workspace's checkout (${opts.wsPath}). The workspace may be on another branch or commit than the MR head.`
+    }
   const line = opts.line && opts.line > 0 ? Math.floor(opts.line) : null
   let cliError: string | null = null
   if (opts.cli && opts.mode !== 'plugin-api') {
     try {
-      const args = ['file', 'open', opts.abs, '--worktree', cliSelector(opts.workspaceId, opts.wsPath), ...(line ? ['--line', String(line)] : []), '--focus', '--json']
+      const args = [
+        'file',
+        'open',
+        opts.abs,
+        '--worktree',
+        cliSelector(opts.workspaceId, opts.wsPath),
+        ...(line ? ['--line', String(line)] : []),
+        '--focus',
+        '--json'
+      ]
       const out = (opts.cliRun ?? defaultCliRun)(opts.cli, args)
       const res = JSON.parse(out) as { ok?: boolean; error?: { code?: string; message?: string } }
       if (res.ok) return { opened: true, via: 'orca-cli', line, message: `Opened ${rel}${line ? ` at line ${line}` : ''}.` }
@@ -80,7 +96,8 @@ export async function openInOrca(opts: {
     await opts.host('workspace.open', { workspaceId: opts.workspaceId })
   } catch (e) {
     const err = e as { code?: string; message?: string }
-    if (err.code === 'capability_denied' || err.code === 'consent_required') return { opened: false, code: err.code, message: 'Opening files needs the workspace:write access this plugin asks for.' }
+    if (err.code === 'capability_denied' || err.code === 'consent_required')
+      return { opened: false, code: err.code, message: 'Opening files needs the workspace:write access this plugin asks for.' }
     // showing the workspace is best effort; editor.open may still work
   }
   try {

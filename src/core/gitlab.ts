@@ -57,8 +57,18 @@ export function glabError(e: unknown, what: string): ReviewError {
   const msg = String((e as Error)?.message ?? e)
   const m = /\{"message":\s*(".*?"|\{.*?\}|\[.*?\])/.exec(msg)
   const detail = m ? m[1].replace(/^"|"$/g, '') : msg.split('\n').slice(0, 2).join(' ')
-  const code = /\b401\b|\b403\b/.test(msg) ? 'gitlab_denied' : /\b404\b/.test(msg) ? 'gitlab_not_found' : /\b400\b|\b422\b/.test(msg) ? 'gitlab_rejected' : 'glab_failed'
-  return new ReviewError(code, `${what}: ${detail}`, code === 'gitlab_denied' ? 'Check `glab auth status`: the login needs the api scope to write comments.' : undefined)
+  const code = /\b401\b|\b403\b/.test(msg)
+    ? 'gitlab_denied'
+    : /\b404\b/.test(msg)
+      ? 'gitlab_not_found'
+      : /\b400\b|\b422\b/.test(msg)
+        ? 'gitlab_rejected'
+        : 'glab_failed'
+  return new ReviewError(
+    code,
+    `${what}: ${detail}`,
+    code === 'gitlab_denied' ? 'Check `glab auth status`: the login needs the api scope to write comments.' : undefined
+  )
 }
 
 // ---------- read ----------
@@ -102,7 +112,6 @@ export type Draft = {
   replyTo: string | null
   resolveDiscussion: boolean
 }
-
 
 type RawNote = {
   id: number
@@ -160,7 +169,8 @@ export function listDrafts(g: GlabApi, projectPath: string, iid: number): Draft[
 export function currentRefs(g: GlabApi, projectPath: string, iid: number): DiffRefs {
   const mr = g.get(mrPath(projectPath, iid)) as { diff_refs?: DiffRefs | null } | null
   const r = mr?.diff_refs
-  if (!r?.base_sha || !r.head_sha || !r.start_sha) throw new ReviewError('no_diff_refs', `MR !${iid} has no diff refs yet. Try again shortly.`)
+  if (!r?.base_sha || !r.head_sha || !r.start_sha)
+    throw new ReviewError('no_diff_refs', `MR !${iid} has no diff refs yet. Try again shortly.`)
   return { base_sha: r.base_sha, start_sha: r.start_sha, head_sha: r.head_sha }
 }
 
@@ -168,7 +178,14 @@ export function currentRefs(g: GlabApi, projectPath: string, iid: number): DiffR
 
 /** Where a diff line is, in GitLab's terms. `oldPos` / `newPos` are the parser's counters (also
  *  set for the side a line is not on), which GitLab's line codes use. */
-export type LineRef = { type: 'new' | 'old' | 'context'; oldLine: number | null; newLine: number | null; oldPos: number; newPos: number; text: string }
+export type LineRef = {
+  type: 'new' | 'old' | 'context'
+  oldLine: number | null
+  newLine: number | null
+  oldPos: number
+  newPos: number
+  text: string
+}
 
 /** Every line of a hunk with GitLab's counters (Gitlab::Diff::Parser): '+' keeps old, '-' keeps new. */
 export function hunkLineRefs(h: { header: string; lines: DiffLine[] }): (LineRef | null)[] {
@@ -202,7 +219,12 @@ export function textPosition(refs: DiffRefs, paths: PathPair, start: LineRef, en
   if (end.type !== 'old') pos.new_line = end.newLine
   if (end.type !== 'new') pos.old_line = end.oldLine
   if (start !== end) {
-    const point = (r: LineRef) => ({ line_code: lineCode(paths.new_path, r), type: r.type === 'context' ? null : r.type, old_line: r.type === 'new' ? null : r.oldLine, new_line: r.type === 'old' ? null : r.newLine })
+    const point = (r: LineRef) => ({
+      line_code: lineCode(paths.new_path, r),
+      type: r.type === 'context' ? null : r.type,
+      old_line: r.type === 'new' ? null : r.oldLine,
+      new_line: r.type === 'old' ? null : r.newLine
+    })
     pos.line_range = { start: point(start), end: point(end) }
   }
   return pos
@@ -215,14 +237,18 @@ export const filePosition = (refs: DiffRefs, paths: PathPair): Position => ({ ..
  * text is still at the same line number on its side in the new refs; else the person must reload.
  */
 export function lineStillThere(show: (rev: string, file: string) => string | null, now: DiffRefs, paths: PathPair, r: LineRef): boolean {
-  const side = r.type === 'old' ? { rev: now.base_sha, file: paths.old_path, line: r.oldLine } : { rev: now.head_sha, file: paths.new_path, line: r.newLine }
+  const side =
+    r.type === 'old'
+      ? { rev: now.base_sha, file: paths.old_path, line: r.oldLine }
+      : { rev: now.head_sha, file: paths.new_path, line: r.newLine }
   if (side.line == null) return false
   const text = show(side.rev, side.file)
   if (text == null) return false
   return text.split('\n')[side.line - 1] === r.text
 }
 
-export const sameRefs = (a: DiffRefs, b: { base: string; head: string; start?: string }) => a.head_sha === b.head && a.base_sha === b.base && (!b.start || a.start_sha === b.start)
+export const sameRefs = (a: DiffRefs, b: { base: string; head: string; start?: string }) =>
+  a.head_sha === b.head && a.base_sha === b.base && (!b.start || a.start_sha === b.start)
 
 // ---------- write ----------
 
@@ -242,7 +268,10 @@ export function publishDrafts(g: GlabApi, projectPath: string, iid: number): voi
 }
 export function setResolved(g: GlabApi, projectPath: string, iid: number, discussionId: string, resolved: boolean): Discussion | null {
   if (!/^[0-9a-f]+$/.test(discussionId)) throw new ReviewError('bad_discussion', 'Not a discussion id.')
-  const d = g.send('PUT', `${mrPath(projectPath, iid)}/discussions/${discussionId}`, { resolved }) as { id: string; notes?: RawNote[] } | null
+  const d = g.send('PUT', `${mrPath(projectPath, iid)}/discussions/${discussionId}`, { resolved }) as {
+    id: string
+    notes?: RawNote[]
+  } | null
   return d?.id ? { id: d.id, resolvable: true, resolved, position: d.notes?.[0]?.position ?? null, notes: [] } : null
 }
 
@@ -254,7 +283,7 @@ export function whereText(p: Position | null, replyTo?: string | null): string {
   if (p.position_type === 'file') return `${file} (whole file)`
   const range = p.line_range as { start?: { new_line?: number | null; old_line?: number | null } } | undefined
   const end = p.new_line ?? p.old_line
-  const start = range?.start ? range.start.new_line ?? range.start.old_line : null
+  const start = range?.start ? (range.start.new_line ?? range.start.old_line) : null
   const side = p.new_line == null && p.old_line != null ? ' (old)' : ''
   return `${file}:${start && start !== end ? `${start}-` : ''}${end ?? '?'}${side}`
 }
@@ -279,7 +308,8 @@ type RawMr = {
 }
 type RawListMr = { iid: number; title: string; source_branch: string; target_branch: string }
 
-export const isFork = (mr: { source_project_id?: number; target_project_id?: number; project_id?: number }) => mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
+export const isFork = (mr: { source_project_id?: number; target_project_id?: number; project_id?: number }) =>
+  mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
 
 /** GitLab through glab: every call is for `projectPath` on `host`. */
 export function gitlabProvider(run: Run, cwd: string, host: string, projectPath: string): Provider {
@@ -303,7 +333,8 @@ export function gitlabProvider(run: Run, cwd: string, host: string, projectPath:
     getRequest(iid) {
       const mr = getRaw(iid)
       const r = mr.diff_refs
-      if (!r?.base_sha || !r.head_sha) throw new ReviewError('no_diff_refs', `MR !${mr.iid} has no diff refs yet (GitLab is still preparing it). Try again shortly.`)
+      if (!r?.base_sha || !r.head_sha)
+        throw new ReviewError('no_diff_refs', `MR !${mr.iid} has no diff refs yet (GitLab is still preparing it). Try again shortly.`)
       return {
         number: mr.iid,
         title: mr.title,
@@ -342,7 +373,15 @@ export function gitlabProvider(run: Run, cwd: string, host: string, projectPath:
     listDrafts: (iid) => listDrafts(g, projectPath, iid),
     createDraft(iid, d: NewDraft) {
       if (d.kind === 'general') return { draft: createDraft(g, projectPath, iid, { note: d.note }), warning: null }
-      if (d.kind === 'reply') return { draft: createDraft(g, projectPath, iid, { note: d.note, in_reply_to_discussion_id: d.threadId, ...(d.resolve ? { resolve_discussion: true } : {}) }), warning: null }
+      if (d.kind === 'reply')
+        return {
+          draft: createDraft(g, projectPath, iid, {
+            note: d.note,
+            in_reply_to_discussion_id: d.threadId,
+            ...(d.resolve ? { resolve_discussion: true } : {})
+          }),
+          warning: null
+        }
       if (d.kind === 'file') {
         try {
           return { draft: createDraft(g, projectPath, iid, { note: d.note, position: filePosition(d.refs, d.paths) }), warning: null }
@@ -351,11 +390,17 @@ export function gitlabProvider(run: Run, cwd: string, host: string, projectPath:
           if (err.code !== 'gitlab_rejected') throw err
           // older GitLab without file-level positions: a general comment naming the file
           const draft = createDraft(g, projectPath, iid, { note: `**\`${d.paths.new_path}\`**\n\n${d.note}` })
-          return { draft, warning: `This GitLab does not take whole-file comments (${err.message}); saved as a general comment that names the file.` }
+          return {
+            draft,
+            warning: `This GitLab does not take whole-file comments (${err.message}); saved as a general comment that names the file.`
+          }
         }
       }
       try {
-        return { draft: createDraft(g, projectPath, iid, { note: d.note, position: textPosition(d.refs, d.paths, d.start, d.end) }), warning: null }
+        return {
+          draft: createDraft(g, projectPath, iid, { note: d.note, position: textPosition(d.refs, d.paths, d.start, d.end) }),
+          warning: null
+        }
       } catch (e) {
         throw glabError(e, 'GitLab refused the draft comment')
       }
@@ -363,7 +408,8 @@ export function gitlabProvider(run: Run, cwd: string, host: string, projectPath:
     updateDraft: (iid, id, note) => updateDraft(g, projectPath, iid, id, { note }),
     deleteDraft: (iid, id) => deleteDraft(g, projectPath, iid, id),
     submit(iid, event) {
-      if (event !== 'COMMENT') throw new ReviewError('bad_event', 'GitLab reviews are published as comments; approve the MR on GitLab itself.')
+      if (event !== 'COMMENT')
+        throw new ReviewError('bad_event', 'GitLab reviews are published as comments; approve the MR on GitLab itself.')
       publishDrafts(g, projectPath, iid)
       return { warnings: [] }
     },

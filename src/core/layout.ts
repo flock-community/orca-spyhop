@@ -86,28 +86,78 @@ export const BACKEND: Layout = {
     // tests and fixtures first: a spec next to a handler is still a test
     { column: 'tests', name: '\\.(spec|test|e2e-spec|int-spec)\\.[cm]?[tj]sx?$|\\.snap$', why: 'name *.spec / *.test / snapshot' },
     { column: 'tests', name: '\\.bru$', why: 'Bruno API request (*.bru)' },
-    { column: 'tests', dir: '^(__mocks__|__snapshots__|__tests__|__fixtures__|test|tests|testing|mocks|fixtures|bruno|test-utils)$', why: 'folder __mocks__/ test/ bruno/ …' },
+    {
+      column: 'tests',
+      dir: '^(__mocks__|__snapshots__|__tests__|__fixtures__|test|tests|testing|mocks|fixtures|bruno|test-utils)$',
+      why: 'folder __mocks__/ test/ bruno/ …'
+    },
     // config / infra by file name, then folder
-    { column: 'config', name: '^(serverless(\\..*)?\\.(ts|ya?ml|json)|cdk\\.json|project\\.json|package\\.json|nx\\.json|pnpm-(lock|workspace)\\.yaml|package-lock\\.json|tsconfig.*\\.json|jest\\.(config|preset)\\.[tj]s|eslint\\.config.*|\\.env.*|webpack.*\\.js|Dockerfile|docker-compose.*\\.ya?ml|\\.gitlab-ci.*\\.ya?ml)$', why: 'config file name (serverless, cdk.json, project.json, package.json, tsconfig…)' },
+    {
+      column: 'config',
+      name: '^(serverless(\\..*)?\\.(ts|ya?ml|json)|cdk\\.json|project\\.json|package\\.json|nx\\.json|pnpm-(lock|workspace)\\.yaml|package-lock\\.json|tsconfig.*\\.json|jest\\.(config|preset)\\.[tj]s|eslint\\.config.*|\\.env.*|webpack.*\\.js|Dockerfile|docker-compose.*\\.ya?ml|\\.gitlab-ci.*\\.ya?ml)$',
+      why: 'config file name (serverless, cdk.json, project.json, package.json, tsconfig…)'
+    },
     { column: 'config', dir: '^(infra|stacks|cdk|deploy|deployment|\\.gitlab)$', why: 'folder infra/ stacks/ cdk/' },
     // API request/response validation models and storage / event schema packages, by package name
     { column: 'api', path: '(^|/)[^/]*-api-models/', why: 'package *-api-models (request/response validation)' },
-    { column: 'repository', path: '(^|/)[^/]*-(avro|dbt|db|kafka)-models/', why: 'package *-avro-models / *-db-models (storage and event schemas)' },
+    {
+      column: 'repository',
+      path: '(^|/)[^/]*-(avro|dbt|db|kafka)-models/',
+      why: 'package *-avro-models / *-db-models (storage and event schemas)'
+    },
     { column: 'repository', name: '(openapi|swagger)[^/]*\\.(json|ya?ml)$', why: 'OpenAPI / Swagger document' },
     // by file name
-    { column: 'api', name: '(Handler|Controller|Routes?|Lambda)\\.[tj]s$|\\.(handler|controller|routes?|lambda)\\.[tj]s$', why: 'name *Handler / *Controller / *.handler.ts' },
-    { column: 'repository', name: '(Repository|TableSchema|Entity|Migration)\\.[tj]s$|\\.(repository|entity|migration)\\.[tj]s$', why: 'name *Repository / *Entity / *TableSchema' },
-    { column: 'services', name: '(Service|UseCase|Client|Mapper|Adapter|Gateway)\\.[tj]s$|\\.(service|use-?case|client|mapper|adapter|gateway)\\.[tj]s$', why: 'name *Service / *Mapper / *Client' },
+    {
+      column: 'api',
+      name: '(Handler|Controller|Routes?|Lambda)\\.[tj]s$|\\.(handler|controller|routes?|lambda)\\.[tj]s$',
+      why: 'name *Handler / *Controller / *.handler.ts'
+    },
+    {
+      column: 'repository',
+      name: '(Repository|TableSchema|Entity|Migration)\\.[tj]s$|\\.(repository|entity|migration)\\.[tj]s$',
+      why: 'name *Repository / *Entity / *TableSchema'
+    },
+    {
+      column: 'services',
+      name: '(Service|UseCase|Client|Mapper|Adapter|Gateway)\\.[tj]s$|\\.(service|use-?case|client|mapper|adapter|gateway)\\.[tj]s$',
+      why: 'name *Service / *Mapper / *Client'
+    },
     // by folder: the deepest matching folder wins among these
-    { column: 'api', dir: '^(handlers?|api|apis|controllers?|routes?|lambdas?|presentation|http|endpoints?|jobs?)$', why: 'folder handlers/ api/ controllers/ routes/' },
-    { column: 'services', dir: '^(services?|use-?cases|application|domain|mappers?|clients?|adapters|workflows|activities|commands|queries|integration)$', why: 'folder services/ mappers/ domain/ use-cases/' },
-    { column: 'repository', dir: '^(repositor(y|ies)|db|database|dynamodb|dynamo|persistence|schemas?|migrations?|entities|dbt|avro|kafka|infrastructure)$', why: 'folder repositories/ dynamodb/ db/ schemas/ migrations/' },
+    {
+      column: 'api',
+      dir: '^(handlers?|api|apis|controllers?|routes?|lambdas?|presentation|http|endpoints?|jobs?)$',
+      why: 'folder handlers/ api/ controllers/ routes/'
+    },
+    {
+      column: 'services',
+      dir: '^(services?|use-?cases|application|domain|mappers?|clients?|adapters|workflows|activities|commands|queries|integration)$',
+      why: 'folder services/ mappers/ domain/ use-cases/'
+    },
+    {
+      column: 'repository',
+      dir: '^(repositor(y|ies)|db|database|dynamodb|dynamo|persistence|schemas?|migrations?|entities|dbt|avro|kafka|infrastructure)$',
+      why: 'folder repositories/ dynamodb/ db/ schemas/ migrations/'
+    },
     { column: 'models', dir: '^(models?|types|interfaces|enums?|dtos?|value-objects|contracts)$', why: 'folder models/ types/ enums/' },
-    { column: 'models', name: '\\.(model|models|types?|interface|enum|dto|schema)\\.ts$|\\.d\\.ts$', why: 'name *.types / *.model / *.schema.ts' },
+    {
+      column: 'models',
+      name: '\\.(model|models|types?|interface|enum|dto|schema)\\.ts$|\\.d\\.ts$',
+      why: 'name *.types / *.model / *.schema.ts'
+    },
     // by content
-    { column: 'repository', content: IMPORT('@aws-sdk/(client|lib)-dynamodb|dynamodb-onetable|dynamodb-toolbox|dynamoose|pg|mysql2?|knex|typeorm|@prisma/client|kysely|mongodb|mongoose|oracledb'), why: 'imports a DynamoDB / SQL client' },
+    {
+      column: 'repository',
+      content: IMPORT(
+        '@aws-sdk/(client|lib)-dynamodb|dynamodb-onetable|dynamodb-toolbox|dynamoose|pg|mysql2?|knex|typeorm|@prisma/client|kysely|mongodb|mongoose|oracledb'
+      ),
+      why: 'imports a DynamoDB / SQL client'
+    },
     { column: 'api', content: 'export\\s+(const|async\\s+function|function)\\s+(handler|main)\\b', why: 'exports handler(event)' },
-    { column: 'services', content: IMPORT('@aws-sdk/client-(lambda|sqs|sns|eventbridge|s3|secrets-manager)|axios|got|node-fetch|undici'), why: 'imports a client for another system' },
+    {
+      column: 'services',
+      content: IMPORT('@aws-sdk/client-(lambda|sqs|sns|eventbridge|s3|secrets-manager)|axios|got|node-fetch|undici'),
+      why: 'imports a client for another system'
+    },
     { column: 'other', name: '\\.(md|mdx|svg|png|drawio)$', why: 'docs and images' }
   ],
   fallback: 'other'
@@ -122,7 +172,8 @@ function compiled(layout: Layout): Compiled[] {
   if (!c) {
     c = layout.rules.map((rule) => {
       const re: Compiled['re'] = {}
-      for (const k of ['name', 'path', 'dir', 'project', 'root', 'content'] as const) if (rule[k]) re[k] = new RegExp(rule[k] as string, 'i')
+      for (const k of ['name', 'path', 'dir', 'project', 'root', 'content'] as const)
+        if (rule[k]) re[k] = new RegExp(rule[k] as string, 'i')
       return { rule, re }
     })
     compileCache.set(layout, c)
@@ -171,8 +222,10 @@ export function classify(f: FileFacts, layout: Layout): Placement {
   return { column: layout.fallback, why: 'no rule matched' }
 }
 
-const FRONTEND_HINT = /\.component\.(ts|html|s?css)$|\.(store|reducer|effects|selectors|actions|directive|pipe)\.ts$|\.stories\.ts$|(^|\/)libs\/.*\/(ui|lazy|feature)\/|\/i18n\/.*\.json$|(^|\/)[^/]*-serialization\//
-const BACKEND_HINT = /(^|\/)(handlers?|controllers?|repositor(y|ies)|dynamodb|infra|stacks|mappers|use-?cases)\/|(Handler|Repository|Service|Mapper)\.ts$|(^|\/)serverless\.(ts|ya?ml)$|(^|\/)cdk\.json$|\.bru$/
+const FRONTEND_HINT =
+  /\.component\.(ts|html|s?css)$|\.(store|reducer|effects|selectors|actions|directive|pipe)\.ts$|\.stories\.ts$|(^|\/)libs\/.*\/(ui|lazy|feature)\/|\/i18n\/.*\.json$|(^|\/)[^/]*-serialization\//
+const BACKEND_HINT =
+  /(^|\/)(handlers?|controllers?|repositor(y|ies)|dynamodb|infra|stacks|mappers|use-?cases)\/|(Handler|Repository|Service|Mapper)\.ts$|(^|\/)serverless\.(ts|ya?ml)$|(^|\/)cdk\.json$|\.bru$/
 
 export type LayoutSettings = { layout?: string | null; layoutRules?: string | null }
 export type ChosenLayout = { layout: Layout; why: string; warnings: string[] }
@@ -208,15 +261,21 @@ export function layoutsFrom(settingsJson?: string | null): { layouts: Layout[]; 
     const base = layouts.find((l) => l.id === o.id)
     const next: Layout = {
       id: o.id,
-      label: typeof o.label === 'string' ? o.label : base?.label ?? o.id,
-      columns: Array.isArray(o.columns) ? (o.columns as LayoutColumn[]) : base?.columns ?? [['other', 'Other', 80]],
-      cols: Array.isArray(o.cols) ? (o.cols as string[][]) : base?.cols ?? [['other'], ['unchanged']],
-      rules: [...(rulesOk(o.prependRules) ? o.prependRules : []), ...(rulesOk(o.rules) ? o.rules : base?.rules ?? [])].map((r) => ({ ...r, why: r.why || 'custom rule' })),
-      fallback: typeof o.fallback === 'string' ? o.fallback : base?.fallback ?? 'other'
+      label: typeof o.label === 'string' ? o.label : (base?.label ?? o.id),
+      columns: Array.isArray(o.columns) ? (o.columns as LayoutColumn[]) : (base?.columns ?? [['other', 'Other', 80]]),
+      cols: Array.isArray(o.cols) ? (o.cols as string[][]) : (base?.cols ?? [['other'], ['unchanged']]),
+      rules: [...(rulesOk(o.prependRules) ? o.prependRules : []), ...(rulesOk(o.rules) ? o.rules : (base?.rules ?? []))].map((r) => ({
+        ...r,
+        why: r.why || 'custom rule'
+      })),
+      fallback: typeof o.fallback === 'string' ? o.fallback : (base?.fallback ?? 'other')
     }
     if (base) layouts[layouts.indexOf(base)] = next
     else layouts.push(next)
-    if (Array.isArray(o.projects)) for (const p of o.projects) if (typeof p === 'string') byProject.unshift([new RegExp(p.includes('/') && !/[\\^$*+?()[\]{}|]/.test(p) ? `^${p.replace(/[.]/g, '\\.')}$` : p, 'i'), o.id])
+    if (Array.isArray(o.projects))
+      for (const p of o.projects)
+        if (typeof p === 'string')
+          byProject.unshift([new RegExp(p.includes('/') && !/[\\^$*+?()[\]{}|]/.test(p) ? `^${p.replace(/[.]/g, '\\.')}$` : p, 'i'), o.id])
   }
   return { layouts, byProject, warnings }
 }
@@ -226,7 +285,8 @@ export function chooseLayout(paths: string[], projectPath: string | null, settin
   const { layouts, byProject, warnings } = layoutsFrom(settings.layoutRules)
   const byId = (id: string) => layouts.find((l) => l.id === id)
   const forced = settings.layout && settings.layout !== 'auto' ? byId(settings.layout) : undefined
-  if (settings.layout && settings.layout !== 'auto' && !forced) warnings.push(`layout setting "${settings.layout}" is not a known layout; choosing automatically.`)
+  if (settings.layout && settings.layout !== 'auto' && !forced)
+    warnings.push(`layout setting "${settings.layout}" is not a known layout; choosing automatically.`)
   if (forced) return { layout: forced, why: `layout setting: ${forced.id}`, warnings }
   if (projectPath) {
     for (const [re, id] of byProject) {

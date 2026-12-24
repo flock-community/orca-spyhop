@@ -61,7 +61,15 @@ export function createFlow(ctx) {
     if (typeof s.depth === 'number' && s.depth >= 1 && s.depth < 9) st.depth = s.depth
     syncBar()
   }
-  const save = () => void ctx.storeSet('flowView', { view: st.view, fade: st.fade, tests: st.tests, exts: st.exts, kindOn: st.kindOn, depth: Number.isFinite(st.depth) ? st.depth : null })
+  const save = () =>
+    void ctx.storeSet('flowView', {
+      view: st.view,
+      fade: st.fade,
+      tests: st.tests,
+      exts: st.exts,
+      kindOn: st.kindOn,
+      depth: Number.isFinite(st.depth) ? st.depth : null
+    })
 
   // ---------- states ----------
   function setState(/** @type {string} */ html) {
@@ -77,7 +85,9 @@ export function createFlow(ctx) {
     if (b) b.onclick = () => void cancel()
   }
   function showError(/** @type {any} */ err, /** @type {string} */ action = 'Try again') {
-    setState(`<div class="box err"><b>${esc(err?.message ?? 'The Flow graph could not be built.')}</b>${err?.hint ? `<div>${esc(err.hint)}</div>` : ''}${err?.code ? `<div class="hint">${esc(err.code)}</div>` : ''}<div class="retry-row"><button class="small primary" id="flRetry">${esc(action)}</button></div></div>`)
+    setState(
+      `<div class="box err"><b>${esc(err?.message ?? 'The Flow graph could not be built.')}</b>${err?.hint ? `<div>${esc(err.hint)}</div>` : ''}${err?.code ? `<div class="hint">${esc(err.code)}</div>` : ''}<div class="retry-row"><button class="small primary" id="flRetry">${esc(action)}</button></div></div>`
+    )
     const b = document.getElementById('flRetry')
     if (b) b.onclick = () => void build(true)
   }
@@ -93,7 +103,9 @@ export function createFlow(ctx) {
     }
     if (key === forKey && M) return
     await restore()
-    const res = await ctx.request('flow.get', { key }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { code: 'failed', message: e?.message ?? String(e) } }))
+    const res = await ctx
+      .request('flow.get', { key }, { timeoutMs: 60000 })
+      .catch((/** @type {any} */ e) => ({ ok: false, error: { code: 'failed', message: e?.message ?? String(e) } }))
     if (my !== seq) return
     if (!res?.ok) return showError(res?.error)
     if (res.state === 'off') return setState('<div class="box">Flow is turned off (Settings → Spyhop → Enable Flow (alpha)).</div>')
@@ -107,7 +119,9 @@ export function createFlow(ctx) {
     const key = ctx.modelKey()
     if (!key) return
     showProgress('Starting', '', 0)
-    const res = await ctx.request('flow.build', { key, force }, { timeoutMs: 60000 }).catch((/** @type {any} */ e) => ({ ok: false, error: { code: 'failed', message: e?.message ?? String(e) } }))
+    const res = await ctx
+      .request('flow.build', { key, force }, { timeoutMs: 60000 })
+      .catch((/** @type {any} */ e) => ({ ok: false, error: { code: 'failed', message: e?.message ?? String(e) } }))
     if (!res?.ok) return showError(res?.error)
     if (res.cached) {
       forKey = null
@@ -120,7 +134,9 @@ export function createFlow(ctx) {
     if (key) await ctx.request('flow.cancel', { key }, { timeoutMs: 10000 }).catch(() => null)
   }
   async function receive(/** @type {string} */ key, /** @type {any} */ res, /** @type {number} */ my) {
-    setState(`<div class="box"><span class="spinner"></span>Receiving the Flow graph…<div class="hint">${Math.round(res.size / 1024)} KB</div></div>`)
+    setState(
+      `<div class="box"><span class="spinner"></span>Receiving the Flow graph…<div class="hint">${Math.round(res.size / 1024)} KB</div></div>`
+    )
     let text = ''
     for (let i = 0; i < res.chunks; i++) {
       const part = await ctx.request('flow.chunk', { fkey: res.fkey, index: i }, { timeoutMs: 60000 }).catch(() => null)
@@ -180,7 +196,12 @@ export function createFlow(ctx) {
     else apply()
     renderSide()
     $('#flStat').textContent = `${L.rows.length} rows · ${L.edges.length} arrows · layout ${lastMs} ms`
-    if (!L.rows.length) setState(st.view === 'chain' && !M.changed.length ? '<div class="box"><b>No changed functions in the Flow scope.</b>Switch to <i>Whole app</i> to see the scope.</div>' : '<div class="box">Nothing to draw with these filters.</div>')
+    if (!L.rows.length)
+      setState(
+        st.view === 'chain' && !M.changed.length
+          ? '<div class="box"><b>No changed functions in the Flow scope.</b>Switch to <i>Whole app</i> to see the scope.</div>'
+          : '<div class="box">Nothing to draw with these filters.</div>'
+      )
     else if ($('#flState').querySelector('.box:not(.err)') && !$('#flState').querySelector('.spinner')) setState('')
   }
   function draw(/** @type {ReturnType<typeof FL.buildScene>} */ sc) {
@@ -192,7 +213,11 @@ export function createFlow(ctx) {
     const fade = st.view === 'chain' && st.fade && sc.chain
     svg.classList.toggle('fl-fade', !!fade)
     for (const b of L.boxes) {
-      const g = el('g', { class: `fl-g fl-${b.kind}${b.changed ? ` fl-d${b.changed}` : ''}${boxTransp(b.id) ? ' fl-transp' : ''}`, 'data-id': b.id }, gB)
+      const g = el(
+        'g',
+        { class: `fl-g fl-${b.kind}${b.changed ? ` fl-d${b.changed}` : ''}${boxTransp(b.id) ? ' fl-transp' : ''}`, 'data-id': b.id },
+        gB
+      )
       el('rect', { x: b.x, y: b.y, width: b.w, height: b.h, rx: b.kind === 'layer' ? 10 : 6 }, g)
       const caret = b.kind === 'layer' ? '' : b.kind === 'class' ? '' : '▾ '
       const t = el('text', { x: b.x + 8, y: b.y + (b.kind === 'layer' ? 20 : b.kind === 'class' ? 12 : 15) }, g)
@@ -202,9 +227,15 @@ export function createFlow(ctx) {
     }
     for (const x of L.edges) {
       if (!x.d) continue
-      const p = el('path', { d: x.d, class: `fl-e fl-k${x.k}${x.chain ? ' fl-chain' : ''}`, 'marker-end': `url(#flAr${x.k})`, 'data-e': x.id }, gE)
+      const p = el(
+        'path',
+        { d: x.d, class: `fl-e fl-k${x.k}${x.chain ? ' fl-chain' : ''}`, 'marker-end': `url(#flAr${x.k})`, 'data-e': x.id },
+        gE
+      )
       if (x.n > 1) p.style.strokeWidth = String(Math.min(1.2 + Math.log2(x.n) * 0.5, 3.5))
-      el('title', {}, p).textContent = `${x.n} call${x.n > 1 ? 's' : ''} (${FL.KINDS.filter((_, i) => x.kinds & (1 << i)).map((k) => FL.KLABEL[/** @type {'direct'} */ (k)]).join(', ')})`
+      el('title', {}, p).textContent = `${x.n} call${x.n > 1 ? 's' : ''} (${FL.KINDS.filter((_, i) => x.kinds & (1 << i))
+        .map((k) => FL.KLABEL[/** @type {'direct'} */ (k)])
+        .join(', ')})`
       if (fade && !x.chain) p.classList.add('fl-out')
     }
     for (const r of L.rows) {
@@ -335,7 +366,8 @@ export function createFlow(ctx) {
     const id = hitId(ev)
     if (!id) return
     if (id.startsWith('n:')) void toggle(FL.fileG(M, Number(id.slice(2))))
-    else if (M.groups.has(id) && !id.startsWith('L:')) void toggle(M.groups.get(id)?.kind === 'class' ? /** @type {string} */ (M.groups.get(id)?.parent) : id)
+    else if (M.groups.has(id) && !id.startsWith('L:'))
+      void toggle(M.groups.get(id)?.kind === 'class' ? /** @type {string} */ (M.groups.get(id)?.parent) : id)
   })
   svg.addEventListener('contextmenu', (ev) => {
     const id = hitId(ev)
@@ -365,10 +397,11 @@ export function createFlow(ctx) {
   function focusFn(/** @type {number} */ i) {
     if (!M) return
     let need = false
-    for (const g of M.chainOf[i]) if (st.collapsed.has(g)) {
-      st.collapsed.delete(g)
-      need = true
-    }
+    for (const g of M.chainOf[i])
+      if (st.collapsed.has(g)) {
+        st.collapsed.delete(g)
+        need = true
+      }
     const n = M.N[i]
     if ((n.k === 'test' || (n.f >= 0 && M.F[n.f].test)) && !st.tests) {
       st.tests = true
@@ -415,7 +448,7 @@ export function createFlow(ctx) {
       st.focus = null
       st.focusLabel = ''
     } else {
-      const fns = id.startsWith('n:') ? [Number(id.slice(2))] : M.groups.get(id)?.nodes ?? []
+      const fns = id.startsWith('n:') ? [Number(id.slice(2))] : (M.groups.get(id)?.nodes ?? [])
       st.focus = FL.neighbourhood(M, fns, Number.isFinite(st.depth) ? st.depth : 50, st)
       st.focusLabel = FL.nameOf(M, id)
       // show what the isolated chain holds, unfolded
@@ -439,7 +472,9 @@ export function createFlow(ctx) {
     m.classList.toggle('err', err)
   }
   side.addEventListener('click', (ev) => {
-    const a = /** @type {HTMLElement|null} */ (/** @type {Element} */ (ev.target)?.closest('[data-fn],[data-act],[data-restore],[data-untransp],[data-rule]'))
+    const a = /** @type {HTMLElement|null} */ (
+      /** @type {Element} */ (ev.target)?.closest('[data-fn],[data-act],[data-restore],[data-untransp],[data-rule]')
+    )
     if (!a || !M) return
     if (a.dataset.fn) return focusFn(Number(a.dataset.fn))
     if (a.dataset.restore) {
@@ -492,8 +527,12 @@ export function createFlow(ctx) {
     const ld = ctx.load()
     msg('Opening…')
     try {
-      const res = await ctx.request('mr.openFile', { workspaceId: ld?.workspace?.id ?? null, path: M.F[n.f].p, line: n.l, head: ld?.target?.head ?? null }, { timeoutMs: 20000 })
-      msg(res?.opened ? res.message ?? `Opened ${M.F[n.f].p}.` : `Could not open the file: ${res?.message ?? 'no answer'}`, !res?.opened)
+      const res = await ctx.request(
+        'mr.openFile',
+        { workspaceId: ld?.workspace?.id ?? null, path: M.F[n.f].p, line: n.l, head: ld?.target?.head ?? null },
+        { timeoutMs: 20000 }
+      )
+      msg(res?.opened ? (res.message ?? `Opened ${M.F[n.f].p}.`) : `Could not open the file: ${res?.message ?? 'no answer'}`, !res?.opened)
     } catch (e) {
       msg(`Could not open the file: ${/** @type {any} */ (e)?.message ?? e}`, true)
     }
@@ -506,10 +545,14 @@ export function createFlow(ctx) {
     h += `<button data-act="select" data-t="${esc(id)}">Select (callers / callees)</button><button data-act="isolate" data-t="${esc(id)}">Isolate chain</button>`
     if (st.focus) h += '<button data-act="unisolate">Show all (end isolation)</button>'
     const fg = id.startsWith('n:') ? FL.fileG(M, Number(id.slice(2))) : M.groups.get(id)?.kind === 'class' ? M.groups.get(id)?.parent : id
-    if (fg && M.groups.has(fg)) h += `<button data-act="toggle" data-t="${esc(fg)}">${st.collapsed.has(fg) ? 'Expand' : 'Collapse'} ${esc(M.groups.get(fg)?.kind ?? '')}</button>`
-    if (id.startsWith('n:') && M.N[Number(id.slice(2))].f >= 0) h += `<button data-act="open" data-t="${esc(id.slice(2))}">Open in editor</button>`
-    for (const [k, t] of FL.targetsFor(M, id)) h += `<button data-act="hide" data-t="${esc(t)}">Hide ${esc(k)}${k !== 'function' ? ` ${esc(M.groups.get(t)?.label ?? '')}` : ''}</button>`
-    for (const [k, t] of FL.targetsFor(M, id)) h += `<button data-act="transp" data-t="${esc(t)}">${st.transp.has(t) ? 'Opaque' : 'Transparent'} ${esc(k)}</button>`
+    if (fg && M.groups.has(fg))
+      h += `<button data-act="toggle" data-t="${esc(fg)}">${st.collapsed.has(fg) ? 'Expand' : 'Collapse'} ${esc(M.groups.get(fg)?.kind ?? '')}</button>`
+    if (id.startsWith('n:') && M.N[Number(id.slice(2))].f >= 0)
+      h += `<button data-act="open" data-t="${esc(id.slice(2))}">Open in editor</button>`
+    for (const [k, t] of FL.targetsFor(M, id))
+      h += `<button data-act="hide" data-t="${esc(t)}">Hide ${esc(k)}${k !== 'function' ? ` ${esc(M.groups.get(t)?.label ?? '')}` : ''}</button>`
+    for (const [k, t] of FL.targetsFor(M, id))
+      h += `<button data-act="transp" data-t="${esc(t)}">${st.transp.has(t) ? 'Opaque' : 'Transparent'} ${esc(k)}</button>`
     menu.innerHTML = h
     menu.hidden = false
     const host = /** @type {HTMLElement} */ (menu.offsetParent ?? document.body).getBoundingClientRect()
@@ -579,7 +622,10 @@ export function createFlow(ctx) {
     const d = /** @type {HTMLInputElement} */ ($('#flDepth'))
     d.value = String(Number.isFinite(st.depth) ? st.depth : 9)
     $('#flDepthV').textContent = Number.isFinite(st.depth) ? String(st.depth) : 'all'
-    $('#flKinds').innerHTML = FL.KINDS.map((k, i) => `<label class="chk" title="Arrows of this kind"><input type="checkbox" data-k="${i}"${st.kindOn[i] ? ' checked' : ''} /><i class="fl-lg fl-k${i}"></i>${esc(FL.KLABEL[/** @type {'direct'} */ (k)])}</label>`).join('')
+    $('#flKinds').innerHTML = FL.KINDS.map(
+      (k, i) =>
+        `<label class="chk" title="Arrows of this kind"><input type="checkbox" data-k="${i}"${st.kindOn[i] ? ' checked' : ''} /><i class="fl-lg fl-k${i}"></i>${esc(FL.KLABEL[/** @type {'direct'} */ (k)])}</label>`
+    ).join('')
   }
   const changed = (keepView = false) => {
     save()

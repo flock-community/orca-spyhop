@@ -37,11 +37,16 @@ export function findBinary(name: string, override?: string | null): string | nul
 
 // Pin git output to what the parser expects, whatever the user's git config says.
 const GIT_CONFIG = [
-  '-c', 'core.quotepath=off',
-  '-c', 'diff.noprefix=false',
-  '-c', 'diff.mnemonicPrefix=false',
-  '-c', 'diff.relative=false',
-  '-c', 'color.ui=false'
+  '-c',
+  'core.quotepath=off',
+  '-c',
+  'diff.noprefix=false',
+  '-c',
+  'diff.mnemonicPrefix=false',
+  '-c',
+  'diff.relative=false',
+  '-c',
+  'color.ui=false'
 ]
 
 const MISSING_HINT: Record<string, string> = {
@@ -51,7 +56,14 @@ const MISSING_HINT: Record<string, string> = {
 
 export function makeRun(bins: { git?: string | null; glab?: string | null; gh?: string | null } = {}): Run {
   return (cmd, args, cwd, opts) => {
-    const exe = cmd === 'git' ? bins.git ?? findBinary('git') : cmd === 'glab' ? bins.glab ?? findBinary('glab') : cmd === 'gh' ? bins.gh ?? findBinary('gh') : cmd
+    const exe =
+      cmd === 'git'
+        ? (bins.git ?? findBinary('git'))
+        : cmd === 'glab'
+          ? (bins.glab ?? findBinary('glab'))
+          : cmd === 'gh'
+            ? (bins.gh ?? findBinary('gh'))
+            : cmd
     if (!exe) throw new ReviewError(`${cmd}_missing`, `Could not find \`${cmd}\` on this machine.`, MISSING_HINT[cmd])
     const fullArgs = cmd === 'git' ? [...GIT_CONFIG, ...args] : args
     try {
@@ -84,14 +96,23 @@ export function makeRun(bins: { git?: string | null; glab?: string | null; gh?: 
     } catch (e) {
       const err = e as { stderr?: string | Buffer; stdout?: string | Buffer; message: string; code?: string; signal?: string }
       if (err.code === 'ETIMEDOUT' || (err.signal === 'SIGTERM' && opts?.timeoutMs)) {
-        const t = new Error(`${cmd} ${args.slice(0, 2).join(' ')} timed out after ${Math.round((opts?.timeoutMs ?? 0) / 1000)} s`) as Error & { timeout?: boolean }
+        const t = new Error(
+          `${cmd} ${args.slice(0, 2).join(' ')} timed out after ${Math.round((opts?.timeoutMs ?? 0) / 1000)} s`
+        ) as Error & { timeout?: boolean }
         t.timeout = true
         throw t
       }
       const stderr = String(err.stderr ?? '').trim()
       // gh api prints GitHub's error body (the JSON message) on stdout
-      const body = cmd === 'gh' ? String(err.stdout ?? '').trim().slice(0, 800) : ''
-      const wrapped = new Error(`${cmd} ${args.slice(0, 3).join(' ')} failed: ${stderr || err.message}${body ? `\n${body}` : ''}`) as Error & {
+      const body =
+        cmd === 'gh'
+          ? String(err.stdout ?? '')
+              .trim()
+              .slice(0, 800)
+          : ''
+      const wrapped = new Error(
+        `${cmd} ${args.slice(0, 3).join(' ')} failed: ${stderr || err.message}${body ? `\n${body}` : ''}`
+      ) as Error & {
         stderr?: string
       }
       wrapped.stderr = stderr

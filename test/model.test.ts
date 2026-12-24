@@ -57,7 +57,10 @@ test('fixture model: totals match git diff --shortstat, symbols, imports, catego
     // NgRx: action group event added; selector added
     const actions = byPath.get('libs/shop/store/src/lib/item.actions.ts')!.symbols.find((s) => s.name === 'ItemActions')!
     assert.equal(actions.kind, 'action-group')
-    assert.deepEqual(actions.members.filter((x) => x.status === 'added').map((x) => x.name), ['Loaded'])
+    assert.deepEqual(
+      actions.members.filter((x) => x.status === 'added').map((x) => x.name),
+      ['Loaded']
+    )
     const sel = byPath.get('libs/shop/store/src/lib/item.selectors.ts')!.symbols.find((s) => s.name === 'selectItems')!
     assert.equal(sel.kind, 'selector')
     assert.equal(sel.status, 'added')
@@ -80,28 +83,50 @@ test('fixture model: totals match git diff --shortstat, symbols, imports, catego
     // test file: describe with its it() titles
     const spec = byPath.get('libs/shop/ui/src/lib/item-card.component.spec.ts')!.symbols[0]
     assert.equal(spec.kind, 'describe')
-    assert.deepEqual(spec.members.map((x) => x.name), ['shows the price'])
+    assert.deepEqual(
+      spec.members.map((x) => x.name),
+      ['shows the price']
+    )
 
     // e2e: cucumber steps and Cypress commands are symbols, not unclassified
     const steps = byPath.get('apps/shop-e2e/src/e2e/shop/steps.cy.ts')!
     assert.equal(steps.category, 'e2e')
-    assert.deepEqual(steps.symbols.map((s) => [s.kind, s.name]), [['step', 'Given the shop is open'], ['step', 'Then I see {int} items'], ['command', 'cy.pickItem']])
+    assert.deepEqual(
+      steps.symbols.map((s) => [s.kind, s.name]),
+      [
+        ['step', 'Given the shop is open'],
+        ['step', 'Then I see {int} items'],
+        ['command', 'cy.pickItem']
+      ]
+    )
     assert.deepEqual(m.unclassified, [])
 
     // import edges: through the @shop/models barrel to the defining file; template asset; relative import
     const id = (p: string) => byPath.get(p)!.id
     const edge = (from: string, toId: string, kind: string) => m.edges.find((e) => e.from === id(from) && e.to === toId && e.kind === kind)
-    assert.ok(edge('libs/shop/store/src/lib/item.actions.ts', id('libs/shop/models/src/lib/item.ts'), 'import'), 'actions import Item through the barrel')
+    assert.ok(
+      edge('libs/shop/store/src/lib/item.actions.ts', id('libs/shop/models/src/lib/item.ts'), 'import'),
+      'actions import Item through the barrel'
+    )
     assert.ok(edge('libs/shop/store/src/lib/item.selectors.ts', id('libs/shop/models/src/lib/item.ts'), 'type-import'), 'type-only import')
-    assert.ok(edge('libs/shop/ui/src/lib/item-card.component.ts', id('libs/shop/ui/src/lib/item-card.component.html'), 'asset'), 'templateUrl')
+    assert.ok(
+      edge('libs/shop/ui/src/lib/item-card.component.ts', id('libs/shop/ui/src/lib/item-card.component.html'), 'asset'),
+      'templateUrl'
+    )
     assert.ok(edge('libs/shop/ui/src/lib/item-card.component.ts', id('libs/shop/ui/src/lib/money.util.ts'), 'import'), 'relative import')
 
     // review order: models before store before ui; tests last
     const order = (p: string) => byPath.get(p)!.order
     assert.ok(order('libs/shop/models/src/lib/item.ts') < order('libs/shop/store/src/lib/item.actions.ts'))
     assert.ok(order('libs/shop/store/src/lib/item.actions.ts') < order('libs/shop/ui/src/lib/item-card.component.ts'))
-    assert.ok(m.files.filter((f) => !f.test).every((f) => f.order < order('libs/shop/ui/src/lib/item-card.component.spec.ts')), 'tests come after the code')
-    assert.deepEqual([...m.files.map((f) => f.order)].sort((a, b) => a - b), m.files.map((_, i) => i + 1))
+    assert.ok(
+      m.files.filter((f) => !f.test).every((f) => f.order < order('libs/shop/ui/src/lib/item-card.component.spec.ts')),
+      'tests come after the code'
+    )
+    assert.deepEqual(
+      [...m.files.map((f) => f.order)].sort((a, b) => a - b),
+      m.files.map((_, i) => i + 1)
+    )
 
     // diff hunks carry line numbers for "open at line"
     const added = item.find((s) => s.name === 'Item')!.members.find((x) => x.name === 'price')!

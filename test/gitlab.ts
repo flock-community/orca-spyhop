@@ -4,8 +4,19 @@ import fs from 'node:fs'
 
 export type Call = { method: string; endpoint: string; body: any; paginate: boolean }
 
-export function mockGitlab(real: (cmd: string, args: string[], cwd: string) => string, mr: Record<string, unknown>, opts: { discussions?: unknown[]; drafts?: any[]; rejectFilePositions?: boolean } = {}) {
-  const state = { mr, discussions: opts.discussions ?? [], drafts: opts.drafts ?? ([] as any[]), nextId: 500, published: 0, resolved: [] as [string, boolean][] }
+export function mockGitlab(
+  real: (cmd: string, args: string[], cwd: string) => string,
+  mr: Record<string, unknown>,
+  opts: { discussions?: unknown[]; drafts?: any[]; rejectFilePositions?: boolean } = {}
+) {
+  const state = {
+    mr,
+    discussions: opts.discussions ?? [],
+    drafts: opts.drafts ?? ([] as any[]),
+    nextId: 500,
+    published: 0,
+    resolved: [] as [string, boolean][]
+  }
   const calls: Call[] = []
   const run = (cmd: string, args: string[], cwd: string) => {
     if (cmd === 'git' && args[0] === 'fetch') return '' // no network in tests
@@ -23,8 +34,15 @@ export function mockGitlab(real: (cmd: string, args: string[], cwd: string) => s
     if (method === 'GET' && rest.startsWith('/discussions')) return JSON.stringify(state.discussions)
     if (method === 'GET' && rest.startsWith('/draft_notes')) return JSON.stringify(state.drafts)
     if (method === 'POST' && rest === '/draft_notes') {
-      if (opts.rejectFilePositions && body.position?.position_type === 'file') throw new Error('glab api failed: 400 Bad Request {"message":"position is invalid"}')
-      const d = { id: state.nextId++, note: body.note, position: body.position ?? null, discussion_id: body.in_reply_to_discussion_id ?? null, resolve_discussion: !!body.resolve_discussion }
+      if (opts.rejectFilePositions && body.position?.position_type === 'file')
+        throw new Error('glab api failed: 400 Bad Request {"message":"position is invalid"}')
+      const d = {
+        id: state.nextId++,
+        note: body.note,
+        position: body.position ?? null,
+        discussion_id: body.in_reply_to_discussion_id ?? null,
+        resolve_discussion: !!body.resolve_discussion
+      }
       state.drafts.push(d)
       return JSON.stringify(d)
     }

@@ -25,7 +25,10 @@ test('parses GitLab remotes', () => {
   assert.deepEqual(parseRemoteUrl('git@gitlab.com:acme/web/Storefront.git'), { host: 'gitlab.com', projectPath: 'acme/web/Storefront' })
   assert.deepEqual(parseRemoteUrl('ssh://git@gitlab.example.com:2222/a/b/c.git'), { host: 'gitlab.example.com', projectPath: 'a/b/c' })
   assert.deepEqual(parseRemoteUrl('https://gitlab.example.com/group/proj'), { host: 'gitlab.example.com', projectPath: 'group/proj' })
-  assert.deepEqual(parseRemoteUrl('https://oauth2:tok@gitlab.example.com/group/proj.git/'), { host: 'gitlab.example.com', projectPath: 'group/proj' })
+  assert.deepEqual(parseRemoteUrl('https://oauth2:tok@gitlab.example.com/group/proj.git/'), {
+    host: 'gitlab.example.com',
+    projectPath: 'group/proj'
+  })
   assert.equal(parseRemoteUrl('/some/local/path'), null)
 })
 
@@ -47,12 +50,18 @@ test('auto: finds the open MR for the branch and uses its diff_refs', () => {
   const fx = makeFixtureRepo({ typescript: false })
   try {
     const g = fakeGlab(makeRun(), {
-      'merge_requests?state=opened&source_branch=feat%2Fshop-items': [{ iid: 7, title: 'Shop items', target_branch: 'master' }, { iid: 5, title: 'Older', target_branch: 'release' }],
+      'merge_requests?state=opened&source_branch=feat%2Fshop-items': [
+        { iid: 7, title: 'Shop items', target_branch: 'master' },
+        { iid: 5, title: 'Older', target_branch: 'release' }
+      ],
       'merge_requests/7': mrJson(fx)
     })
     const repo = resolveRepo(fx.root, g.run)
     const remote = gitlabRemote(repo.root, g.run)
-    assert.deepEqual(remote && { host: remote.host, projectPath: remote.projectPath }, { host: 'gitlab.example.invalid', projectPath: 'shop/web' })
+    assert.deepEqual(remote && { host: remote.host, projectPath: remote.projectPath }, {
+      host: 'gitlab.example.invalid',
+      projectPath: 'shop/web'
+    })
     const t = resolveTarget({ mode: 'auto' }, repo, remote, g.run)
     assert.equal(t.mode, 'mr')
     assert.equal(t.mr?.iid, 7)
@@ -107,9 +116,18 @@ test('mr: a typed MR number; unknown commits and bad numbers give clear errors',
         return (e as ReviewError).code
       }
     }
-    assert.equal(code(() => resolveTarget({ mode: 'mr', mr: 9 }, repo, remote, g.run)), 'missing_commits')
-    assert.equal(code(() => resolveTarget({ mode: 'mr', mr: 404 }, repo, remote, g.run)), 'mr_not_found')
-    assert.equal(code(() => resolveTarget({ mode: 'mr', mr: null }, repo, remote, g.run)), 'bad_mr')
+    assert.equal(
+      code(() => resolveTarget({ mode: 'mr', mr: 9 }, repo, remote, g.run)),
+      'missing_commits'
+    )
+    assert.equal(
+      code(() => resolveTarget({ mode: 'mr', mr: 404 }, repo, remote, g.run)),
+      'mr_not_found'
+    )
+    assert.equal(
+      code(() => resolveTarget({ mode: 'mr', mr: null }, repo, remote, g.run)),
+      'bad_mr'
+    )
   } finally {
     fx.dispose()
   }
@@ -118,7 +136,13 @@ test('mr: a typed MR number; unknown commits and bad numbers give clear errors',
 test('TypeScript must come from the workspace: a clear error when node_modules lacks it', () => {
   const fx = makeFixtureRepo({ typescript: false })
   try {
-    assert.throws(() => loadTypescript(fx.root), (e: unknown) => (e as ReviewError).code === 'typescript_missing' && /node_modules/.test((e as ReviewError).message) && /npm ci/.test((e as ReviewError).hint ?? ''))
+    assert.throws(
+      () => loadTypescript(fx.root),
+      (e: unknown) =>
+        (e as ReviewError).code === 'typescript_missing' &&
+        /node_modules/.test((e as ReviewError).message) &&
+        /npm ci/.test((e as ReviewError).hint ?? '')
+    )
   } finally {
     fx.dispose()
   }
@@ -127,7 +151,15 @@ test('TypeScript must come from the workspace: a clear error when node_modules l
 test('cache: per project, base and head SHA, in memory and on disk; chunks reassemble', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhop-cache-'))
   try {
-    const t = { mode: 'mr' as const, base: 'a'.repeat(40), head: 'b'.repeat(40), start: 'a'.repeat(40), mr: null, notes: [], alternatives: [] }
+    const t = {
+      mode: 'mr' as const,
+      base: 'a'.repeat(40),
+      head: 'b'.repeat(40),
+      start: 'a'.repeat(40),
+      mr: null,
+      notes: [],
+      alternatives: []
+    }
     const remote = { name: 'origin', url: '', host: 'h', projectPath: 'g/p' }
     const key = cacheKey(remote, '/x', t)
     assert.notEqual(key, cacheKey(remote, '/x', { ...t, head: 'c'.repeat(40) }))

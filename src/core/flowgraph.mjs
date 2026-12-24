@@ -23,10 +23,16 @@ export class FlowStop extends Error {
 /** Folder or glob (`**`, `*`) to a regex on repo-relative paths. A plain folder matches below it. */
 export function globToRe(g) {
   const s = String(g).trim().replace(/^\.\//, '').replace(/\/+$/, '')
-  const body = s.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '.*')
+  const body = s
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*\*\/?/g, '\u0000')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\?/g, '[^/]')
+    .replace(/\u0000/g, '.*')
   return new RegExp('^' + body + (s.includes('*') ? '$' : '(/|$)'))
 }
-export const isTestPath = (p) => /\.(spec|test|e2e-spec|int-spec|cy)\.[cm]?[tj]sx?$|(^|\/)(__mocks__|__tests__|__fixtures__|test|tests|mocks|test-utils|e2e)\//.test(p)
+export const isTestPath = (p) =>
+  /\.(spec|test|e2e-spec|int-spec|cy)\.[cm]?[tj]sx?$|(^|\/)(__mocks__|__tests__|__fixtures__|test|tests|mocks|test-utils|e2e)\//.test(p)
 const isBare = (spec) => !!spec && !spec.startsWith('.') && !spec.startsWith('/') && !/^[a-z]:/i.test(spec)
 const pkgOfSpec = (spec) => {
   const parts = spec.split('/')
@@ -40,7 +46,12 @@ export function readAtHead(git, root, head, paths) {
   const out = new Map()
   if (!paths.length) return out
   const input = paths.map((p) => `${head}:${p}`).join('\n') + '\n'
-  const buf = execFileSync(git, ['-c', 'core.quotepath=off', 'cat-file', '--batch'], { cwd: root, input, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] })
+  const buf = execFileSync(git, ['-c', 'core.quotepath=off', 'cat-file', '--batch'], {
+    cwd: root,
+    input,
+    maxBuffer: 1 << 30,
+    stdio: ['pipe', 'pipe', 'pipe']
+  })
   let pos = 0
   for (const p of paths) {
     const nl = buf.indexOf(10, pos)
@@ -122,7 +133,10 @@ function parseConfigs(ts, root, configs, view, deadline) {
     ...ts.sys,
     readFile: (f) => view.readFile(f, ts.sys.readFile),
     fileExists: (f) => view.fileExists(f, ts.sys.fileExists),
-    readDirectory: (dir, ext, exc, inc, depth) => [...ts.sys.readDirectory(dir, ext, exc, inc, depth).filter((f) => !view.isGone(f)), ...view.addedUnder(dir).filter((f) => !ext || ext.some((e) => f.endsWith(e)))],
+    readDirectory: (dir, ext, exc, inc, depth) => [
+      ...ts.sys.readDirectory(dir, ext, exc, inc, depth).filter((f) => !view.isGone(f)),
+      ...view.addedUnder(dir).filter((f) => !ext || ext.some((e) => f.endsWith(e)))
+    ],
     onUnRecoverableConfigFileDiagnostic: (dg) => problems.push(ts.flattenDiagnosticMessageText(dg.messageText, '\n'))
   }
   const seen = new Set()
@@ -143,7 +157,10 @@ function parseConfigs(ts, root, configs, view, deadline) {
     if (!options && parsed.fileNames.length) options = parsed.options
     // a solution-style config (files: [], references: [...]): its references
     for (const r of parsed.projectReferences ?? []) {
-      const p = path.relative(root, r.path.endsWith('.json') ? r.path : path.join(r.path, 'tsconfig.json')).split(path.sep).join('/')
+      const p = path
+        .relative(root, r.path.endsWith('.json') ? r.path : path.join(r.path, 'tsconfig.json'))
+        .split(path.sep)
+        .join('/')
       if (!p.startsWith('..')) visit(p, depth + 1)
     }
   }
@@ -193,10 +210,31 @@ export function buildFlowGraph(ts, o) {
     const p = rel(f)
     return !p.startsWith('..') && inRoots(p) && !excluded(p)
   })
-  if (!rootNames.length) throw new FlowStop('empty_scope', `No TypeScript files in the Flow scope (${(includeRe.length ? o.include : o.projectRoots).join(', ') || 'repository root'}).`)
-  if (o.maxFiles && rootNames.length > o.maxFiles) throw new FlowStop('too_big', `The Flow scope has ${rootNames.length} files (limit ${o.maxFiles}). Narrow it in Settings → Spyhop → Flow scope.`)
-  progress('Building the TypeScript program', `${rootNames.length} files, ${cfg.used.length} tsconfig file${cfg.used.length === 1 ? '' : 's'}`)
-  const options = { ...cfg.options, noEmit: true, composite: false, declaration: false, declarationMap: false, sourceMap: false, incremental: false, tsBuildInfoFile: undefined, skipLibCheck: true }
+  if (!rootNames.length)
+    throw new FlowStop(
+      'empty_scope',
+      `No TypeScript files in the Flow scope (${(includeRe.length ? o.include : o.projectRoots).join(', ') || 'repository root'}).`
+    )
+  if (o.maxFiles && rootNames.length > o.maxFiles)
+    throw new FlowStop(
+      'too_big',
+      `The Flow scope has ${rootNames.length} files (limit ${o.maxFiles}). Narrow it in Settings → Spyhop → Flow scope.`
+    )
+  progress(
+    'Building the TypeScript program',
+    `${rootNames.length} files, ${cfg.used.length} tsconfig file${cfg.used.length === 1 ? '' : 's'}`
+  )
+  const options = {
+    ...cfg.options,
+    noEmit: true,
+    composite: false,
+    declaration: false,
+    declarationMap: false,
+    sourceMap: false,
+    incremental: false,
+    tsBuildInfoFile: undefined,
+    skipLibCheck: true
+  }
   const host = ts.createCompilerHost(options, true)
   const baseRead = host.readFile.bind(host)
   const baseExists = host.fileExists.bind(host)
@@ -232,8 +270,14 @@ export function buildFlowGraph(ts, o) {
   const specsOf = (sf) => {
     const out = []
     for (const st of sf.statements) {
-      if ((ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier)) out.push(st.moduleSpecifier.text)
-      else if (ts.isImportEqualsDeclaration(st) && ts.isExternalModuleReference(st.moduleReference) && ts.isStringLiteral(st.moduleReference.expression)) out.push(st.moduleReference.expression.text)
+      if ((ts.isImportDeclaration(st) || ts.isExportDeclaration(st)) && st.moduleSpecifier && ts.isStringLiteral(st.moduleSpecifier))
+        out.push(st.moduleSpecifier.text)
+      else if (
+        ts.isImportEqualsDeclaration(st) &&
+        ts.isExternalModuleReference(st.moduleReference) &&
+        ts.isStringLiteral(st.moduleReference.expression)
+      )
+        out.push(st.moduleReference.expression.text)
     }
     return out
   }
@@ -273,7 +317,15 @@ export function buildFlowGraph(ts, o) {
   const classDecls = []
   const moduleNode = new Map()
   const unwrap = (e) => {
-    while (e && (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || (ts.isSatisfiesExpression && ts.isSatisfiesExpression(e)) || ts.isTypeAssertionExpression(e) || ts.isNonNullExpression(e))) e = e.expression
+    while (
+      e &&
+      (ts.isParenthesizedExpression(e) ||
+        ts.isAsExpression(e) ||
+        (ts.isSatisfiesExpression && ts.isSatisfiesExpression(e)) ||
+        ts.isTypeAssertionExpression(e) ||
+        ts.isNonNullExpression(e))
+    )
+      e = e.expression
     return e
   }
   const isFn = (e) => !!e && (ts.isArrowFunction(e) || ts.isFunctionExpression(e))
@@ -284,13 +336,23 @@ export function buildFlowGraph(ts, o) {
     const start = mods.filter((m) => !ts.isDecorator(m))[0]?.getStart(sf) ?? node.getStart(sf)
     const after = mods.filter(ts.isDecorator).reduce((a, d) => Math.max(a, d.end), start)
     let s = sf.text.slice(Math.max(start, after), body ? body.getStart(sf) : node.end)
-    s = s.replace(/\s+/g, ' ').replace(/\s*=>\s*$/, ' =>').trim()
+    s = s
+      .replace(/\s+/g, ' ')
+      .replace(/\s*=>\s*$/, ' =>')
+      .trim()
     return s.length > 400 ? s.slice(0, 400) + '…' : s
   }
   const addNode = (sf, decl, extra) => {
     const { body, sigNode, ...rest } = extra
     const id = nodes.length
-    nodes.push({ ...rest, f: fileId(sf.fileName), l: lineOf(sf, decl.getStart(sf)), e: lineOf(sf, decl.end), sig: sigText(sf, sigNode ?? decl, body), ...(body ? { bl: lineOf(sf, body.getStart(sf)) } : {}) })
+    nodes.push({
+      ...rest,
+      f: fileId(sf.fileName),
+      l: lineOf(sf, decl.getStart(sf)),
+      e: lineOf(sf, decl.end),
+      sig: sigText(sf, sigNode ?? decl, body),
+      ...(body ? { bl: lineOf(sf, body.getStart(sf)) } : {})
+    })
     declToNode.set(decl, id)
     return id
   }
@@ -310,7 +372,13 @@ export function buildFlowGraph(ts, o) {
         else if ((ts.isMethodDeclaration(m) || ts.isGetAccessorDeclaration(m) || ts.isSetAccessorDeclaration(m)) && m.body) {
           const nm = m.name.getText(sf)
           const priv = ts.getCombinedModifierFlags(m) & ts.ModifierFlags.Private || ts.isPrivateIdentifier(m.name)
-          addNode(sf, m, { n: ts.isGetAccessorDeclaration(m) ? `get ${nm}` : ts.isSetAccessorDeclaration(m) ? `set ${nm}` : nm, c: cname, k: ts.isMethodDeclaration(m) ? 'method' : 'accessor', x: exp && !priv ? 1 : 0, body: m.body })
+          addNode(sf, m, {
+            n: ts.isGetAccessorDeclaration(m) ? `get ${nm}` : ts.isSetAccessorDeclaration(m) ? `set ${nm}` : nm,
+            c: cname,
+            k: ts.isMethodDeclaration(m) ? 'method' : 'accessor',
+            x: exp && !priv ? 1 : 0,
+            body: m.body
+          })
         } else if (ts.isPropertyDeclaration(m) && m.initializer && isFn(unwrap(m.initializer))) {
           const fn = unwrap(m.initializer)
           const id = addNode(sf, m, { n: m.name.getText(sf), c: cname, k: 'field-fn', x: exp, body: fn.body, sigNode: m })
@@ -321,7 +389,16 @@ export function buildFlowGraph(ts, o) {
         // an implicit constructor, so `new X()` and DI have a target
         ctor = nodes.length
         const l = lineOf(sf, cls.getStart(sf))
-        nodes.push({ n: 'constructor', c: cname, k: 'ctor-implicit', f: fileId(sf.fileName), l, e: l, x: exp, sig: `(implicit) new ${cname}()` })
+        nodes.push({
+          n: 'constructor',
+          c: cname,
+          k: 'ctor-implicit',
+          f: fileId(sf.fileName),
+          l,
+          e: l,
+          x: exp,
+          sig: `(implicit) new ${cname}()`
+        })
       }
       classCtor.set(cls, ctor)
     }
@@ -345,7 +422,8 @@ export function buildFlowGraph(ts, o) {
             nodes[id].en = 'entry'
           } else if (ts.isObjectLiteralExpression(init)) {
             for (const p of init.properties) {
-              if (ts.isMethodDeclaration(p) && p.body) addNode(sf, p, { n: `${d.name.text}.${p.name.getText(sf)}`, c: '', k: 'method', x: exp, body: p.body })
+              if (ts.isMethodDeclaration(p) && p.body)
+                addNode(sf, p, { n: `${d.name.text}.${p.name.getText(sf)}`, c: '', k: 'method', x: exp, body: p.body })
               else if (ts.isPropertyAssignment(p) && isFn(unwrap(p.initializer))) {
                 const fn = unwrap(p.initializer)
                 const id = addNode(sf, p, { n: `${d.name.text}.${p.name.getText(sf)}`, c: '', k: 'arrow', x: exp, body: fn.body })
@@ -386,7 +464,17 @@ export function buildFlowGraph(ts, o) {
   }
   const entryKind = (p, n) => {
     const s = `${p}/${n}`
-    return /kafka/i.test(s) ? 'kafka' : /sqs|queue/i.test(s) ? 'queue' : /sched|cron/i.test(s) ? 'schedule' : /(dynamodb|db-?event|stream)/i.test(s) ? 'stream' : /\/(api|http|routes?|controllers?|handlers?)\//i.test(s) ? 'http' : 'entry'
+    return /kafka/i.test(s)
+      ? 'kafka'
+      : /sqs|queue/i.test(s)
+        ? 'queue'
+        : /sched|cron/i.test(s)
+          ? 'schedule'
+          : /(dynamodb|db-?event|stream)/i.test(s)
+            ? 'stream'
+            : /\/(api|http|routes?|controllers?|handlers?)\//i.test(s)
+              ? 'http'
+              : 'entry'
   }
   for (const nd of nodes) if (nd.en) nd.en = entryKind(files[nd.f].p, nd.n)
   lap('nodes')
@@ -453,14 +541,18 @@ export function buildFlowGraph(ts, o) {
         } else if (/^to$/.test(m) && n.arguments[0] && ts.isCallExpression(n.expression.expression)) {
           // inversify: container.bind(Token).to(X)
           let b = n.expression.expression
-          while (ts.isCallExpression(b) && ts.isPropertyAccessExpression(b.expression) && b.expression.name.text !== 'bind') b = b.expression.expression
-          if (ts.isCallExpression(b) && ts.isPropertyAccessExpression(b.expression) && b.expression.name.text === 'bind' && b.arguments[0]) register(b.arguments[0], { cls: classOfExpr(n.arguments[0]), how: 'class' })
+          while (ts.isCallExpression(b) && ts.isPropertyAccessExpression(b.expression) && b.expression.name.text !== 'bind')
+            b = b.expression.expression
+          if (ts.isCallExpression(b) && ts.isPropertyAccessExpression(b.expression) && b.expression.name.text === 'bind' && b.arguments[0])
+            register(b.arguments[0], { cls: classOfExpr(n.arguments[0]), how: 'class' })
         }
       } else if (ts.isObjectLiteralExpression(n)) {
         // NestJS-style provider: { provide: Token, useClass: X }
         const props = new Map()
-        for (const p of n.properties) if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) props.set(p.name.text, p.initializer)
-        if (props.has('provide') && props.has('useClass')) register(props.get('provide'), { cls: classOfExpr(props.get('useClass')), how: 'useClass' })
+        for (const p of n.properties)
+          if (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) props.set(p.name.text, p.initializer)
+        if (props.has('provide') && props.has('useClass'))
+          register(props.get('provide'), { cls: classOfExpr(props.get('useClass')), how: 'useClass' })
       }
       ts.forEachChild(n, walk)
     }
@@ -546,7 +638,13 @@ export function buildFlowGraph(ts, o) {
     }
     const d = s?.declarations?.[0]
     if (!d) return null
-    const imp = ts.isImportSpecifier(d) ? d.parent.parent.parent : ts.isImportClause(d) ? d.parent : ts.isNamespaceImport(d) ? d.parent.parent : null
+    const imp = ts.isImportSpecifier(d)
+      ? d.parent.parent.parent
+      : ts.isImportClause(d)
+        ? d.parent
+        : ts.isNamespaceImport(d)
+          ? d.parent.parent
+          : null
     const spec = imp && ts.isImportDeclaration(imp) && ts.isStringLiteral(imp.moduleSpecifier) ? imp.moduleSpecifier.text : null
     if (!spec || !isBare(spec)) return null
     const r = resolve(spec, id.getSourceFile().fileName)
@@ -562,10 +660,19 @@ export function buildFlowGraph(ts, o) {
     const s = checker.getSymbolAtLocation(e.name)
     const d = s?.valueDeclaration
     const typeNode = d && (ts.isParameter(d) || ts.isPropertyDeclaration(d)) ? d.type : undefined
-    if (typeNode && ts.isTypeReferenceNode(typeNode)) return importedPkg(ts.isIdentifier(typeNode.typeName) ? typeNode.typeName : typeNode.typeName.left)
+    if (typeNode && ts.isTypeReferenceNode(typeNode))
+      return importedPkg(ts.isIdentifier(typeNode.typeName) ? typeNode.typeName : typeNode.typeName.left)
     const init = d && ts.isPropertyDeclaration(d) ? d.initializer && unwrap(d.initializer) : undefined
     if (init && ts.isNewExpression(init) && ts.isIdentifier(init.expression)) return importedPkg(init.expression)
-    if (init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'inject' && init.arguments[0] && ts.isIdentifier(init.arguments[0])) return importedPkg(init.arguments[0])
+    if (
+      init &&
+      ts.isCallExpression(init) &&
+      ts.isIdentifier(init.expression) &&
+      init.expression.text === 'inject' &&
+      init.arguments[0] &&
+      ts.isIdentifier(init.arguments[0])
+    )
+      return importedPkg(init.arguments[0])
     return null
   }
   const targetOf = (decl) => {
@@ -573,11 +680,13 @@ export function buildFlowGraph(ts, o) {
     const f = sf.fileName
     if (isLibFile(f)) return { builtin: true }
     if (f.includes('/node_modules/') || (sf.isDeclarationFile && rel(f).startsWith('..'))) return { ext: pkgOf(f) }
-    if (!scopedSet.has(path.resolve(f))) return { why: isTestPath(rel(f)) ? 'declared in a test file (tests off)' : 'declared in a repo file outside the scope' }
+    if (!scopedSet.has(path.resolve(f)))
+      return { why: isTestPath(rel(f)) ? 'declared in a test file (tests off)' : 'declared in a repo file outside the scope' }
     const d = decl
     if (declToNode.has(d)) return { id: declToNode.get(d) }
     if ((ts.isClassDeclaration(d) || ts.isClassExpression(d)) && classCtor.has(d)) return { id: classCtor.get(d) }
-    if (ts.isVariableDeclaration(d) && !d.initializer) return { why: 'declared without a value (ambient / global, such as a test framework)' }
+    if (ts.isVariableDeclaration(d) && !d.initializer)
+      return { why: 'declared without a value (ambient / global, such as a test framework)' }
     if (ts.isVariableDeclaration(d) && d.initializer) {
       const init = unwrap(d.initializer)
       if (declToNode.has(init)) return { id: declToNode.get(init) }
@@ -588,12 +697,23 @@ export function buildFlowGraph(ts, o) {
       const owner = d.parent
       const os = (ts.isInterfaceDeclaration(owner) || ts.isClassDeclaration(owner)) && owner.name ? symOf(owner.name) : undefined
       const name = d.name?.getText()
-      const impl = os ? allImplementers(os).map((c) => memberOf(c, name)).filter((x) => x !== undefined) : []
+      const impl = os
+        ? allImplementers(os)
+            .map((c) => memberOf(c, name))
+            .filter((x) => x !== undefined)
+        : []
       if (impl.length) return { viaIface: [...new Set(impl)] }
       if (ts.isPropertySignature(d)) return { why: 'function-typed property of an object / config type (dynamic)' }
       return { why: 'interface / abstract member with no implementing class in scope' }
     }
-    if (ts.isParameter(d) || ts.isPropertyDeclaration(d) || ts.isPropertyAssignment(d) || ts.isBindingElement(d) || ts.isShorthandPropertyAssignment(d)) return { why: 'call of a function-typed parameter / property / destructured value (dynamic)' }
+    if (
+      ts.isParameter(d) ||
+      ts.isPropertyDeclaration(d) ||
+      ts.isPropertyAssignment(d) ||
+      ts.isBindingElement(d) ||
+      ts.isShorthandPropertyAssignment(d)
+    )
+      return { why: 'call of a function-typed parameter / property / destructured value (dynamic)' }
     if (ts.isFunctionDeclaration(d) && !d.body) return { why: 'overload signature without a body' }
     for (let p = d.parent; p; p = p.parent) if (declToNode.has(p)) return { id: declToNode.get(p), why: 'nested' }
     return { why: `declaration kind ${ts.SyntaxKind[d.kind]} not modelled` }
@@ -604,14 +724,20 @@ export function buildFlowGraph(ts, o) {
     const s = checker.getSymbolAtLocation(expr.name)
     const d = s?.valueDeclaration
     if (!d) return { injected: false }
-    const injectedParam = ts.isParameter(d) && ts.isConstructorDeclaration(d.parent) && !!d.modifiers?.some((m) => m.kind !== ts.SyntaxKind.Decorator)
-    const decos = ts.canHaveDecorators(d) ? ts.getDecorators(d) ?? [] : []
+    const injectedParam =
+      ts.isParameter(d) && ts.isConstructorDeclaration(d.parent) && !!d.modifiers?.some((m) => m.kind !== ts.SyntaxKind.Decorator)
+    const decos = ts.canHaveDecorators(d) ? (ts.getDecorators(d) ?? []) : []
     const isProp = ts.isPropertyDeclaration(d)
     const init = isProp && d.initializer ? unwrap(d.initializer) : undefined
-    const injectCall = init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'inject' ? init : undefined
+    const injectCall =
+      init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === 'inject' ? init : undefined
     if (!injectedParam && !(isProp && (decos.length || injectCall))) return { injected: false }
     for (const dec of decos) {
-      if (ts.isCallExpression(dec.expression) && /^(inject|Inject|injectAll|InjectAll)$/.test(dec.expression.expression.getText()) && dec.expression.arguments[0]) {
+      if (
+        ts.isCallExpression(dec.expression) &&
+        /^(inject|Inject|injectAll|InjectAll)$/.test(dec.expression.expression.getText()) &&
+        dec.expression.arguments[0]
+      ) {
         const tok = symOf(dec.expression.arguments[0])
         const reg = tok && diBySym.get(tok)
         if (reg) return { injected: true, cls: reg.cls, how: reg.how }
@@ -632,7 +758,7 @@ export function buildFlowGraph(ts, o) {
     let s
     const e = unwrap(callee)
     if (ts.isIdentifier(e) || ts.isPropertyAccessExpression(e)) s = symOf(e)
-    let decl = s ? s.declarations?.find((d) => d.body) ?? s.valueDeclaration ?? s.declarations?.[0] : undefined
+    let decl = s ? (s.declarations?.find((d) => d.body) ?? s.valueDeclaration ?? s.declarations?.[0]) : undefined
     if (!decl) {
       try {
         decl = checker.getResolvedSignature(call)?.declaration
@@ -656,7 +782,16 @@ export function buildFlowGraph(ts, o) {
       let id = moduleNode.get(sf)
       if (id === undefined) {
         id = nodes.length
-        nodes.push({ n: '(module)', c: '', k: 'module', f: fileId(sf.fileName), l: 1, e: 1, x: 0, sig: `top-level code of ${path.basename(sf.fileName)}` })
+        nodes.push({
+          n: '(module)',
+          c: '',
+          k: 'module',
+          f: fileId(sf.fileName),
+          l: 1,
+          e: 1,
+          x: 0,
+          sig: `top-level code of ${path.basename(sf.fileName)}`
+        })
         moduleNode.set(sf, id)
       }
       return id
@@ -701,7 +836,11 @@ export function buildFlowGraph(ts, o) {
         const decl = resolveCallee(callee, call)
         const di = ts.isPropertyAccessExpression(callee) ? diInfo(callee.expression) : { injected: false }
         if (!decl) {
-          const pkg = ts.isIdentifier(callee) ? importedPkg(callee) : ts.isPropertyAccessExpression(callee) ? receiverPkg(callee.expression) : null
+          const pkg = ts.isIdentifier(callee)
+            ? importedPkg(callee)
+            : ts.isPropertyAccessExpression(callee)
+              ? receiverPkg(callee.expression)
+              : null
           if (pkg) link(external(pkg), 'external')
           else if (di.cls) {
             const m = memberOf(di.cls, callee.name?.text)
@@ -757,7 +896,11 @@ export function buildFlowGraph(ts, o) {
           }
           continue
         }
-        const isFnDecl = ts.isFunctionDeclaration(d) || ts.isMethodDeclaration(d) || (ts.isVariableDeclaration(d) && d.initializer && isFn(unwrap(d.initializer))) || (ts.isPropertyDeclaration(d) && d.initializer && isFn(unwrap(d.initializer)))
+        const isFnDecl =
+          ts.isFunctionDeclaration(d) ||
+          ts.isMethodDeclaration(d) ||
+          (ts.isVariableDeclaration(d) && d.initializer && isFn(unwrap(d.initializer))) ||
+          (ts.isPropertyDeclaration(d) && d.initializer && isFn(unwrap(d.initializer)))
         if (!isFnDecl) continue
         const t = targetOf(d)
         if (t.id !== undefined && t.why !== 'nested') link(t.id, 'callback')
