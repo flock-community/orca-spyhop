@@ -78,41 +78,41 @@ const GENERATED = /\.(snap|min\.js|map)$|(^|\/)__snapshots__\//
 const PER_FILE_MAX = 40_000
 
 /** A file's part of the prompt: header, column, symbols, imports, then the numbered diff. */
-export function fileText(m: ReviewModel, f: ModelFile, catLabel: Record<string, string>): string {
-  const head = [`### FILE ${f.path}`]
+export function fileText(model: ReviewModel, file: ModelFile, columnLabels: Record<string, string>): string {
+  const head = [`### FILE ${file.path}`]
   head.push(
-    `status: ${f.status}${f.oldPath && f.oldPath !== f.path ? ` (from ${f.oldPath})` : ''} · column: ${catLabel[f.category] ?? f.category} · project: ${f.project} · +${f.add} -${f.del}${f.test ? ' · test' : ''}`
+    `status: ${file.status}${file.oldPath && file.oldPath !== file.path ? ` (from ${file.oldPath})` : ''} · column: ${columnLabels[file.category] ?? file.category} · project: ${file.project} · +${file.add} -${file.del}${file.test ? ' · test' : ''}`
   )
-  const syms = (f.symbols ?? []).filter((s) => s.status !== 'unchanged')
-  if (syms.length)
+  const changedSymbols = (file.symbols ?? []).filter((symbol) => symbol.status !== 'unchanged')
+  if (changedSymbols.length)
     head.push(
-      `symbols: ${syms
+      `symbols: ${changedSymbols
         .map(
-          (s) =>
-            `${s.status} ${s.kind} ${s.name}${
-              s.members?.some((x) => x.status !== 'unchanged')
-                ? ` (members: ${s.members
-                    .filter((x) => x.status !== 'unchanged')
-                    .map((x) => `${x.status} ${x.name}`)
+          (symbol) =>
+            `${symbol.status} ${symbol.kind} ${symbol.name}${
+              symbol.members?.some((member) => member.status !== 'unchanged')
+                ? ` (members: ${symbol.members
+                    .filter((member) => member.status !== 'unchanged')
+                    .map((member) => `${member.status} ${member.name}`)
                     .join(', ')})`
                 : ''
             }`
         )
         .join('; ')}`
     )
-  const out = m.edges.filter((e) => e.from === f.id).map((e) => e.to.replace(/^ext:/, ''))
-  const inc = m.edges.filter((e) => e.to === f.id).map((e) => e.from)
-  if (out.length) head.push(`imports: ${out.slice(0, 20).join(', ')}`)
-  if (inc.length) head.push(`imported by: ${inc.slice(0, 20).join(', ')}`)
+  const importsOut = model.edges.filter((edge) => edge.from === file.id).map((edge) => edge.to.replace(/^ext:/, ''))
+  const importedBy = model.edges.filter((edge) => edge.to === file.id).map((edge) => edge.from)
+  if (importsOut.length) head.push(`imports: ${importsOut.slice(0, 20).join(', ')}`)
+  if (importedBy.length) head.push(`imported by: ${importedBy.slice(0, 20).join(', ')}`)
   const body: string[] = []
-  if (f.binary) body.push('(binary file)')
-  for (const h of f.hunks ?? []) {
-    body.push(h.header)
-    for (const l of h.lines) {
-      if (l[0] === '+') body.push(`+${l[2]}| ${l[3]}`)
-      else if (l[0] === '-') body.push(`-o${l[1]}| ${l[3]}`)
-      else if (l[0] === ' ') body.push(` ${l[2]}| ${l[3]}`)
-      else body.push(l[3])
+  if (file.binary) body.push('(binary file)')
+  for (const hunk of file.hunks ?? []) {
+    body.push(hunk.header)
+    for (const line of hunk.lines) {
+      if (line[0] === '+') body.push(`+${line[2]}| ${line[3]}`)
+      else if (line[0] === '-') body.push(`-o${line[1]}| ${line[3]}`)
+      else if (line[0] === ' ') body.push(` ${line[2]}| ${line[3]}`)
+      else body.push(line[3])
     }
   }
   let diff = body.join('\n')
@@ -125,55 +125,62 @@ export function fileText(m: ReviewModel, f: ModelFile, catLabel: Record<string, 
  * `maxChars` in all. Lockfiles, snapshots and binaries are skipped first; then, when over the
  * total, tests and translations, then the files latest in the review order.
  */
-export function planChunks(m: ReviewModel, s: Pick<RiskSettings, 'chunkChars' | 'maxChars'>): Plan {
-  const catLabel = Object.fromEntries(m.categories)
+export function planChunks(model: ReviewModel, settings: Pick<RiskSettings, 'chunkChars' | 'maxChars'>): Plan {
+  const catLabel = Object.fromEntries(model.categories)
   const skipped: Plan['skipped'] = []
-  const cands: ChunkFile[] = []
-  for (const f of m.files) {
-    if (LOCK.test(f.path)) skipped.push({ path: f.path, why: 'lockfile' })
-    else if (GENERATED.test(f.path)) skipped.push({ path: f.path, why: 'generated / snapshot' })
-    else if (f.binary) skipped.push({ path: f.path, why: 'binary' })
-    else if (!(f.hunks ?? []).length && f.status !== 'renamed') skipped.push({ path: f.path, why: 'no diff' })
-    else cands.push({ file: f, text: fileText(m, f, catLabel) })
+  const candidates: ChunkFile[] = []
+  for (const file of model.files) {
+    if (LOCK.test(file.path)) skipped.push({ path: file.path, why: 'lockfile' })
+    else if (GENERATED.test(file.path)) skipped.push({ path: file.path, why: 'generated / snapshot' })
+    else if (file.binary) skipped.push({ path: file.path, why: 'binary' })
+    else if (!(file.hunks ?? []).length && file.status !== 'renamed') skipped.push({ path: file.path, why: 'no diff' })
+    else candidates.push({ file: file, text: fileText(model, file, catLabel) })
   }
-  const low = (c: ChunkFile) => (c.file.test || ['translations', 'serialization', 'mock', 'e2e', 'tests'].includes(c.file.category) ? 1 : 0)
-  const keepOrder = [...cands].sort((a, b) => low(a) - low(b) || (a.file.order || 1e9) - (b.file.order || 1e9))
+  const isLowPriority = (candidate: ChunkFile) =>
+    candidate.file.test || ['translations', 'serialization', 'mock', 'e2e', 'tests'].includes(candidate.file.category) ? 1 : 0
+  const keepOrder = [...candidates].sort(
+    (left, right) => isLowPriority(left) - isLowPriority(right) || (left.file.order || 1e9) - (right.file.order || 1e9)
+  )
   let total = 0
   const kept = new Set<ChunkFile>()
-  for (const c of keepOrder) {
-    if (total + c.text.length > s.maxChars)
-      skipped.push({ path: c.file.path, why: `over the ${s.maxChars.toLocaleString('en')}-character limit` })
+  for (const candidate of keepOrder) {
+    if (total + candidate.text.length > settings.maxChars)
+      skipped.push({ path: candidate.file.path, why: `over the ${settings.maxChars.toLocaleString('en')}-character limit` })
     else {
-      kept.add(c)
-      total += c.text.length
+      kept.add(candidate)
+      total += candidate.text.length
     }
   }
   // column order of the layout, then review order inside a column
   const colIndex = new Map<string, number>()
-  m.layoutColumns.forEach(([id], i) => colIndex.set(id, i))
-  const sorted = cands
-    .filter((c) => kept.has(c))
+  model.layoutColumns.forEach(([id], i) => colIndex.set(id, i))
+  const sorted = candidates
+    .filter((candidate) => kept.has(candidate))
     .sort(
-      (a, b) =>
-        (colIndex.get(a.file.category) ?? 99) - (colIndex.get(b.file.category) ?? 99) || (a.file.order || 1e9) - (b.file.order || 1e9)
+      (left, right) =>
+        (colIndex.get(left.file.category) ?? 99) - (colIndex.get(right.file.category) ?? 99) ||
+        (left.file.order || 1e9) - (right.file.order || 1e9)
     )
   const chunks: ChunkFile[][] = []
-  let cur: ChunkFile[] = []
-  let curLen = 0
-  let curCol: string | null = null
-  for (const c of sorted) {
-    const newCol = curCol !== null && c.file.category !== curCol
+  let current: ChunkFile[] = []
+  let currentLength = 0
+  let currentColumn: string | null = null
+  for (const candidate of sorted) {
+    const columnChanges = currentColumn !== null && candidate.file.category !== currentColumn
     // start a new chunk when it would overflow, or at a column change once the chunk is half full
-    if (cur.length && (curLen + c.text.length > s.chunkChars || (newCol && curLen > s.chunkChars / 2))) {
-      chunks.push(cur)
-      cur = []
-      curLen = 0
+    if (
+      current.length &&
+      (currentLength + candidate.text.length > settings.chunkChars || (columnChanges && currentLength > settings.chunkChars / 2))
+    ) {
+      chunks.push(current)
+      current = []
+      currentLength = 0
     }
-    cur.push(c)
-    curLen += c.text.length
-    curCol = c.file.category
+    current.push(candidate)
+    currentLength += candidate.text.length
+    currentColumn = candidate.file.category
   }
-  if (cur.length) chunks.push(cur)
+  if (current.length) chunks.push(current)
   return { chunks, skipped, chars: total }
 }
 
@@ -241,24 +248,24 @@ export const RISK_SCHEMA = {
   }
 } as const
 
-export function chunkPrompt(m: ReviewModel, mr: MrText, chunk: ChunkFile[], index: number, count: number, plan: Plan): string {
-  const catLabel = Object.fromEntries(m.categories)
-  const desc = (mr.description || '(no description)').slice(0, 6000)
-  const others = m.files.filter((f) => !chunk.some((c) => c.file === f))
+export function chunkPrompt(model: ReviewModel, request: MrText, chunk: ChunkFile[], index: number, count: number, plan: Plan): string {
+  const catLabel = Object.fromEntries(model.categories)
+  const description = (request.description || '(no description)').slice(0, 6000)
+  const others = model.files.filter((file) => !chunk.some((candidate) => candidate.file === file))
   return [
-    `# Merge request: ${mr.title}`,
-    `## Description\n${desc}`,
-    `## Size\n${m.totals.files} files, +${m.totals.add} -${m.totals.del}. This is part ${index + 1} of ${count}.`,
+    `# Merge request: ${request.title}`,
+    `## Description\n${description}`,
+    `## Size\n${model.totals.files} files, +${model.totals.add} -${model.totals.del}. This is part ${index + 1} of ${count}.`,
     others.length
       ? `## Other changed files (context only, not to rate)\n${others
           .slice(0, 200)
-          .map((f) => `- ${f.path} (${catLabel[f.category] ?? f.category}, ${f.status})`)
+          .map((other) => `- ${other.path} (${catLabel[other.category] ?? other.category}, ${other.status})`)
           .join(
             '\n'
           )}${plan.skipped.length ? `\n(${plan.skipped.length} files are not analysed: lockfiles, generated or over the size limit.)` : ''}`
       : '',
-    `## FILES TO RATE\n${chunk.map((c) => `- ${c.file.path}`).join('\n')}`,
-    `## Diffs\n${chunk.map((c) => c.text).join('\n')}`
+    `## FILES TO RATE\n${chunk.map((candidate) => `- ${candidate.file.path}`).join('\n')}`,
+    `## Diffs\n${chunk.map((candidate) => candidate.text).join('\n')}`
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -269,85 +276,93 @@ export function chunkPrompt(m: ReviewModel, mr: MrText, chunk: ChunkFile[], inde
 export type ChunkAnswer = { summary: string; files: FileRisk[] }
 
 /** Checks the shape; keeps only files that were asked for. Throws a short reason on bad output. */
-const words = (t: string) =>
+const words = (text: string) =>
   new Set(
-    t
+    text
       .toLowerCase()
       .replace(/[^a-z0-9_ ]+/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length > 2)
+      .filter((word) => word.length > 2)
   )
 /** Near-identical texts: most of their words shared (Jaccard). */
-export function similar(a: string, b: string, threshold = 0.7) {
-  const A = words(a)
-  const B = words(b)
-  if (!A.size || !B.size) return a.trim().toLowerCase() === b.trim().toLowerCase()
+export function similar(left: string, right: string, threshold = 0.7) {
+  const leftWords = words(left)
+  const rightWords = words(right)
+  if (!leftWords.size || !rightWords.size) return left.trim().toLowerCase() === right.trim().toLowerCase()
   let both = 0
-  for (const w of A) if (B.has(w)) both++
-  return both / (A.size + B.size - both) >= threshold
+  for (const word of leftWords) if (rightWords.has(word)) both++
+  return both / (leftWords.size + rightWords.size - both) >= threshold
 }
 const RANK: Record<string, number> = { high: 0, medium: 1, low: 2 }
 /** One finding per distinct risk: identical or near-identical ones merge (wider range, higher severity). */
 export function dedupeFindings(list: Finding[]): Finding[] {
   const out: Finding[] = []
-  for (const f of list) {
+  for (const finding of list) {
     const same = out.find(
-      (o) => similar(`${o.title} ${o.risk}`, `${f.title} ${f.risk}`) && (!o.lines || !f.lines || o.lines.side === f.lines.side)
+      (kept) =>
+        similar(`${kept.title} ${kept.risk}`, `${finding.title} ${finding.risk}`) &&
+        (!kept.lines || !finding.lines || kept.lines.side === finding.lines.side)
     )
     if (!same) {
-      out.push({ ...f })
+      out.push({ ...finding })
       continue
     }
-    if (RANK[f.severity] < RANK[same.severity]) same.severity = f.severity
-    if (same.lines && f.lines)
-      same.lines = { side: same.lines.side, start: Math.min(same.lines.start, f.lines.start), end: Math.max(same.lines.end, f.lines.end) }
-    else same.lines = same.lines ?? f.lines
+    if (RANK[finding.severity] < RANK[same.severity]) same.severity = finding.severity
+    if (same.lines && finding.lines)
+      same.lines = {
+        side: same.lines.side,
+        start: Math.min(same.lines.start, finding.lines.start),
+        end: Math.max(same.lines.end, finding.lines.end)
+      }
+    else same.lines = same.lines ?? finding.lines
   }
-  return out.sort((a, b) => RANK[a.severity] - RANK[b.severity])
+  return out.sort((left, right) => RANK[left.severity] - RANK[right.severity])
 }
 
 /** Checks the shape; keeps only files that were asked for. Throws a short reason on bad output. */
 export function validateAnswer(raw: unknown, asked: string[]): ChunkAnswer {
-  const o = raw as { summary?: unknown; files?: unknown }
-  if (!o || typeof o !== 'object') throw new Error('not a JSON object')
-  if (typeof o.summary !== 'string') throw new Error('summary is missing')
-  if (!Array.isArray(o.files)) throw new Error('files is not a list')
+  const output = raw as { summary?: unknown; files?: unknown }
+  if (!output || typeof output !== 'object') throw new Error('not a JSON object')
+  if (typeof output.summary !== 'string') throw new Error('summary is missing')
+  if (!Array.isArray(output.files)) throw new Error('files is not a list')
   const askedSet = new Set(asked)
   const files: FileRisk[] = []
-  const str = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-  for (const f of o.files as Record<string, unknown>[]) {
-    if (!f || typeof f.path !== 'string') throw new Error('a file has no path')
-    if (!SEVERITY.includes(f.risk as string)) throw new Error(`bad risk for ${f.path}`)
-    if (!Array.isArray(f.findings)) throw new Error(`no findings list for ${f.path}`)
-    const p = askedSet.has(f.path) ? f.path : asked.find((a) => a.endsWith(`/${f.path}`) || (f.path as string).endsWith(`/${a}`))
-    if (!p) continue
-    const findings: Finding[] = (f.findings as Record<string, any>[]).slice(0, 5).map((x) => {
-      if (!x || !str(x.title) || !str(x.risk)) throw new Error(`a finding for ${f.path} has no title or risk`)
-      if (!SEVERITY.includes(x.severity)) throw new Error(`bad severity for ${f.path}`)
+  const text = (value: unknown, max = 400) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
+  for (const file of output.files as Record<string, unknown>[]) {
+    if (!file || typeof file.path !== 'string') throw new Error('a file has no path')
+    if (!SEVERITY.includes(file.risk as string)) throw new Error(`bad risk for ${file.path}`)
+    if (!Array.isArray(file.findings)) throw new Error(`no findings list for ${file.path}`)
+    const askedPath = askedSet.has(file.path)
+      ? file.path
+      : asked.find((asked) => asked.endsWith(`/${file.path}`) || (file.path as string).endsWith(`/${asked}`))
+    if (!askedPath) continue
+    const findings: Finding[] = (file.findings as Record<string, any>[]).slice(0, 5).map((finding) => {
+      if (!finding || !text(finding.title) || !text(finding.risk)) throw new Error(`a finding for ${file.path} has no title or risk`)
+      if (!SEVERITY.includes(finding.severity)) throw new Error(`bad severity for ${file.path}`)
       let lines: Finding['lines'] = null
-      const l = x.lines
-      if (l && Number.isInteger(l.start) && l.start > 0) {
-        const end = Number.isInteger(l.end) && l.end >= l.start ? l.end : l.start
-        lines = { start: l.start, end: Math.min(end, l.start + 400), side: l.side === 'old' ? 'old' : 'new' }
+      const rawLines = finding.lines
+      if (rawLines && Number.isInteger(rawLines.start) && rawLines.start > 0) {
+        const end = Number.isInteger(rawLines.end) && rawLines.end >= rawLines.start ? rawLines.end : rawLines.start
+        lines = { start: rawLines.start, end: Math.min(end, rawLines.start + 400), side: rawLines.side === 'old' ? 'old' : 'new' }
       }
       return {
-        severity: x.severity,
+        severity: finding.severity,
         lines,
-        title: str(x.title, 80).split(/\s+/).slice(0, 10).join(' '),
-        risk: str(x.risk),
-        why: str(x.why),
-        check: str(x.check),
-        confidence: SEVERITY.includes(x.confidence) ? x.confidence : 'medium',
-        ...(REASON_KINDS.includes(x.kind) ? { kind: x.kind } : {})
+        title: text(finding.title, 80).split(/\s+/).slice(0, 10).join(' '),
+        risk: text(finding.risk),
+        why: text(finding.why),
+        check: text(finding.check),
+        confidence: SEVERITY.includes(finding.confidence) ? finding.confidence : 'medium',
+        ...(REASON_KINDS.includes(finding.kind) ? { kind: finding.kind } : {})
       }
     })
     const deduped = dedupeFindings(findings).slice(0, 3)
     // the file risk is at least its most severe finding
-    const worst = deduped.length ? deduped[0].severity : (f.risk as Risk)
-    files.push({ path: p, risk: RANK[worst] < RANK[f.risk as string] ? worst : (f.risk as Risk), findings: deduped })
+    const worst = deduped.length ? deduped[0].severity : (file.risk as Risk)
+    files.push({ path: askedPath, risk: RANK[worst] < RANK[file.risk as string] ? worst : (file.risk as Risk), findings: deduped })
   }
   if (!files.length && asked.length) throw new Error('no file of the chunk was rated')
-  return { summary: o.summary.trim(), files }
+  return { summary: output.summary.trim(), files }
 }
 
 /** `claude -p --output-format json` prints one result object; the answer is `structured_output`
@@ -364,9 +379,9 @@ export function parseClaudeOutput(stdout: string): { answer: unknown; costUsd: n
   const cost = typeof outer.total_cost_usd === 'number' ? outer.total_cost_usd : null
   if (outer.structured_output && typeof outer.structured_output === 'object') return { answer: outer.structured_output, costUsd: cost }
   const text = String(outer.result ?? '')
-  const m = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
+  const match = /```(?:json)?\s*([\s\S]*?)```/.exec(text)
   try {
-    return { answer: JSON.parse(m ? m[1] : text), costUsd: cost }
+    return { answer: JSON.parse(match ? match[1] : text), costUsd: cost }
   } catch {
     throw new Error('the answer was not valid JSON')
   }
@@ -375,15 +390,15 @@ export function parseClaudeOutput(stdout: string): { answer: unknown; costUsd: n
 // ---------- running claude ----------
 
 /** Runs one headless call; resolves stdout. Rejects with code 'timeout' / 'cancelled' / 'claude_failed'. */
-export type ClaudeRunner = (args: string[], stdin: string, opts: { signal: AbortSignal; timeoutMs: number }) => Promise<string>
+export type ClaudeRunner = (args: string[], stdin: string, options: { signal: AbortSignal; timeoutMs: number }) => Promise<string>
 
-export function claudeArgs(s: RiskSettings): string[] {
+export function claudeArgs(settings: RiskSettings): string[] {
   const args = [
     '-p',
     '--output-format',
     'json',
     '--model',
-    s.model,
+    settings.model,
     // no tools at all: it only reads what we send
     '--tools',
     '',
@@ -399,21 +414,21 @@ export function claudeArgs(s: RiskSettings): string[] {
     '--json-schema',
     JSON.stringify(RISK_SCHEMA)
   ]
-  if (s.effort) args.push('--effort', s.effort)
-  if (s.maxBudgetUsd > 0) args.push('--max-budget-usd', String(s.maxBudgetUsd))
+  if (settings.effort) args.push('--effort', settings.effort)
+  if (settings.maxBudgetUsd > 0) args.push('--max-budget-usd', String(settings.maxBudgetUsd))
   return args
 }
 
 export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
   return (args, stdin, { signal, timeoutMs }) =>
     new Promise((resolve, reject) => {
-      const exe =
+      const executable =
         claudePath ??
         findBinary('claude', null) ??
         (fs.existsSync(path.join(os.homedir(), '.claude', 'local', 'claude'))
           ? path.join(os.homedir(), '.claude', 'local', 'claude')
           : null)
-      if (!exe)
+      if (!executable)
         return reject(
           new ReviewError(
             'claude_missing',
@@ -430,17 +445,17 @@ export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
       }
       delete env.CLAUDECODE
       delete env.CLAUDE_CODE_ENTRYPOINT
-      const child = spawn(exe, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
+      const child = spawn(executable, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
       let out = ''
       let err = ''
       let done = false
-      const finish = (fn: () => void) => {
+      const finish = (settle: () => void) => {
         if (done) return
         done = true
         clearTimeout(timer)
         signal.removeEventListener('abort', onAbort)
         fs.rmSync(cwd, { recursive: true, force: true })
-        fn()
+        settle()
       }
       const kill = () => {
         try {
@@ -467,9 +482,9 @@ export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
         )
       }, timeoutMs)
       signal.addEventListener('abort', onAbort)
-      child.stdout.on('data', (d) => (out += d))
-      child.stderr.on('data', (d) => (err += d))
-      child.on('error', (e) => finish(() => reject(new ReviewError('claude_failed', `Could not start claude: ${e.message}`))))
+      child.stdout.on('data', (data) => (out += data))
+      child.stderr.on('data', (data) => (err += data))
+      child.on('error', (error) => finish(() => reject(new ReviewError('claude_failed', `Could not start claude: ${error.message}`))))
       child.on('close', (code) => {
         if (code === 0 || out.trim().startsWith('{')) finish(() => resolve(out))
         else
@@ -492,42 +507,42 @@ export function makeClaudeRunner(claudePath: string | null): ClaudeRunner {
 
 export type Progress = { stage: string; done: number; total: number }
 
-export async function analyse(opts: {
+export async function analyse(options: {
   model: ReviewModel
   mr: MrText
   settings: RiskSettings
   runner: ClaudeRunner
   signal: AbortSignal
   key: string
-  onProgress?: (p: Progress) => void
+  onProgress?: (progress: Progress) => void
   parallel?: number
 }): Promise<RiskResult> {
-  const t0 = Date.now()
-  const { model: m, settings: s } = opts
-  const plan = planChunks(m, s)
+  const startedAt = Date.now()
+  const { model: model, settings: settings } = options
+  const plan = planChunks(model, settings)
   const total = plan.chunks.length
-  const args = claudeArgs(s)
-  const timeoutMs = Math.max(10, s.timeoutSec) * 1000
+  const args = claudeArgs(settings)
+  const timeoutMs = Math.max(10, settings.timeoutSec) * 1000
   let done = 0
   let cost = 0
   let costKnown = false
   const answers: (ChunkAnswer | null)[] = new Array(total).fill(null)
   const failed: RiskResult['failed'] = []
-  opts.onProgress?.({ stage: `Sending ${total} part${total === 1 ? '' : 's'} to ${s.model}`, done: 0, total })
+  options.onProgress?.({ stage: `Sending ${total} part${total === 1 ? '' : 's'} to ${settings.model}`, done: 0, total })
 
   async function one(i: number) {
     const chunk = plan.chunks[i]
-    const asked = chunk.map((c) => c.file.path)
-    const prompt = chunkPrompt(m, opts.mr, chunk, i, total, plan)
-    let lastErr = ''
+    const asked = chunk.map((candidate) => candidate.file.path)
+    const prompt = chunkPrompt(model, options.mr, chunk, i, total, plan)
+    let lastError = ''
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (opts.signal.aborted) throw new ReviewError('cancelled', 'Cancelled.')
+      if (options.signal.aborted) throw new ReviewError('cancelled', 'Cancelled.')
       const text =
         attempt === 0
           ? prompt
-          : `${prompt}\n\nYour previous answer was invalid (${lastErr}). Answer again with only the JSON the schema asks for, rating every file under FILES TO RATE.`
+          : `${prompt}\n\nYour previous answer was invalid (${lastError}). Answer again with only the JSON the schema asks for, rating every file under FILES TO RATE.`
       try {
-        const stdout = await opts.runner(args, text, { signal: opts.signal, timeoutMs })
+        const stdout = await options.runner(args, text, { signal: options.signal, timeoutMs })
         const parsed = parseClaudeOutput(stdout)
         if (parsed.costUsd != null) {
           cost += parsed.costUsd
@@ -535,50 +550,50 @@ export async function analyse(opts: {
         }
         answers[i] = validateAnswer(parsed.answer, asked)
         return
-      } catch (e) {
-        const err = e as ReviewError
-        if (err.code === 'cancelled' || err.code === 'claude_missing') throw e
-        lastErr = String(err.message ?? e).slice(0, 300)
+      } catch (error) {
+        const err = error as ReviewError
+        if (err.code === 'cancelled' || err.code === 'claude_missing') throw error
+        lastError = String(err.message ?? error).slice(0, 300)
         // a timeout is not retried: the next try would most likely time out too
         if (err.code === 'timeout' || err.code === 'claude_failed') {
-          failed.push({ files: asked, error: lastErr, code: err.code })
+          failed.push({ files: asked, error: lastError, code: err.code })
           return
         }
       }
     }
-    failed.push({ files: asked, error: lastErr, code: 'bad_output' })
+    failed.push({ files: asked, error: lastError, code: 'bad_output' })
   }
 
   const queue = plan.chunks.map((_, i) => i)
-  const workers = Array.from({ length: Math.max(1, Math.min(opts.parallel ?? 2, total)) }, async () => {
+  const workers = Array.from({ length: Math.max(1, Math.min(options.parallel ?? 2, total)) }, async () => {
     for (let i = queue.shift(); i !== undefined; i = queue.shift()) {
       await one(i)
       done++
-      opts.onProgress?.({ stage: `Analysed ${done} of ${total} part${total === 1 ? '' : 's'}`, done, total })
+      options.onProgress?.({ stage: `Analysed ${done} of ${total} part${total === 1 ? '' : 's'}`, done, total })
     }
   })
   await Promise.all(workers)
-  const files = answers.flatMap((a) => a?.files ?? [])
+  const files = answers.flatMap((answer) => answer?.files ?? [])
   const rank = { high: 0, medium: 1, low: 2 }
-  files.sort((a, b) => rank[a.risk] - rank[b.risk] || a.path.localeCompare(b.path))
-  const summaries = answers.filter(Boolean).map((a) => a!.summary)
+  files.sort((left, right) => rank[left.risk] - rank[right.risk] || left.path.localeCompare(right.path))
+  const summaries = answers.filter(Boolean).map((answer) => answer!.summary)
   if (!summaries.length && failed.length) {
-    const f = failed[0]
+    const firstFailure = failed[0]
     throw new ReviewError(
-      f.code === 'bad_output' ? 'claude_bad_output' : (f.code ?? 'claude_failed'),
-      f.code === 'bad_output' ? `Claude gave no usable answer twice: ${f.error}` : f.error
+      firstFailure.code === 'bad_output' ? 'claude_bad_output' : (firstFailure.code ?? 'claude_failed'),
+      firstFailure.code === 'bad_output' ? `Claude gave no usable answer twice: ${firstFailure.error}` : firstFailure.error
     )
   }
   return {
     version: PROMPT_VERSION,
-    key: opts.key,
-    model: s.model,
-    effort: s.effort,
-    head: m.refs.head,
-    base: m.refs.base,
+    key: options.key,
+    model: settings.model,
+    effort: settings.effort,
+    head: model.refs.head,
+    base: model.refs.base,
     ranAt: new Date().toISOString(),
-    ms: Date.now() - t0,
-    summary: summaries.length > 1 ? summaries.map((x, i) => `Part ${i + 1}: ${x}`).join('\n\n') : (summaries[0] ?? ''),
+    ms: Date.now() - startedAt,
+    summary: summaries.length > 1 ? summaries.map((summary, i) => `Part ${i + 1}: ${summary}`).join('\n\n') : (summaries[0] ?? ''),
     files,
     skipped: plan.skipped,
     failed,
@@ -589,16 +604,16 @@ export async function analyse(opts: {
 
 // ---------- cache on disk ----------
 
-export function riskKey(project: string, m: ReviewModel, s: RiskSettings, version = PROMPT_VERSION) {
+export function riskKey(project: string, model: ReviewModel, settings: RiskSettings, version = PROMPT_VERSION) {
   return [
     project,
-    m.mr?.iid ?? 'branch',
-    m.refs.base,
-    m.refs.head,
-    s.model,
-    s.effort || 'default',
-    s.chunkChars,
-    s.maxChars,
+    model.mr?.iid ?? 'branch',
+    model.refs.base,
+    model.refs.head,
+    settings.model,
+    settings.effort || 'default',
+    settings.chunkChars,
+    settings.maxChars,
     `p${version}`
   ].join('|')
 }
@@ -612,21 +627,21 @@ export class RiskCache {
     return this.dir ? path.join(this.dir, 'risk', `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.json`) : null
   }
   get(key: string): RiskResult | null {
-    const f = this.file(key)
-    if (!f || !fs.existsSync(f)) return null
+    const filePath = this.file(key)
+    if (!filePath || !fs.existsSync(filePath)) return null
     try {
-      const r = JSON.parse(fs.readFileSync(f, 'utf8')) as RiskResult
-      return r.key === key ? r : null
+      const result = JSON.parse(fs.readFileSync(filePath, 'utf8')) as RiskResult
+      return result.key === key ? result : null
     } catch {
       return null
     }
   }
-  set(r: RiskResult) {
-    const f = this.file(r.key)
-    if (!f) return
+  set(result: RiskResult) {
+    const filePath = this.file(result.key)
+    if (!filePath) return
     try {
-      fs.mkdirSync(path.dirname(f), { recursive: true })
-      fs.writeFileSync(f, JSON.stringify(r))
+      fs.mkdirSync(path.dirname(filePath), { recursive: true })
+      fs.writeFileSync(filePath, JSON.stringify(result))
     } catch {
       // only costs a re-run
     }
@@ -634,17 +649,17 @@ export class RiskCache {
 }
 
 export function riskSettingsFrom(all: Record<string, unknown>): RiskSettings {
-  const num = (v: unknown, d: number, min: number, max: number) =>
-    typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d
-  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-  const D = DEFAULT_RISK_SETTINGS
+  const numberSetting = (value: unknown, fallback: number, min: number, max: number) =>
+    typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+  const textSetting = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+  const DEFAULTS = DEFAULT_RISK_SETTINGS
   return {
-    model: str(all.riskModel) || D.model,
-    effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(str(all.riskEffort)) ? str(all.riskEffort) : '',
-    chunkChars: num(all.riskChunkChars, D.chunkChars, 10_000, 600_000),
-    maxChars: num(all.riskMaxChars, D.maxChars, 10_000, 3_000_000),
-    timeoutSec: num(all.riskTimeoutSec, D.timeoutSec, 30, 1800),
-    maxBudgetUsd: num(all.riskMaxBudgetUsd, D.maxBudgetUsd, 0, 100),
-    claudePath: str(all.claudePath) || null
+    model: textSetting(all.riskModel) || DEFAULTS.model,
+    effort: ['low', 'medium', 'high', 'xhigh', 'max'].includes(textSetting(all.riskEffort)) ? textSetting(all.riskEffort) : '',
+    chunkChars: numberSetting(all.riskChunkChars, DEFAULTS.chunkChars, 10_000, 600_000),
+    maxChars: numberSetting(all.riskMaxChars, DEFAULTS.maxChars, 10_000, 3_000_000),
+    timeoutSec: numberSetting(all.riskTimeoutSec, DEFAULTS.timeoutSec, 30, 1800),
+    maxBudgetUsd: numberSetting(all.riskMaxBudgetUsd, DEFAULTS.maxBudgetUsd, 0, 100),
+    claudePath: textSetting(all.claudePath) || null
   }
 }

@@ -4,10 +4,10 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { runFlowJob } from './flowgraph.mjs'
 
-const post = (m) => parentPort.postMessage(m)
+const post = (message) => parentPort.postMessage(message)
 try {
   const graph = runFlowJob(workerData, post)
   post({ type: 'done', graph })
-} catch (e) {
-  post({ type: 'error', code: e?.code ?? 'failed', message: String(e?.message ?? e) })
+} catch (error) {
+  post({ type: 'error', code: error?.code ?? 'failed', message: String(error?.message ?? error) })
 }

@@ -12,21 +12,21 @@ import path from 'node:path'
 
 export type Handler = (
   input: unknown,
-  ctx: { panel: { id: string; surface: 'panel'; contributionId: string }; signal: AbortSignal }
+  context: { panel: { id: string; surface: 'panel'; contributionId: string }; signal: AbortSignal }
 ) => unknown
 export type PopoutDeps = {
   /** The plugin folder: files are served from its src/ only. */
   root: string
   handlers: Map<string, Handler>
   storage: {
-    get(k: string): Promise<unknown>
-    set(k: string, v: unknown): Promise<unknown>
-    delete?(k: string): Promise<unknown>
+    get(key: string): Promise<unknown>
+    set(key: string, value: unknown): Promise<unknown>
+    delete?(key: string): Promise<unknown>
     keys?(): Promise<string[]>
   }
-  settings: { get(k?: string): Promise<unknown> }
+  settings: { get(key?: string): Promise<unknown> }
   openExternal: (url: string) => void
-  log: (m: string) => void
+  log: (message: string) => void
   idleMs?: number
 }
 export type Boot = {
@@ -90,10 +90,10 @@ const SHIM = `// Stand-in for Orca's frame API in the popped-out window: everyth
 })()
 `
 
-const sha = (s: string) => createHash('sha256').update(s).digest()
+const sha256 = (text: string) => createHash('sha256').update(text).digest()
 /** Constant-time compare (hashes first, so lengths never leak or throw). */
-export const sameToken = (a: string, b: string) => timingSafeEqual(sha(a), sha(b))
-const escAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+export const sameToken = (left: string, right: string) => timingSafeEqual(sha256(left), sha256(right))
+const escapeAttribute = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
 export class Popout {
   private server: http.Server | null = null
@@ -126,7 +126,8 @@ export class Popout {
   private async start() {
     this.token = randomBytes(24).toString('base64url')
     const server = http.createServer(
-      (req, res) => void this.handle(req, res).catch((e) => this.fail(res, 500, String((e as Error).message)))
+      (request, response) =>
+        void this.handle(request, response).catch((error) => this.fail(response, 500, String((error as Error).message)))
     )
     server.headersTimeout = 15_000
     server.requestTimeout = 300_000
@@ -153,18 +154,18 @@ export class Popout {
   async stop() {
     if (this.idleTimer) clearInterval(this.idleTimer)
     this.idleTimer = null
-    for (const c of this.clients) c.end()
+    for (const client of this.clients) client.end()
     this.clients.clear()
-    const s = this.server
+    const server = this.server
     this.server = null
     this.token = ''
-    if (s) await new Promise<void>((r) => s.close(() => r()))
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 
   /** A worker post (progress, risk progress) for the popped-out window. */
   broadcast(event: string, payload: unknown) {
     const data = `data: ${JSON.stringify({ event, payload })}\n\n`
-    for (const c of this.clients) c.write(data)
+    for (const client of this.clients) client.write(data)
   }
 
   private headers(type: string) {
@@ -179,36 +180,36 @@ export class Popout {
       'cross-origin-resource-policy': 'same-origin'
     }
   }
-  private fail(res: http.ServerResponse, code: number, msg: string) {
-    if (res.headersSent) return res.end()
-    res.writeHead(code, this.headers('application/json')).end(JSON.stringify({ error: msg }))
+  private fail(response: http.ServerResponse, code: number, message: string) {
+    if (response.headersSent) return response.end()
+    response.writeHead(code, this.headers('application/json')).end(JSON.stringify({ error: message }))
   }
 
-  private async handle(req: http.IncomingMessage, res: http.ServerResponse) {
+  private async handle(request: http.IncomingMessage, response: http.ServerResponse) {
     const self = `127.0.0.1:${this.port}`
     // DNS rebinding: only our own host name; cross-site: only our own origin
-    if (req.headers.host !== self) return this.fail(res, 421, 'wrong host')
-    const origin = req.headers.origin
-    if (origin !== undefined && origin !== `http://${self}`) return this.fail(res, 403, 'wrong origin')
-    const url = new URL(req.url ?? '/', `http://${self}`)
-    const [tok, ...rest] = url.pathname.split('/').filter(Boolean)
-    if (!tok || !this.token || !sameToken(decodeURIComponent(tok), this.token)) return this.fail(res, 403, 'bad token')
+    if (request.headers.host !== self) return this.fail(response, 421, 'wrong host')
+    const origin = request.headers.origin
+    if (origin !== undefined && origin !== `http://${self}`) return this.fail(response, 403, 'wrong origin')
+    const url = new URL(request.url ?? '/', `http://${self}`)
+    const [token, ...rest] = url.pathname.split('/').filter(Boolean)
+    if (!token || !this.token || !sameToken(decodeURIComponent(token), this.token)) return this.fail(response, 403, 'bad token')
     this.lastActivity = Date.now()
     const sub = rest.join('/')
     if (sub.startsWith('api/')) {
-      if (sub === 'api/events' && req.method === 'GET') return this.events(req, res)
-      if (req.method !== 'POST') return this.fail(res, 405, 'POST only')
+      if (sub === 'api/events' && request.method === 'GET') return this.events(request, response)
+      if (request.method !== 'POST') return this.fail(response, 405, 'POST only')
       if (
         origin === undefined ||
-        req.headers['x-spyhop'] !== '1' ||
-        !String(req.headers['content-type'] ?? '').startsWith('application/json')
+        request.headers['x-spyhop'] !== '1' ||
+        !String(request.headers['content-type'] ?? '').startsWith('application/json')
       )
-        return this.fail(res, 403, 'not from the review page')
-      const body = await readBody(req, 4 << 20)
-      return this.api(sub.slice(4), body, res)
+        return this.fail(response, 403, 'not from the review page')
+      const body = await readBody(request, 4 << 20)
+      return this.api(sub.slice(4), body, response)
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return this.fail(res, 405, 'GET only')
-    if (sub === 'src/view/popout-shim.js') return res.writeHead(200, this.headers(MIME['.js'])).end(SHIM)
+    if (request.method !== 'GET' && request.method !== 'HEAD') return this.fail(response, 405, 'GET only')
+    if (sub === 'src/view/popout-shim.js') return response.writeHead(200, this.headers(MIME['.js'])).end(SHIM)
     // static files: src/ only, known types, no way out of the folder
     const file = path.resolve(this.deps.root, sub)
     const srcDir = path.resolve(this.deps.root, 'src') + path.sep
@@ -219,81 +220,84 @@ export class Popout {
       !fs.existsSync(file) ||
       !fs.statSync(file).isFile()
     )
-      return this.fail(res, 404, 'not found')
+      return this.fail(response, 404, 'not found')
     let text = fs.readFileSync(file, 'utf8')
     if (sub === 'src/panel.html') {
       // the boot data as a meta tag (no inline script under the CSP) and the shim before the page's module
-      const boot = escAttr(JSON.stringify(this.boot ?? {}))
+      const boot = escapeAttribute(JSON.stringify(this.boot ?? {}))
       text = text
         .replace('<head>', `<head>\n<meta name="spyhop-boot" content="${boot}" />`)
         .replace('<script type="module"', '<script src="./view/popout-shim.js"></script>\n<script type="module"')
     }
-    res.writeHead(200, this.headers(MIME[path.extname(file)])).end(req.method === 'HEAD' ? undefined : text)
+    response.writeHead(200, this.headers(MIME[path.extname(file)])).end(request.method === 'HEAD' ? undefined : text)
   }
 
-  private events(req: http.IncomingMessage, res: http.ServerResponse) {
-    res.writeHead(200, { ...this.headers('text/event-stream'), connection: 'keep-alive' })
-    res.write(': hello\n\n')
-    this.clients.add(res)
-    req.on('close', () => {
-      this.clients.delete(res)
+  private events(request: http.IncomingMessage, response: http.ServerResponse) {
+    response.writeHead(200, { ...this.headers('text/event-stream'), connection: 'keep-alive' })
+    response.write(': hello\n\n')
+    this.clients.add(response)
+    request.on('close', () => {
+      this.clients.delete(response)
       this.lastActivity = Date.now()
     })
   }
 
-  private async api(op: string, body: any, res: http.ServerResponse) {
-    const ok = (result: unknown) => res.writeHead(200, this.headers('application/json')).end(JSON.stringify({ result: result ?? null }))
-    if (op === 'request') {
-      const fn = this.deps.handlers.get(String(body?.name ?? ''))
-      if (!fn) return this.fail(res, 404, `unknown_method ${body?.name}`)
-      const ac = new AbortController()
-      res.on('close', () => ac.abort())
+  private async api(operation: string, body: any, response: http.ServerResponse) {
+    const ok = (result: unknown) =>
+      response.writeHead(200, this.headers('application/json')).end(JSON.stringify({ result: result ?? null }))
+    if (operation === 'request') {
+      const handler = this.deps.handlers.get(String(body?.name ?? ''))
+      if (!handler) return this.fail(response, 404, `unknown_method ${body?.name}`)
+      const abort = new AbortController()
+      response.on('close', () => abort.abort())
       try {
-        return ok(await fn(body?.input ?? null, { panel: { id: PANEL_ID, surface: 'panel', contributionId: 'spyhop' }, signal: ac.signal }))
-      } catch (e) {
-        const err = e as { code?: string; message?: string }
-        return res
+        return ok(
+          await handler(body?.input ?? null, { panel: { id: PANEL_ID, surface: 'panel', contributionId: 'spyhop' }, signal: abort.signal })
+        )
+      } catch (error) {
+        const err = error as { code?: string; message?: string }
+        return response
           .writeHead(500, this.headers('application/json'))
-          .end(JSON.stringify({ error: String(err.message ?? e), code: err.code ?? 'action_failed' }))
+          .end(JSON.stringify({ error: String(err.message ?? error), code: err.code ?? 'action_failed' }))
       }
     }
-    if (op === 'storage') {
+    if (operation === 'storage') {
       const key = String(body?.key ?? '')
       if (body?.op === 'get') return ok(await this.deps.storage.get(key))
       if (body?.op === 'set') return ok(await this.deps.storage.set(key, body.value))
       if (body?.op === 'delete') return ok(await this.deps.storage.delete?.(key))
       if (body?.op === 'keys') return ok((await this.deps.storage.keys?.()) ?? [])
-      return this.fail(res, 400, 'bad storage op')
+      return this.fail(response, 400, 'bad storage op')
     }
-    if (op === 'settings') return ok(await this.deps.settings.get(body?.key ?? undefined))
-    if (op === 'open') {
-      const u = String(body?.url ?? '')
-      if (!/^https?:\/\//.test(u)) return this.fail(res, 400, 'only http(s) links')
-      this.deps.openExternal(u)
+    if (operation === 'settings') return ok(await this.deps.settings.get(body?.key ?? undefined))
+    if (operation === 'open') {
+      const url = String(body?.url ?? '')
+      if (!/^https?:\/\//.test(url)) return this.fail(response, 400, 'only http(s) links')
+      this.deps.openExternal(url)
       return ok({ opened: true })
     }
-    return this.fail(res, 404, 'unknown api')
+    return this.fail(response, 404, 'unknown api')
   }
 }
 
-function readBody(req: http.IncomingMessage, max: number): Promise<unknown> {
+function readBody(request: http.IncomingMessage, max: number): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let size = 0
     const chunks: Buffer[] = []
-    req.on('data', (c: Buffer) => {
-      size += c.length
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length
       if (size > max) {
         reject(new Error('request too large'))
-        req.destroy()
-      } else chunks.push(c)
+        request.destroy()
+      } else chunks.push(chunk)
     })
-    req.on('end', () => {
+    request.on('end', () => {
       try {
         resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : null)
       } catch {
         reject(new Error('bad JSON'))
       }
     })
-    req.on('error', reject)
+    request.on('error', reject)
   })
 }

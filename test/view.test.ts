@@ -362,7 +362,13 @@ test('open in editor: Orca CLI at the line with focus; else shows the workspace,
     )
     assert.deepEqual(hostCalls[1][1], { workspaceId: 'r::' + dir, path: 'src/a.ts' })
     // a file that is not in the checkout, a path outside the workspace, a refused host call
-    const missing = await openInOrca({ workspaceId: 'w', workspacePath: dir, absolutePath: path.join(dir, 'src/gone.ts'), cliPath: null, host })
+    const missing = await openInOrca({
+      workspaceId: 'w',
+      workspacePath: dir,
+      absolutePath: path.join(dir, 'src/gone.ts'),
+      cliPath: null,
+      host
+    })
     assert.deepEqual([missing.opened, missing.code], [false, 'missing_in_checkout'])
     const outside = await openInOrca({ workspaceId: 'w', workspacePath: dir, absolutePath: '/etc/hosts', cliPath: null, host })
     assert.deepEqual([outside.opened, outside.code], [false, 'outside_workspace'])

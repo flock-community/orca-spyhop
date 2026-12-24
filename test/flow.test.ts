@@ -7,7 +7,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRequire } from 'node:module'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { buildFlowGraph, globToRe, readAtHead, tsconfigsFor } from '../src/core/flowgraph.mjs'
+import { buildFlowGraph, globToRegExp, readAtHead, tsconfigsFor } from '../src/core/flowgraph.mjs'
 import {
   DEFAULT_FLOW_RULES,
   finishGraph,
@@ -123,8 +123,8 @@ test('scope, tsconfig discovery, globs and limits', () => {
     'apps/a/tsconfig.spec.json'
   ])
   assert.deepEqual(tsconfigsFor('/r', 'apps/a/src', ex(['/r/tsconfig.json']), false), ['tsconfig.json'], 'the nearest one up the tree')
-  assert.ok(globToRe('apps/api').test('apps/api/src/x.ts') && !globToRe('apps/api').test('apps/apix/y.ts'))
-  assert.ok(globToRe('libs/**/src/*.ts').test('libs/a/b/src/x.ts') && !globToRe('libs/**/src/*.ts').test('libs/a/src/d/x.ts'))
+  assert.ok(globToRegExp('apps/api').test('apps/api/src/x.ts') && !globToRegExp('apps/api').test('apps/apix/y.ts'))
+  assert.ok(globToRegExp('libs/**/src/*.ts').test('libs/a/b/src/x.ts') && !globToRegExp('libs/**/src/*.ts').test('libs/a/src/d/x.ts'))
   const model = {
     files: [
       { path: 'apps/api/src/h.ts', status: 'changed' },
