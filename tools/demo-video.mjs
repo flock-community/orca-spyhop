@@ -332,7 +332,7 @@ const inPage = (script, arg) => page.evaluate(script, arg)
 // ---------- the review ----------
 const startedAt = Date.now()
 await page.goto(`${origin}/src/panel.html`)
-await page.waitForFunction(() => window.__spyhop?.S.m, null, { timeout: 120000 })
+await page.waitForFunction(() => window.__spyhop?.S.model, null, { timeout: 120000 })
 await moveTo(900, 520, 10)
 await wait(800)
 
@@ -391,7 +391,7 @@ await caption(
   'One box per finding, on its lines',
   'Risk, Why and Check, with a confidence; the high and medium files are outlined on the map'
 )
-const storeId = await inPage(() => window.__spyhop.S.m.files.find((file) => file.path.endsWith('reading-list.store.ts')).id)
+const storeId = await inPage(() => window.__spyhop.S.model.files.find((file) => file.path.endsWith('reading-list.store.ts')).id)
 await click(`#gNodes g.node[data-id="${storeId}"]`, { pause: 900 })
 await inPage(() => document.querySelector('#pBody .finding')?.scrollIntoView({ block: 'center', behavior: 'smooth' }))
 await wait(2600)

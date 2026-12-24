@@ -29,14 +29,14 @@ export async function rememberSource() {
   if (!state.workspaceId) return
   const map = (await storeGet('sourceByWorkspace', {})) || {}
   if (state.mode === 'auto') delete map[state.workspaceId]
-  else map[state.workspaceId] = { mode: state.mode, mr: state.mr }
+  else map[state.workspaceId] = { mode: state.mode, mr: state.requestNumber }
   await storeSet('sourceByWorkspace', map)
 }
 export async function restoreSource() {
   const map = (await storeGet('sourceByWorkspace', {})) || {}
   const saved = state.workspaceId ? map[state.workspaceId] : null
   state.mode = saved?.mode ?? 'auto'
-  state.mr = saved?.mr ?? null
+  state.requestNumber = saved?.mr ?? null
   syncSourceControls()
 }
 /** @param {{force?: boolean}} [options] */
@@ -47,19 +47,24 @@ export async function load(options = {}) {
     else showError({ code: 'no_workspace', message: 'Pick a workspace to review.', hint: 'Use the workspace picker at the top.' })
     return
   }
-  const loadSeq = ++state.seq
+  const loadSeq = ++state.loadSeq
   busy(
     state.mode === 'mr'
-      ? `Loading ${requestWords().short} ${viewLogic.requestRef(provider(), state.mr)}…`
+      ? `Loading ${requestWords().short} ${viewLogic.requestRef(provider(), state.requestNumber)}…`
       : provider()
         ? `Finding the ${requestWords().request}…`
         : 'Finding the merge or pull request…'
   )
   getElement('#refreshBtn').setAttribute('disabled', '')
   try {
-    const input = { workspaceId: state.workspaceId, mode: state.mode, mr: state.mode === 'mr' ? state.mr : null, force: !!options.force }
+    const input = {
+      workspaceId: state.workspaceId,
+      mode: state.mode,
+      mr: state.mode === 'mr' ? state.requestNumber : null,
+      force: !!options.force
+    }
     const answer = await host.orca.plugin.request('mr.load', input, { timeoutMs: 120000 })
-    if (loadSeq !== state.seq) return
+    if (loadSeq !== state.loadSeq) return
     if (!answer?.ok) {
       state.load = null
       renderWhere()
@@ -76,7 +81,7 @@ export async function load(options = {}) {
     void startHeadTimer()
     renderWhere()
     renderNotes()
-    if (answer.key === state.key && state.m && !options.force) {
+    if (answer.key === state.modelKey && state.model && !options.force) {
       setState('')
       headerHeight()
       return // same head SHA: keep zoom, filters and the open drawer
@@ -85,13 +90,13 @@ export async function load(options = {}) {
     let text = ''
     for (let i = 0; i < answer.chunks; i++) {
       const part = await host.orca.plugin.request('mr.chunk', { key: answer.key, index: i }, { timeoutMs: 60000 })
-      if (loadSeq !== state.seq) return
+      if (loadSeq !== state.loadSeq) return
       if (part?.error) throw Object.assign(new Error(part.error.message), { code: part.error.code })
       text += part.data
     }
     showModel(JSON.parse(text), answer.key)
   } catch (error) {
-    if (loadSeq !== state.seq) return
+    if (loadSeq !== state.loadSeq) return
     const err = /** @type {any} */ (error)
     showError(
       {
@@ -105,13 +110,13 @@ export async function load(options = {}) {
       () => void load(options)
     )
   } finally {
-    if (loadSeq === state.seq) getElement('#refreshBtn').removeAttribute('disabled')
+    if (loadSeq === state.loadSeq) getElement('#refreshBtn').removeAttribute('disabled')
     headerHeight()
   }
 }
 function clearMap() {
-  state.m = null
-  state.key = null
+  state.model = null
+  state.modelKey = null
   renderTitle()
   getElement('#gBoxes').textContent = ''
   getElement('#gEdges').textContent = ''
@@ -122,8 +127,8 @@ function clearMap() {
 }
 /** @param {any} data @param {string} key */
 function showModel(data, key) {
-  state.m = viewLogic.prepare(data)
-  state.key = key
+  state.model = viewLogic.prepare(data)
+  state.modelKey = key
   state.collapsed.clear()
   state.selected = null
   closeDetail()
@@ -132,16 +137,16 @@ function showModel(data, key) {
   renderStatusFilters()
   state.showHunks.clear()
   renderTagFilters()
-  getElement('#stats').innerHTML = viewLogic.statsHtml(state.m)
+  getElement('#stats').innerHTML = viewLogic.statsHtml(state.model)
   getElement('#layoutRules').innerHTML = viewLogic.layoutRulesHtml(data)
   getElement('#orderHint').textContent = viewLogic.orderHint(data)
   getElement('#unclassified').innerHTML = viewLogic.unclassifiedHtml(data)
   getElement('#unresolved').innerHTML = viewLogic.unresolvedHtml(data)
   state.review = null
   state.reviewError = null
-  state.counts = new Map()
-  state.cm = null
-  state.lineSel = null
+  state.threadCounts = new Map()
+  state.composer = null
+  state.lineSelection = null
   state.risk = null
   state.riskMap = new Map()
   state.riskRunning = null

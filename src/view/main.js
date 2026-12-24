@@ -74,14 +74,14 @@ async function start() {
     // progress is optional
   }
   const statusFilter = await storeGet('statusFilter', null)
-  if (Array.isArray(statusFilter)) state.filt.st = new Set(statusFilter.filter((status) => viewLogic.STATUSES.includes(status)))
+  if (Array.isArray(statusFilter)) state.filters.statuses = new Set(statusFilter.filter((status) => viewLogic.STATUSES.includes(status)))
   const tagFilter = (await storeGet('tagFilter', null)) || {}
-  for (const tagId of Array.isArray(tagFilter.only) ? tagFilter.only : []) state.filt.tagOnly.add(tagId)
-  for (const tagId of Array.isArray(tagFilter.hide) ? tagFilter.hide : []) state.filt.tagHide.add(tagId)
+  for (const tagId of Array.isArray(tagFilter.only) ? tagFilter.only : []) state.filters.tagOnly.add(tagId)
+  for (const tagId of Array.isArray(tagFilter.hide) ? tagFilter.hide : []) state.filters.tagHide.add(tagId)
   panelSizes.widths = (await storeGet('panelWidths', {})) || {}
   applyWidths()
   const diffView = await storeGet('diffView', null)
-  if (diffView?.view === 'split' || diffView?.view === 'unified') state.view = diffView.view
+  if (diffView?.view === 'split' || diffView?.view === 'unified') state.diffView = diffView.view
   state.wide = diffView?.wide === true
   applyView()
   state.pinned = (await storeGet('pinned', false)) === true

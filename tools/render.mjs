@@ -439,7 +439,7 @@ try {
   )
   const wait = (delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs))
   const ready = async () => {
-    await page.waitForFunction(() => window.__spyhop?.S.m || document.querySelector('#state .err'), { timeout: 120000 })
+    await page.waitForFunction(() => window.__spyhop?.S.model || document.querySelector('#state .err'), { timeout: 120000 })
     await wait(250)
   }
   const shot = async (name) => {
@@ -489,13 +489,13 @@ try {
   result.pickedStored = storage.get('pickedWorkspace')?.id === wsId
   if (argv.includes('--branch')) {
     await page.select('#mode', 'branch')
-    await page.waitForFunction(() => window.__spyhop?.S.m?.data.mode === 'branch' || document.querySelector('#state .err'), {
+    await page.waitForFunction(() => window.__spyhop?.S.model?.data.mode === 'branch' || document.querySelector('#state .err'), {
       timeout: 120000
     })
     await wait(250)
   } else if (requestNumber && argv.includes('--tab')) {
     await page.waitForFunction(
-      (expectedNumber) => window.__spyhop?.S.m?.data.mr?.iid === expectedNumber || document.querySelector('#state .err'),
+      (expectedNumber) => window.__spyhop?.S.model?.data.mr?.iid === expectedNumber || document.querySelector('#state .err'),
       { timeout: 180000 },
       Number(requestNumber)
     )
@@ -506,7 +506,7 @@ try {
     await page.type('#mrNum', String(requestNumber))
     await page.click('#loadBtn')
     await page.waitForFunction(
-      (expectedNumber) => window.__spyhop?.S.m?.data.mr?.iid === expectedNumber || document.querySelector('#state .err'),
+      (expectedNumber) => window.__spyhop?.S.model?.data.mr?.iid === expectedNumber || document.querySelector('#state .err'),
       { timeout: 120000 },
       Number(requestNumber)
     )
@@ -548,7 +548,7 @@ try {
   const err = await page.$eval('#state', (element) => element.innerText.trim())
   const info = await page.evaluate(() => {
     const panelState = window.__spyhop.S
-    const data = panelState.m?.data
+    const data = panelState.model?.data
     return (
       data && {
         mrIid: data.mr?.iid ?? null,
@@ -696,7 +696,7 @@ try {
     resizeReport.sideKey = await sideW()
     await page.keyboard.press('Enter')
     // drawer
-    const fid = await page.evaluate(() => window.__spyhop.S.m.files[0].id)
+    const fid = await page.evaluate(() => window.__spyhop.S.model.files[0].id)
     await page.evaluate((id) => window.__spyhop.openFile(id), fid)
     await wait(400)
     const drawerBefore = await drawerW()
@@ -738,7 +738,7 @@ try {
     await drag('#sideHandle', 60)
     const want = { side: await sideW(), stored: storage.get('panelWidths') }
     await page.reload()
-    await page.waitForFunction(() => window.__spyhop?.S.m, { timeout: 120000 })
+    await page.waitForFunction(() => window.__spyhop?.S.model, { timeout: 120000 })
     await wait(300)
     await page.evaluate((id) => window.__spyhop.openFile(id), fid)
     await wait(400)
@@ -869,13 +869,13 @@ try {
     const target = await page.evaluate(() => {
       const panelState = window.__spyhop.S
       const file =
-        [...panelState.m.files]
+        [...panelState.model.files]
           .sort((left, right) => left.order - right.order)
           .find(
             (candidate) =>
               (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')) &&
               (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '-'))
-          ) ?? panelState.m.files.find((candidate) => (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')))
+          ) ?? panelState.model.files.find((candidate) => (candidate.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')))
       return file.id
     })
     await page.evaluate((id) => {
@@ -1061,7 +1061,7 @@ try {
         ) ||
         riskState.risk.files.find((file) => file.risk !== 'low') ||
         riskState.risk.files[0]
-      const id = await page.evaluate((filePath) => window.__spyhop.S.m.files.find((file) => file.path === filePath)?.id, hot.path)
+      const id = await page.evaluate((filePath) => window.__spyhop.S.model.files.find((file) => file.path === filePath)?.id, hot.path)
       await page.evaluate((fileId) => {
         window.__spyhop.select(fileId)
         window.__spyhop.openFile(fileId)
@@ -1116,7 +1116,7 @@ try {
       await page.click(sel)
     }
     tagReport.aiTags = await page.evaluate(() =>
-      window.__spyhop.S.m.files.reduce(
+      window.__spyhop.S.model.files.reduce(
         (sum, file) => sum + file.tagsEff.blocks.flatMap((block) => block.tags).filter((tag) => tag.source === 'ai').length,
         0
       )
@@ -1124,7 +1124,7 @@ try {
     tagReport.counts = await page.evaluate(() => {
       const panelState = window.__spyhop.S
       const files = {}
-      for (const file of panelState.m.files)
+      for (const file of panelState.model.files)
         for (const tagId of new Set(
           [...file.tagsEff.fileTags, ...file.tagsEff.blocks.flatMap((block) => block.tags)].map((tag) => tag.tag)
         ))
@@ -1182,9 +1182,9 @@ try {
     const pick = await page.evaluate(
       (want) => {
         const panelState = window.__spyhop.S
-        if (want && panelState.m.files.some((file) => file.path === want)) return panelState.m.files.find((file) => file.path === want).id
+        if (want && panelState.model.files.some((file) => file.path === want)) return panelState.model.files.find((file) => file.path === want).id
         const score = (file) => new Set(file.tagsEff.blocks.flatMap((block) => block.tags.map((tag) => tag.tag))).size
-        return [...panelState.m.files]
+        return [...panelState.model.files]
           .filter((file) => !file.test)
           .sort((left, right) => score(right) - score(left) || right.tagsEff.blocks.length - left.tagsEff.blocks.length)[0].id
       },
@@ -1220,7 +1220,7 @@ try {
       const panelState = window.__spyhop.S
       // a file with a hunk whose every block is formatting-only
       return (
-        panelState.m.files.find((file) => {
+        panelState.model.files.find((file) => {
           const byH = new Map()
           for (const block of file.tagsEff.blocks) byH.set(block.h, [...(byH.get(block.h) ?? []), block])
           return [...byH.values()].some((blocks) => blocks.every((block) => block.tags.some((tag) => tag.tag === 'formatting')))
@@ -1247,9 +1247,9 @@ try {
     // the tag filter is remembered across a reload
     await clickC('[data-tagmode="hide"][data-tagid="generated"]')
     await page.reload()
-    await page.waitForFunction(() => window.__spyhop?.S.m, { timeout: 120000 })
+    await page.waitForFunction(() => window.__spyhop?.S.model, { timeout: 120000 })
     await wait(300)
-    tagReport.persisted = await page.evaluate(() => [...window.__spyhop.S.filt.tagHide])
+    tagReport.persisted = await page.evaluate(() => [...window.__spyhop.S.filters.tagHide])
     await page.click('[data-tab="filters"]')
     await clickC('[data-tagmode="all"][data-tagid="generated"]')
     // the selected entry in the lists follows the map, both ways
@@ -1426,14 +1426,14 @@ try {
     result.panelDoc = await page.evaluate(() => ({
       surface: document.documentElement.dataset.surface ?? 'panel',
       workspaces: window.__spyhop.S.workspaces.length,
-      mr: window.__spyhop.S.m?.data.mr?.iid ?? null
+      mr: window.__spyhop.S.model?.data.mr?.iid ?? null
     }))
   // ---------- editor tab (the page as a custom editor of a .spyhop pointer) ----------
   if (argv.includes('--tab')) {
     result.tab = await page.evaluate(() => ({
       surface: document.documentElement.dataset.surface,
       pinHidden: document.querySelector('#pinBtn').hidden,
-      mr: window.__spyhop.S.m?.data.mr?.iid ?? null,
+      mr: window.__spyhop.S.model?.data.mr?.iid ?? null,
       ws: window.__spyhop.S.workspaceId,
       pinned: window.__spyhop.S.pinned
     }))
@@ -1473,12 +1473,12 @@ try {
     pop.on('pageerror', (event) => popoutReport.errors.push(event.message))
     await pop.setViewport({ width: 1600, height: 950 })
     await pop.goto(popoutReport.url)
-    await pop.waitForFunction(() => window.__spyhop?.S.m || document.querySelector('#state .err'), { timeout: 180000 })
+    await pop.waitForFunction(() => window.__spyhop?.S.model || document.querySelector('#state .err'), { timeout: 180000 })
     await wait(800)
     popoutReport.state = await pop.evaluate(() => ({
       surface: document.documentElement.dataset.surface,
-      mr: window.__spyhop.S.m?.data.mr?.iid ?? null,
-      files: window.__spyhop.S.m?.files.length,
+      mr: window.__spyhop.S.model?.data.mr?.iid ?? null,
+      files: window.__spyhop.S.model?.files.length,
       popBtnHidden: document.querySelector('#popBtn').hidden,
       mode: document.documentElement.dataset.mode,
       orcaBg: getComputedStyle(document.documentElement).getPropertyValue('--orca-background').trim()
@@ -1487,7 +1487,7 @@ try {
     result.shots.push(path.join(outDir, `${label}-popout.png`))
     // the same features: open a file, write a draft (fake GitLab), the confirmation before publishing
     const fid = await pop.evaluate(
-      () => window.__spyhop.S.m.files.find((file) => (file.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')))?.id
+      () => window.__spyhop.S.model.files.find((file) => (file.hunks ?? []).some((hunk) => hunk.lines.some((line) => line[0] === '+')))?.id
     )
     await pop.evaluate((id) => {
       window.__spyhop.select(id)

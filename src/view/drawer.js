@@ -62,20 +62,20 @@ async function openInEditor(/** @type {any} */ file, /** @type {number|null} */ 
   }
 }
 export function openFile(/** @type {string} */ id) {
-  if (!state.m) return
-  const file = state.m.byId.get(id)
+  if (!state.model) return
+  const file = state.model.byId.get(id)
   if (!file) return
-  if (state.detail?.fileId !== id) state.lineSel = null
+  if (state.detail?.fileId !== id) state.lineSelection = null
   state.detail = { fileId: id }
   drawDetail(true)
   openDrawer()
 }
 export function openSymbol(/** @type {string} */ fileId, /** @type {string} */ name) {
-  if (!state.m) return
-  const file = state.m.byId.get(fileId)
+  if (!state.model) return
+  const file = state.model.byId.get(fileId)
   const symbol = file?.symbols.find((/** @type {any} */ candidate) => candidate.name === name)
   if (!file || !symbol) return
-  if (state.detail?.fileId !== fileId) state.lineSel = null
+  if (state.detail?.fileId !== fileId) state.lineSelection = null
   state.detail = { fileId: fileId, sym: name }
   drawDetail(true)
   openDrawer()
@@ -84,7 +84,7 @@ export function openSymbol(/** @type {string} */ fileId, /** @type {string} */ n
 const lineKey = (/** @type {number} */ hunkIndex, /** @type {number} */ i) => `${hunkIndex}:${i}`
 /** The keys of the picked line range (same hunk). */
 function selKeys(/** @type {string} */ fileId) {
-  const sel = state.lineSel
+  const sel = state.lineSelection
   /** @type {Set<string>} */
   const out = new Set()
   if (!sel || sel.fileId !== fileId) return out
@@ -94,7 +94,7 @@ function selKeys(/** @type {string} */ fileId) {
   return out
 }
 export function cmHtml(/** @type {string} */ place) {
-  const composer = state.cm
+  const composer = state.composer
   return composer && composer.place === place
     ? reviewView.composerHtml({
         label: composer.label,
@@ -107,19 +107,20 @@ export function cmHtml(/** @type {string} */ place) {
       })
     : ''
 }
-export const threadVisible = (/** @type {any} */ thread) => state.showResolved || !thread.resolved || state.cm?.discussionId === thread.id
+export const threadVisible = (/** @type {any} */ thread) =>
+  state.showResolved || !thread.resolved || state.composer?.discussionId === thread.id
 export function threadsHtml(/** @type {any[]} */ list, /** @type {string} */ place) {
   return list
     .filter(threadVisible)
     .map(
       (thread) =>
         reviewView.threadHtml(thread, { drafts: state.review?.drafts ?? [] }) +
-        (state.cm?.kind === 'reply' && state.cm.discussionId === thread.id ? cmHtml(place) : '')
+        (state.composer?.kind === 'reply' && state.composer.discussionId === thread.id ? cmHtml(place) : '')
     )
     .join('')
 }
 function diffOptions(/** @type {any} */ file) {
-  const head = state.m?.data.refs.head
+  const head = state.model?.data.refs.head
   const place = state.review
     ? reviewView.placeOnFile(
         file,
@@ -145,10 +146,12 @@ function diffOptions(/** @type {any} */ file) {
       ])
   const sel = selKeys(file.id)
   const cmKey =
-    state.cm?.kind === 'line' && state.cm.fileId === file.id && state.cm.place === 'drawer' ? lineKey(state.cm.b.h, state.cm.b.i) : null
+    state.composer?.kind === 'line' && state.composer.fileId === file.id && state.composer.place === 'drawer'
+      ? lineKey(state.composer.b.h, state.composer.b.i)
+      : null
   const effectiveTags = file.tagsEff ?? tagView.effectiveTags(file, fileRisk)
   const lineTags = tagView.lineTags(effectiveTags)
-  const folded = tagView.collapsedHunks(effectiveTags, state.filt.tagHide)
+  const folded = tagView.collapsedHunks(effectiveTags, state.filters.tagHide)
   const resolvedHidden = place
     ? [...place.at.values()].reduce((sum, slot) => sum + slot.threads.filter((thread) => !threadVisible(thread)).length, 0) +
       place.fileThreads.filter((fileThread) => !threadVisible(fileThread)).length
@@ -171,14 +174,15 @@ function diffOptions(/** @type {any} */ file) {
     if (fileThreadsHtml || fileDraftsHtml)
       top += `<div class="file-threads"><div class="hint">On this file (not on a line of this diff)</div>${fileThreadsHtml}${fileDraftsHtml}</div>`
   }
-  if (state.cm?.kind === 'file' && state.cm.fileId === file.id) top += cmHtml('drawer')
+  if (state.composer?.kind === 'file' && state.composer.fileId === file.id) top += cmHtml('drawer')
   if (resolvedHidden)
     top += `<div class="hint">${resolvedHidden} resolved thread${resolvedHidden > 1 ? 's' : ''} hidden · <a data-show-resolved>show</a></div>`
-  if (state.reviewError && state.m?.data.mr) top += `<div class="hint">Threads not loaded: ${viewLogic.escapeHtml(state.reviewError)}</div>`
+  if (state.reviewError && state.model?.data.mr)
+    top += `<div class="hint">Threads not loaded: ${viewLogic.escapeHtml(state.reviewError)}</div>`
   if (effectiveTags.fileTags.length)
     top += `<div class="file-tags">${tagView.chipsHtml(effectiveTags.fileTags)} <span class="hint">${viewLogic.escapeHtml(tagView.whyText(effectiveTags.fileTags))}</span></div>`
   return {
-    view: state.view,
+    view: state.diffView,
     top,
     chip: (/** @type {number} */ hunkIndex, /** @type {number} */ i) => {
       const lineTag = lineTags.get(lineKey(hunkIndex, i))
@@ -207,8 +211,8 @@ function diffOptions(/** @type {any} */ file) {
       if (at)
         html +=
           threadsHtml(at.threads, 'drawer') +
-          at.drafts.map((draft) => (state.cm?.draftId === draft.id ? cmHtml('drawer') : reviewView.draftHtml(draft))).join('')
-      if (cmKey === key && !state.cm.draftId) html += cmHtml('drawer')
+          at.drafts.map((draft) => (state.composer?.draftId === draft.id ? cmHtml('drawer') : reviewView.draftHtml(draft))).join('')
+      if (cmKey === key && !state.composer.draftId) html += cmHtml('drawer')
       // findings on the side their lines are on (split view: not across both sides)
       const findingBoxes = boxesAt.get(key) ?? []
       const left = findingBoxes
@@ -225,12 +229,12 @@ function diffOptions(/** @type {any} */ file) {
 }
 /** Re-draws the open file or symbol drawer (after a change in drafts, threads, risk or the view). */
 export function drawDetail(/** @type {boolean} */ fresh = false) {
-  if (!state.m || !state.detail) return
-  const file = state.m.byId.get(state.detail.fileId)
+  if (!state.model || !state.detail) return
+  const file = state.model.byId.get(state.detail.fileId)
   if (!file) return
   const scroll = getElement('#pBody').scrollTop
   const symbol = state.detail.sym ? file.symbols.find((/** @type {any} */ candidate) => candidate.name === state.detail?.sym) : null
-  getElement('#pTitle').innerHTML = viewLogic.fileHeadHtml(state.m, file)
+  getElement('#pTitle').innerHTML = viewLogic.fileHeadHtml(state.model, file)
   setOpenButton(
     file,
     file.status === 'unchanged'
@@ -242,10 +246,12 @@ export function drawDetail(/** @type {boolean} */ fresh = false) {
         : viewLogic.changedLine(file)
   )
   const options = diffOptions(file)
-  getElement('#pBody').innerHTML = symbol ? viewLogic.symbolBodyHtml(file, symbol, options) : viewLogic.fileBodyHtml(state.m, file, options)
+  getElement('#pBody').innerHTML = symbol
+    ? viewLogic.symbolBodyHtml(file, symbol, options)
+    : viewLogic.fileBodyHtml(state.model, file, options)
   getElement('#pBody').scrollTop = fresh ? 0 : scroll
-  ;/** @type {HTMLButtonElement} */ (getElement('#pComment')).disabled = !state.m.data.mr || file.status === 'unchanged'
-  getElement('#pComment').title = state.m.data.mr
+  ;/** @type {HTMLButtonElement} */ (getElement('#pComment')).disabled = !state.model.data.mr || file.status === 'unchanged'
+  getElement('#pComment').title = state.model.data.mr
     ? 'Comment on the whole file (a draft until you submit the review)'
     : 'Comments need a merge or pull request (not the branch comparison)'
   renderSelNote()
@@ -342,19 +348,23 @@ function wireLines(/** @type {any} */ file) {
     })
 }
 export function pickLine(/** @type {any} */ file, /** @type {{h:number,i:number}} */ at, /** @type {boolean} */ extend) {
-  if (!state.m?.data.mr) {
+  if (!state.model?.data.mr) {
     getElement('#pMsg').textContent = 'Comments need a merge or pull request: this view compares a branch.'
     return
   }
   const line = file.hunks[at.h].lines[at.i]
   if (line[0] === '\\') return
-  const previous = state.lineSel
-  if (extend && previous && previous.fileId === file.id && previous.a.h === at.h) state.lineSel = { fileId: file.id, a: previous.a, b: at }
-  else state.lineSel = { fileId: file.id, a: at, b: at }
-  const sel = /** @type {{fileId:string, a:{h:number,i:number}, b:{h:number,i:number}}} */ (state.lineSel)
+  const previous = state.lineSelection
+  if (extend && previous && previous.fileId === file.id && previous.a.h === at.h)
+    state.lineSelection = { fileId: file.id, a: previous.a, b: at }
+  else state.lineSelection = { fileId: file.id, a: at, b: at }
+  const sel = /** @type {{fileId:string, a:{h:number,i:number}, b:{h:number,i:number}}} */ (state.lineSelection)
   const [first, last] = sel.a.i <= sel.b.i ? [sel.a, sel.b] : [sel.b, sel.a]
-  const text = state.cm && state.cm.kind === 'line' && state.cm.fileId === file.id ? state.cm.text : (state.cm?.prefill ?? '')
-  state.cm = {
+  const text =
+    state.composer && state.composer.kind === 'line' && state.composer.fileId === file.id
+      ? state.composer.text
+      : (state.composer?.prefill ?? '')
+  state.composer = {
     kind: 'line',
     place: 'drawer',
     fileId: file.id,
@@ -375,7 +385,7 @@ function lineLabel(/** @type {any} */ file, /** @type {{h:number,i:number}} */ f
 }
 function riskComment(/** @type {any} */ file, /** @type {number} */ findingIndex) {
   const placed = reviewView.placeFindings(file, state.riskMap.get(file.path))[findingIndex]
-  if (!placed || !state.m?.data.mr) return
+  if (!placed || !state.model?.data.mr) return
   const finding = placed.finding
   const prefill = [`**${finding.title}**`, finding.risk, finding.check ? `Please check: ${finding.check}` : ''].filter(Boolean).join('\n\n')
   // the whole range (one hunk) as one comment (GitLab line_range, GitHub start_line..line)
@@ -383,8 +393,8 @@ function riskComment(/** @type {any} */ file, /** @type {number} */ findingIndex
   const at = range ? range.b : null
   if (state.detail?.fileId !== file.id) openFile(file.id)
   if (range) {
-    state.lineSel = { fileId: file.id, a: range.a, b: range.b }
-    state.cm = {
+    state.lineSelection = { fileId: file.id, a: range.a, b: range.b }
+    state.composer = {
       kind: 'line',
       place: 'drawer',
       fileId: file.id,
@@ -394,7 +404,7 @@ function riskComment(/** @type {any} */ file, /** @type {number} */ findingIndex
       text: prefill
     }
   } else
-    state.cm = {
+    state.composer = {
       kind: 'file',
       place: 'drawer',
       fileId: file.id,
@@ -411,14 +421,14 @@ export function flowComment(
   /** @type {{h:number,a:number,b:number}} */ commentAt,
   /** @type {string} */ what
 ) {
-  const file = state.m?.files.find((/** @type {any} */ candidate) => candidate.path === filePath)
-  if (!file || !state.m?.data.mr || !file.hunks?.[commentAt.h]) return
+  const file = state.model?.files.find((/** @type {any} */ candidate) => candidate.path === filePath)
+  if (!file || !state.model?.data.mr || !file.hunks?.[commentAt.h]) return
   const first = { h: commentAt.h, i: commentAt.a }
   const last = { h: commentAt.h, i: commentAt.b }
   if (state.detail?.fileId !== file.id) openFile(file.id)
   else openDrawer()
-  state.lineSel = { fileId: file.id, a: first, b: last }
-  state.cm = {
+  state.lineSelection = { fileId: file.id, a: first, b: last }
+  state.composer = {
     kind: 'line',
     place: 'drawer',
     fileId: file.id,
@@ -440,18 +450,18 @@ export function focusComposer() {
 }
 // ---------- diff view: unified / side by side, wide ----------
 export function applyView() {
-  getElement('#vUnified').setAttribute('aria-pressed', String(state.view === 'unified'))
-  getElement('#vSplit').setAttribute('aria-pressed', String(state.view === 'split'))
+  getElement('#vUnified').setAttribute('aria-pressed', String(state.diffView === 'unified'))
+  getElement('#vSplit').setAttribute('aria-pressed', String(state.diffView === 'split'))
   getElement('#pWide').setAttribute('aria-pressed', String(state.wide))
   getElement('#pWide').title = state.wide ? 'Back to the normal width' : 'Widen the diff panel to the full width'
   panel.classList.toggle('wide', state.wide)
   updateOccupy()
 }
 export function setView(/** @type {'unified'|'split'} */ view) {
-  state.view = view
+  state.diffView = view
   if (view === 'split' && !state.wide && panel.offsetWidth < 900) state.wide = true // side by side needs the room
   applyView()
-  void storeSet('diffView', { view: state.view, wide: state.wide })
+  void storeSet('diffView', { view: state.diffView, wide: state.wide })
   drawDetail()
 }
 
@@ -467,14 +477,14 @@ export function wireDrawer() {
     selectionEvent({ type: 'escape' })
   })
   getElement('#pComment').onclick = () => {
-    const file = state.detail ? state.m?.byId.get(state.detail.fileId) : null
-    if (!file || !state.m?.data.mr) return
-    state.cm = {
+    const file = state.detail ? state.model?.byId.get(state.detail.fileId) : null
+    if (!file || !state.model?.data.mr) return
+    state.composer = {
       kind: 'file',
       place: 'drawer',
       fileId: file.id,
       label: `Comment on ${viewLogic.baseName(file.path)} (whole file)`,
-      text: state.cm?.kind === 'file' && state.cm.fileId === file.id ? state.cm.text : ''
+      text: state.composer?.kind === 'file' && state.composer.fileId === file.id ? state.composer.text : ''
     }
     drawDetail()
     focusComposer()
@@ -484,6 +494,6 @@ export function wireDrawer() {
   getElement('#pWide').onclick = () => {
     state.wide = !state.wide
     applyView()
-    void storeSet('diffView', { view: state.view, wide: state.wide })
+    void storeSet('diffView', { view: state.diffView, wide: state.wide })
   }
 }

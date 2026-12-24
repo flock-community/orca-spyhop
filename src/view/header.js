@@ -26,7 +26,7 @@ export function showError(err, retry = null) {
 /** GitLab or GitHub for what is shown (or the picked workspace before it loads). */
 export function provider() {
   return (
-    state.m?.data.mr?.provider ??
+    state.model?.data.mr?.provider ??
     state.load?.remote?.provider ??
     state.workspaces.find((/** @type {any} */ workspace) => workspace.id === state.workspaceId)?.provider ??
     null
@@ -40,7 +40,7 @@ export function syncSourceControls() {
   ;/** @type {HTMLSelectElement} */ (getElement('#mode')).value = state.mode
   const numberInput = /** @type {HTMLInputElement} */ (getElement('#mrNum'))
   numberInput.hidden = state.mode !== 'mr'
-  if (state.mode === 'mr' && state.mr) numberInput.value = String(state.mr)
+  if (state.mode === 'mr' && state.requestNumber) numberInput.value = String(state.requestNumber)
 }
 export function renderWhere() {
   const loaded = state.load
@@ -79,7 +79,7 @@ export function renderNotes() {
     .forEach((link) => {
       ;/** @type {HTMLElement} */ (link).onclick = () => {
         state.mode = 'mr'
-        state.mr = Number(/** @type {HTMLElement} */ (link).dataset.mr)
+        state.requestNumber = Number(/** @type {HTMLElement} */ (link).dataset.mr)
         syncSourceControls()
         void rememberSource()
         void load()
@@ -87,7 +87,7 @@ export function renderNotes() {
     })
 }
 export function renderTitle() {
-  const data = state.m?.data
+  const data = state.model?.data
   if (!data) {
     getElement('#title').textContent = 'Spyhop'
     getElement('#totals').innerHTML = ''

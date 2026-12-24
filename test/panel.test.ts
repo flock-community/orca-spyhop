@@ -57,7 +57,7 @@ test('layout, filters, collapse and edges on the fixture model', () => {
   // filters
   const noTests = { ...viewLogic.defaultFilters(), hideTests: true }
   assert.equal(viewLogic.computeLayout(model, noTests, new Set()).pos.size, all.pos.size - 2)
-  const onlyAdded = { ...viewLogic.defaultFilters(), st: new Set(['added']) }
+  const onlyAdded = { ...viewLogic.defaultFilters(), statuses: new Set(['added']) }
   assert.ok([...viewLogic.computeLayout(model, onlyAdded, new Set()).pos.keys()].every((id) => model.byId.get(id).status === 'added'))
   const noI18n = { ...viewLogic.defaultFilters(), hideI18n: true }
   assert.ok(![...viewLogic.computeLayout(model, noI18n, new Set()).pos.keys()].some((id) => model.byId.get(id).category === 'translations'))
@@ -75,8 +75,8 @@ test('layout, filters, collapse and edges on the fixture model', () => {
   assert.ok(viewLogic.edgePaths(model, all, filt).every((edge: any) => /^M[\d.-]+,[\d.-]+ C/.test(edge.d)))
 
   // search highlights by path or symbol name
-  assert.equal(viewLogic.matches(item, { ...filt, q: 'item' }), true)
-  assert.equal(viewLogic.matches(item, { ...filt, q: 'zzz' }), false)
+  assert.equal(viewLogic.matches(item, { ...filt, query: 'item' }), true)
+  assert.equal(viewLogic.matches(item, { ...filt, query: 'zzz' }), false)
 })
 
 test('drawer HTML: symbols, member diffs, escaping and the changed line to open', () => {
@@ -110,7 +110,7 @@ test('drawer HTML: symbols, member diffs, escaping and the changed line to open'
     ids,
     [...model.files].sort((left: any, right: any) => left.order - right.order).map((file: any) => file.id)
   )
-  const syms = viewLogic.symbolListHtml(model, { ...viewLogic.defaultFilters(), q: 'select' })
+  const syms = viewLogic.symbolListHtml(model, { ...viewLogic.defaultFilters(), query: 'select' })
   assert.match(syms, /selectItems/)
   noMatch(syms, /ItemCardComponent/)
   assert.match(viewLogic.totalsHtml(model.data), /✓ matches git diff --stat/)
@@ -254,7 +254,11 @@ test('panel: a failed or timed-out workspace list / load shows the real error, a
   assert.equal(viewModule.channelHint({ code: 'mr_not_found', message: 'MR !9 was not found' }), '', 'review errors keep their own hint')
   const main = readView()
   assert.match(main, /workspaceList\.error = \{ code: err\?\.code \?\? 'failed', message: `Could not read the workspace list: /)
-  assert.match(main, /if \(workspaceList\.error\) showError\(workspaceList\.error, retryStart\)/, 'no "Pick a workspace" when the list failed')
+  assert.match(
+    main,
+    /if \(workspaceList\.error\) showError\(workspaceList\.error, retryStart\)/,
+    'no "Pick a workspace" when the list failed'
+  )
   assert.match(main, /id="retryBtn">Retry</)
   assert.match(main, /'Workspace list unavailable \(see the message\)'/)
 })

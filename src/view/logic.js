@@ -54,13 +54,13 @@ export const changedSymbols = (file) => (file.symbols || []).filter((/** @type {
 
 export function defaultFilters() {
   return {
-    st: new Set(STATUSES),
+    statuses: new Set(STATUSES),
     hideTests: false,
     hideStories: false,
     hideI18n: false,
     showExt: true,
     showSyms: true,
-    q: '',
+    query: '',
     riskOnly: /** @type {Set<string>|null} */ (null),
     tagOnly: /** @type {Set<string>} */ (new Set()),
     tagHide: /** @type {Set<string>} */ (new Set())
@@ -80,7 +80,7 @@ export function visible(node, filters) {
   )
     return false
   if (node.category === 'unchanged') return filters.showExt && !(filters.hideTests && node.test)
-  if (!filters.st.has(node.status)) return false
+  if (!filters.statuses.has(node.status)) return false
   if (filters.hideTests && node.test) return false
   if (filters.hideStories && node.stories) return false
   if (filters.hideI18n && (node.category === 'translations' || node.category === 'serialization')) return false
@@ -88,9 +88,9 @@ export function visible(node, filters) {
 }
 /** @param {any} node @param {ReturnType<typeof defaultFilters>} filters */
 export const matches = (node, filters) =>
-  !!filters.q &&
-  (node.path.toLowerCase().includes(filters.q) ||
-    (node.symbols || []).some((/** @type {any} */ symbol) => symbol.name.toLowerCase().includes(filters.q)))
+  !!filters.query &&
+  (node.path.toLowerCase().includes(filters.query) ||
+    (node.symbols || []).some((/** @type {any} */ symbol) => symbol.name.toLowerCase().includes(filters.query)))
 
 // ---------- layout ----------
 export const COLS = [['unchanged'], ['models'], ['store'], ['ui'], ['lazy'], ['translations', 'mock', 'e2e', 'other'], ['serialization']]
@@ -642,7 +642,7 @@ export function statsHtml(model) {
 export function orderHtml(model, filters) {
   const orderedFiles = [...model.files]
     .sort((left, right) => left.order - right.order)
-    .filter((file) => visible(file, filters) && (!filters.q || matches(file, filters)))
+    .filter((file) => visible(file, filters) && (!filters.query || matches(file, filters)))
   if (!orderedFiles.length) return '<p class="hint">No file matches the filters.</p>'
   return `<ol class="order">${orderedFiles
     .map(
@@ -659,10 +659,10 @@ export function symbolListHtml(model, filters) {
     if (!visible(file, filters)) continue
     for (const symbol of changedSymbols(file)) {
       if (
-        filters.q &&
-        !symbol.name.toLowerCase().includes(filters.q) &&
-        !file.path.toLowerCase().includes(filters.q) &&
-        !symbol.kind.toLowerCase().includes(filters.q)
+        filters.query &&
+        !symbol.name.toLowerCase().includes(filters.query) &&
+        !file.path.toLowerCase().includes(filters.query) &&
+        !symbol.kind.toLowerCase().includes(filters.query)
       )
         continue
       const changedMemberCount = (symbol.members || []).filter((/** @type {any} */ member) => member.status !== 'unchanged').length

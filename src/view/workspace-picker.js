@@ -106,7 +106,7 @@ export async function selectWorkspace(/** @type {string} */ id, /** @type {boole
   // an editor tab / popped-out window shows the MR it was opened for
   if (host.fixed && host.fixed.workspaceId === id && host.fixed.mode !== 'auto') {
     state.mode = host.fixed.mode
-    state.mr = host.fixed.mr
+    state.requestNumber = host.fixed.mr
     syncSourceControls()
   }
   await load()

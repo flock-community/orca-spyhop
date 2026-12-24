@@ -51,9 +51,9 @@ export function setMainView(/** @type {string} */ view, save = true) {
         },
         storeGet,
         storeSet,
-        modelKey: () => state.key,
+        modelKey: () => state.modelKey,
         load: () => state.load,
-        canComment: () => !!state.m?.data.mr,
+        canComment: () => !!state.model?.data.mr,
         comment: flowComment,
         openExternal: (url) => {
           if (host.orca?.shell?.openExternal) void host.orca.shell.openExternal(url).catch(() => {})
@@ -97,7 +97,7 @@ export function wireSurfaces() {
         {
           workspaceId: state.load?.workspace?.id ?? state.workspaceId,
           mode: state.mode,
-          mr: state.mode === 'mr' ? state.mr : (state.m?.data.mr?.iid ?? null),
+          mr: state.mode === 'mr' ? state.requestNumber : (state.model?.data.mr?.iid ?? null),
           theme: captureTheme()
         },
         { timeoutMs: 20000 }
@@ -128,7 +128,7 @@ export function wireSurfaces() {
         {
           workspaceId: state.load?.workspace?.id ?? state.workspaceId,
           mode: state.mode,
-          mr: state.mode === 'mr' ? state.mr : (state.m?.data.mr?.iid ?? null),
+          mr: state.mode === 'mr' ? state.requestNumber : (state.model?.data.mr?.iid ?? null),
           baseRef: state.load?.target?.baseRef ?? null
         },
         { timeoutMs: 20000 }

@@ -19,18 +19,18 @@ function applyRisk(/** @type {any} */ result) {
   getElement('#legend').innerHTML = viewLogic.legendHtml(!!result)
 }
 export function updateRiskFilter() {
-  state.filt.riskOnly =
+  state.filters.riskOnly =
     state.onlyRisk && state.risk
       ? new Set([...state.riskMap.values()].filter((fileRisk) => fileRisk.risk !== 'low').map((fileRisk) => fileRisk.path))
       : null
 }
 export async function loadRisk() {
-  if (!state.key) return
-  const key = state.key
+  if (!state.modelKey) return
+  const key = state.modelKey
   const answer = await host.orca.plugin
     .request('mr.risk.get', { key, workspaceId: state.load?.workspace?.id }, { timeoutMs: 30000 })
     .catch(() => null)
-  if (key !== state.key || !answer?.ok) return
+  if (key !== state.modelKey || !answer?.ok) return
   state.riskPlan = answer.plan
   state.riskRunning = answer.running
   state.riskError = answer.error
@@ -42,7 +42,7 @@ export async function loadRisk() {
 export function renderRisk(/** @type {any} */ info) {
   const result = state.risk
   const run = state.riskRunning
-  ;/** @type {HTMLButtonElement} */ (getElement('#riskRun')).disabled = !state.m || !!run
+  ;/** @type {HTMLButtonElement} */ (getElement('#riskRun')).disabled = !state.model || !!run
   getElement('#riskRun').textContent = result ? 'Re-run' : 'Analyse risks'
   getElement('#riskCancel').hidden = !run
   const model = info?.model ?? result?.model ?? ''
@@ -61,7 +61,7 @@ export function renderRisk(/** @type {any} */ info) {
       '<div class="note">This analysis is in the older format (one text per reason). Re-run for findings with Risk / Why / Check and line ranges.</div>'
   getElement('#riskStatus').innerHTML = statusHtml
   getElement('#riskSummary').innerHTML = result?.summary ? `<div class="risk-summary">${reviewView.markdownHtml(result.summary)}</div>` : ''
-  getElement('#riskList').innerHTML = state.m && result ? reviewView.riskListHtml(state.m, result) : ''
+  getElement('#riskList').innerHTML = state.model && result ? reviewView.riskListHtml(state.model, result) : ''
   markListSelection(false)
   getElement('#risksTab').textContent = result
     ? `Risks (${result.files.filter((/** @type {any} */ file) => file.risk === 'high').length}▲)`
@@ -80,9 +80,9 @@ export function renderRisk(/** @type {any} */ info) {
     })
 }
 async function runRisk() {
-  if (!state.key || !state.m) return
+  if (!state.modelKey || !state.model) return
   const info = await host.orca.plugin
-    .request('mr.risk.get', { key: state.key, workspaceId: state.load?.workspace?.id }, { timeoutMs: 30000 })
+    .request('mr.risk.get', { key: state.modelKey, workspaceId: state.load?.workspace?.id }, { timeoutMs: 30000 })
     .catch(() => null)
   const plan = info?.plan
   const html = `<b>Send this ${requestWords().short} to Claude for a risk analysis?</b><p>The ${requestWords().short} title and description and the diff of <b>${plan?.files ?? '?'} files</b> (${plan ? Math.round(plan.chars / 1000) : '?'}k characters, ${plan?.chunks ?? '?'} call${plan?.chunks > 1 ? 's' : ''}), with their columns, changed symbols and imports, go to <b>Claude (Anthropic)</b>, model <code>${viewLogic.escapeHtml(info?.model ?? '')}</code>, through your local Claude Code login (<code>claude -p</code>, no tools). Nothing is posted to ${requestWords().host}.</p>${
@@ -95,7 +95,7 @@ async function runRisk() {
   state.riskRunning = { stage: 'Starting', done: 0, total: plan?.chunks ?? 0 }
   renderRisk(info)
   const answer = await host.orca.plugin
-    .request('mr.risk.run', { key: state.key, workspaceId: state.load?.workspace?.id, force: true }, { timeoutMs: 30000 })
+    .request('mr.risk.run', { key: state.modelKey, workspaceId: state.load?.workspace?.id, force: true }, { timeoutMs: 30000 })
     .catch((/** @type {any} */ error) => ({ ok: false, error: { code: error.code ?? 'failed', message: error.message } }))
   if (!answer?.ok) {
     state.riskRunning = null
@@ -104,7 +104,7 @@ async function runRisk() {
   }
 }
 export function onRiskProgress(/** @type {any} */ progress) {
-  if (progress?.key !== state.key) return
+  if (progress?.key !== state.modelKey) return
   if (progress.state === 'running') {
     state.riskRunning = { stage: progress.stage, done: progress.done, total: progress.total }
     renderRisk(null)
@@ -119,10 +119,10 @@ export function onRiskProgress(/** @type {any} */ progress) {
 export function wireRiskPanel() {
   getElement('#riskRun').onclick = () => void runRisk()
   getElement('#riskCancel').onclick = () => {
-    if (!state.key) return
+    if (!state.modelKey) return
     getElement('#riskCancel').setAttribute('disabled', '')
     void host.orca.plugin
-      .request('mr.risk.cancel', { key: state.key }, { timeoutMs: 30000 })
+      .request('mr.risk.cancel', { key: state.modelKey }, { timeoutMs: 30000 })
       .finally(() => getElement('#riskCancel').removeAttribute('disabled'))
   }
   getElement('#onlyRisk').onchange = (event) => {

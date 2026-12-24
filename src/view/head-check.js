@@ -10,7 +10,7 @@ import { confirmModal } from './modal.js'
 // ---------- checkout behind the request's head; new commits on it ----------
 export async function doUpdateCheckout() {
   const checkout = state.load?.checkout
-  if (!checkout?.canUpdate || !state.m?.data.mr) return
+  if (!checkout?.canUpdate || !state.model?.data.mr) return
   const ok = await confirmModal(
     `<b>Update your checkout?</b><p>Runs <code>git merge --ff-only</code> on <code>${viewLogic.escapeHtml(state.load.repo.branch)}</code> in ${viewLogic.escapeHtml(state.load.repo.root)}: ${checkout.behind} commit${checkout.behind > 1 ? 's' : ''} to the ${requestWords().short} head <code>${viewLogic.shortSha(state.load.target.head)}</code>. Only a fast-forward: nothing of yours is changed or lost, and it stops if anything is in the way.</p>`,
     'Fast-forward'
@@ -19,7 +19,7 @@ export async function doUpdateCheckout() {
   const answer = await host.orca.plugin
     .request(
       'mr.updateCheckout',
-      { workspaceId: state.load?.workspace?.id ?? state.workspaceId, mr: state.m.data.mr.iid },
+      { workspaceId: state.load?.workspace?.id ?? state.workspaceId, mr: state.model.data.mr.iid },
       { timeoutMs: 60000 }
     )
     .catch((/** @type {any} */ error) => ({ ok: false, error: { message: error.message } }))
@@ -42,13 +42,17 @@ async function headCheckMinutes() {
 }
 /** Asks GitLab / GitHub for the request's head; a moved head shows a note, the panel never reloads by itself. */
 export async function checkHead() {
-  if (document.visibilityState === 'hidden' || !state.load || state.load.target.mode !== 'mr' || !state.m?.data.mr) return
+  if (document.visibilityState === 'hidden' || !state.load || state.load.target.mode !== 'mr' || !state.model?.data.mr) return
   lastHeadCheck = Date.now()
-  const key = state.key
+  const key = state.modelKey
   const answer = await host.orca.plugin
-    .request('mr.headCheck', { workspaceId: state.load.workspace?.id ?? state.workspaceId, mr: state.m.data.mr.iid }, { timeoutMs: 30000 })
+    .request(
+      'mr.headCheck',
+      { workspaceId: state.load.workspace?.id ?? state.workspaceId, mr: state.model.data.mr.iid },
+      { timeoutMs: 30000 }
+    )
     .catch(() => null)
-  if (!answer?.ok || key !== state.key) return
+  if (!answer?.ok || key !== state.modelKey) return
   const moved = answer.head !== state.load.target.head ? answer.head : null
   if (moved !== state.newHead) {
     state.newHead = moved

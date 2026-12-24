@@ -16,8 +16,8 @@ const edgeLayer = getElement('#gEdges')
 const nodeLayer = getElement('#gNodes')
 /** " · API 2 · LOGIC 5" for the visible files of a column. */
 function groupTags(/** @type {string} */ cat) {
-  if (!state.m) return ''
-  const files = state.m.files.filter((/** @type {any} */ file) => file.category === cat && viewLogic.visible(file, state.filt))
+  if (!state.model) return ''
+  const files = state.model.files.filter((/** @type {any} */ file) => file.category === cat && viewLogic.visible(file, state.filters))
   const counts = tagView.tagCounts(files.map((/** @type {any} */ file) => file.tagsEff))
   return ['api', 'logic', 'formatting']
     .filter((tagId) => counts[tagId])
@@ -25,9 +25,9 @@ function groupTags(/** @type {string} */ cat) {
     .join('')
 }
 export function render() {
-  if (!state.m) return
-  const model = state.m
-  state.layout = viewLogic.computeLayout(model, state.filt, state.collapsed)
+  if (!state.model) return
+  const model = state.model
+  state.layout = viewLogic.computeLayout(model, state.filters, state.collapsed)
   boxLayer.textContent = ''
   edgeLayer.textContent = ''
   nodeLayer.textContent = ''
@@ -74,7 +74,7 @@ export function render() {
     const group = svgElement(
       'g',
       {
-        class: `node ${node.status === 'unchanged' ? 'unchanged' : ''} ${state.selected === node.id ? 'sel' : ''} ${viewLogic.matches(node, state.filt) ? 'match' : ''} ${risk ? `risk-${risk}` : ''}`,
+        class: `node ${node.status === 'unchanged' ? 'unchanged' : ''} ${state.selected === node.id ? 'sel' : ''} ${viewLogic.matches(node, state.filters) ? 'match' : ''} ${risk ? `risk-${risk}` : ''}`,
         'data-id': node.id
       },
       nodeLayer
@@ -100,7 +100,7 @@ export function render() {
     const pillW =
       pillIds.slice(0, 3).reduce((width, tagId) => width + tagView.TAG_LABEL[tagId].length * 5.6 + 11, 0) +
       (pillIds.length > 3 ? 14 : 0) +
-      (state.counts.get(node.id) ? 34 : 0)
+      (state.threadCounts.get(node.id) ? 34 : 0)
     const subMax = Math.max(12, Math.floor((rect.w - 24 - pillW) / 5.4))
     svgElement('text', { x: rect.x + 12, y: rect.y + 28, class: 'n-sub' }, group).textContent =
       node.status === 'renamed'
@@ -109,7 +109,7 @@ export function render() {
             node.status === 'unchanged' && node.names?.length ? 'uses: ' + node.names.join(', ') : '…' + dir.slice(-(subMax - 1)),
             subMax
           )
-    const commentCounts = state.counts.get(node.id)
+    const commentCounts = state.threadCounts.get(node.id)
     svgElement('title', {}, group).textContent =
       `${node.path}\n${node.status}${node.status !== 'unchanged' ? ` · +${node.add} −${node.del}` : ''}${node.test ? ' · test' : ''}\nproject: ${node.project}${commentCounts ? `\nthreads: ${commentCounts.open} open, ${commentCounts.resolved} resolved` : ''}${fileRisk ? `\n\n${fileRisk.risk.toUpperCase()} risk:\n${(fileRisk.findings ?? []).map((/** @type {any} */ part) => `• ${part.title}: ${part.risk}`).join('\n')}` : ''}`
     if (risk) {
@@ -172,7 +172,7 @@ export function render() {
         group
       )
     }
-    if (state.filt.showSyms) {
+    if (state.filters.showSyms) {
       viewLogic.changedSymbols(node).forEach((/** @type {any} */ symbol, /** @type {number} */ i) => {
         const symbolY = rect.y + viewLogic.LAYOUT.NODE_H + i * viewLogic.LAYOUT.SYM_H
         const symbolGroup = svgElement('g', { class: 'sym' }, group)
@@ -225,7 +225,7 @@ export function render() {
     group.addEventListener('mouseenter', () => hover(node.id))
     group.addEventListener('mouseleave', () => hover(null))
   }
-  state.edges = viewLogic.edgePaths(model, state.layout, state.filt)
+  state.edges = viewLogic.edgePaths(model, state.layout, state.filters)
   state.edges.forEach((edge, edgeIndex) => {
     const pathElement = svgElement(
       'path',
@@ -280,7 +280,7 @@ export function selectionEvent(event) {
 }
 export const select = (/** @type {string} */ id) => selectionEvent({ type: 'node', id })
 export function renderSelNote() {
-  const node = state.selected ? state.m?.byId.get(state.selected) : null
+  const node = state.selected ? state.model?.byId.get(state.selected) : null
   const shown = state.detail?.fileId
   getElement('#pSel').innerHTML = node
     ? `Selected in the map: <b>${viewLogic.escapeHtml(viewLogic.baseName(node.path))}</b>${state.detail?.sym && shown === node.id ? ` · symbol <code>${viewLogic.escapeHtml(state.detail.sym)}</code>` : ''}${shown && shown !== node.id ? ' <span class="hint">(this drawer shows another file)</span>' : ''}${!state.layout?.pos.has(node.id) ? ' <span class="hint">(inside a collapsed group, which is highlighted)</span>' : ''}`
@@ -324,7 +324,7 @@ export function fit() {
   apply()
 }
 export function focusNode(/** @type {string} */ id) {
-  const node = state.m?.byId.get(id)
+  const node = state.model?.byId.get(id)
   if (node) {
     state.collapsed.delete(`g:${node.category}`)
     state.collapsed.delete(`p:${node.category}:${node.project}`)

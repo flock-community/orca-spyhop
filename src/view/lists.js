@@ -12,17 +12,17 @@ import { drawDetail, openFile, openSymbol } from './drawer.js'
 
 // ---------- side lists ----------
 export function renderStatusFilters() {
-  if (!state.m) return
-  const files = state.m.files
-  const bulkState = state.filt.st.size === viewLogic.STATUSES.length ? 'all' : state.filt.st.size === 0 ? 'none' : 'mixed'
+  if (!state.model) return
+  const files = state.model.files
+  const bulkState = state.filters.statuses.size === viewLogic.STATUSES.length ? 'all' : state.filters.statuses.size === 0 ? 'none' : 'mixed'
   getElement('#statusFilters').innerHTML =
     tagView.bulkHtml(bulkState, 'status') +
     viewLogic.STATUSES.map(
       (status) =>
-        `<label class="chk"><input type="checkbox" data-st="${status}" ${state.filt.st.has(status) ? 'checked' : ''} /> <span class="st-${status}">■</span> ${status} (${files.filter((/** @type {any} */ file) => file.status === status).length})</label>`
+        `<label class="chk"><input type="checkbox" data-st="${status}" ${state.filters.statuses.has(status) ? 'checked' : ''} /> <span class="st-${status}">■</span> ${status} (${files.filter((/** @type {any} */ file) => file.status === status).length})</label>`
     ).join('')
   const changed = () => {
-    void storeSet('statusFilter', [...state.filt.st])
+    void storeSet('statusFilter', [...state.filters.statuses])
     renderStatusFilters()
     renderLists()
     render()
@@ -34,7 +34,7 @@ export function renderStatusFilters() {
       const box = /** @type {HTMLInputElement} */ (checkbox)
       box.onchange = () => {
         const status = /** @type {string} */ (box.dataset.st)
-        box.checked ? state.filt.st.add(status) : state.filt.st.delete(status)
+        box.checked ? state.filters.statuses.add(status) : state.filters.statuses.delete(status)
         changed()
       }
     })
@@ -42,18 +42,18 @@ export function renderStatusFilters() {
     .querySelectorAll('[data-bulk]')
     .forEach((button) => {
       ;/** @type {HTMLElement} */ (button).onclick = () => {
-        state.filt.st = new Set(/** @type {HTMLElement} */ (button).dataset.bulk === 'all' ? viewLogic.STATUSES : [])
+        state.filters.statuses = new Set(/** @type {HTMLElement} */ (button).dataset.bulk === 'all' ? viewLogic.STATUSES : [])
         changed()
       }
     })
 }
 export function renderTagFilters() {
-  if (!state.m) return
+  if (!state.model) return
   getElement('#tagFilters').innerHTML = tagView.tagFilterHtml(
-    tagView.tagCounts(state.m.files.map((/** @type {any} */ file) => file.tagsEff)),
+    tagView.tagCounts(state.model.files.map((/** @type {any} */ file) => file.tagsEff)),
     {
-      only: state.filt.tagOnly,
-      hide: state.filt.tagHide
+      only: state.filters.tagOnly,
+      hide: state.filters.tagHide
     }
   )
   getElement('#tagFilters')
@@ -62,10 +62,10 @@ export function renderTagFilters() {
       ;/** @type {HTMLElement} */ (button).onclick = () => {
         const id = /** @type {string} */ (/** @type {HTMLElement} */ (button).dataset.tagid)
         const mode = /** @type {HTMLElement} */ (button).dataset.tagmode
-        state.filt.tagOnly.delete(id)
-        state.filt.tagHide.delete(id)
-        if (mode === 'only') state.filt.tagOnly.add(id)
-        if (mode === 'hide') state.filt.tagHide.add(id)
+        state.filters.tagOnly.delete(id)
+        state.filters.tagHide.delete(id)
+        if (mode === 'only') state.filters.tagOnly.add(id)
+        if (mode === 'hide') state.filters.tagHide.add(id)
         tagFilterChanged()
       }
     })
@@ -73,17 +73,17 @@ export function renderTagFilters() {
     .querySelectorAll('[data-bulk]')
     .forEach((button) => {
       ;/** @type {HTMLElement} */ (button).onclick = () => {
-        state.filt.tagOnly.clear()
-        state.filt.tagHide.clear()
+        state.filters.tagOnly.clear()
+        state.filters.tagHide.clear()
         if (/** @type {HTMLElement} */ (button).dataset.bulk === 'none')
-          for (const tagId of tagView.FILTER_IDS) state.filt.tagHide.add(tagId)
+          for (const tagId of tagView.FILTER_IDS) state.filters.tagHide.add(tagId)
         tagFilterChanged()
       }
     })
 }
 /** One place for the map, the lists and the diff folding to follow a tag filter change. */
 function tagFilterChanged() {
-  void storeSet('tagFilter', { only: [...state.filt.tagOnly], hide: [...state.filt.tagHide] })
+  void storeSet('tagFilter', { only: [...state.filters.tagOnly], hide: [...state.filters.tagHide] })
   renderTagFilters()
   renderLists()
   render()
@@ -91,14 +91,14 @@ function tagFilterChanged() {
 }
 /** Recomputes the tags with the AI's logic reasons of the current risk result. */
 export function refreshTags() {
-  if (!state.m) return
-  for (const file of state.m.files) file.tagsEff = tagView.effectiveTags(file, state.riskMap.get(file.path))
+  if (!state.model) return
+  for (const file of state.model.files) file.tagsEff = tagView.effectiveTags(file, state.riskMap.get(file.path))
   renderTagFilters()
 }
 export function renderLists() {
-  if (!state.m) return
-  getElement('#order').innerHTML = viewLogic.orderHtml(state.m, state.filt)
-  getElement('#symList').innerHTML = viewLogic.symbolListHtml(state.m, state.filt)
+  if (!state.model) return
+  getElement('#order').innerHTML = viewLogic.orderHtml(state.model, state.filters)
+  getElement('#symList').innerHTML = viewLogic.symbolListHtml(state.model, state.filters)
   markListSelection(false)
 }
 /** The selected file in every list: highlighted, aria-selected / aria-current, and scrolled into view. */
@@ -173,13 +173,13 @@ export function wireLists() {
   })
   for (const filterName of /** @type {const} */ (['hideTests', 'hideStories', 'hideI18n', 'showExt', 'showSyms'])) {
     getElement('#' + filterName).onchange = (event) => {
-      state.filt[filterName] = /** @type {HTMLInputElement} */ (event.target).checked
+      state.filters[filterName] = /** @type {HTMLInputElement} */ (event.target).checked
       renderLists()
       render()
     }
   }
   getElement('#q').oninput = (event) => {
-    state.filt.q = /** @type {HTMLInputElement} */ (event.target).value.trim().toLowerCase()
+    state.filters.query = /** @type {HTMLInputElement} */ (event.target).value.trim().toLowerCase()
     renderLists()
     render()
   }

@@ -17,7 +17,7 @@ function submitMr() {
     showError({ code: 'bad_mr', message: `Type a${provider() === 'github' ? ' PR' : 'n MR'} number, such as 42.` })
     return
   }
-  state.mr = requestNumber
+  state.requestNumber = requestNumber
   void rememberSource()
   void load()
 }
@@ -31,7 +31,7 @@ export function wireSourceControls() {
     headerHeight()
     if (state.mode === 'mr') {
       ;/** @type {HTMLInputElement} */ (getElement('#mrNum')).focus()
-      if (!state.mr) return
+      if (!state.requestNumber) return
     }
     void rememberSource()
     void load()

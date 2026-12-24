@@ -11,18 +11,18 @@ import { cmHtml, drawDetail, focusComposer, openFile, threadVisible, threadsHtml
 import { confirmModal } from './modal.js'
 
 // ---------- review: drafts and threads from GitLab or GitHub ----------
-const mrRef = () => ({ workspaceId: state.load?.workspace?.id ?? state.workspaceId, mr: state.m?.data.mr?.iid })
+const mrRef = () => ({ workspaceId: state.load?.workspace?.id ?? state.workspaceId, mr: state.model?.data.mr?.iid })
 export async function loadReview() {
-  if (!state.m?.data.mr) {
+  if (!state.model?.data.mr) {
     state.review = null
-    state.counts = new Map()
+    state.threadCounts = new Map()
     renderReview()
     return
   }
-  const key = state.key
+  const key = state.modelKey
   try {
     const answer = await host.orca.plugin.request('mr.review.state', mrRef(), { timeoutMs: 60000 })
-    if (key !== state.key) return
+    if (key !== state.modelKey) return
     if (!answer?.ok) throw Object.assign(new Error(answer?.error?.message ?? 'no answer'), { code: answer?.error?.code })
     state.review = {
       drafts: answer.drafts,
@@ -33,10 +33,10 @@ export async function loadReview() {
     }
     state.reviewError = null
   } catch (error) {
-    if (key !== state.key) return
+    if (key !== state.modelKey) return
     state.reviewError = String(/** @type {Error} */ (error).message ?? error)
   }
-  state.counts = state.review ? reviewView.threadCounts(state.m.files, state.review.discussions) : new Map()
+  state.threadCounts = state.review ? reviewView.threadCounts(state.model.files, state.review.discussions) : new Map()
   renderReview()
   render()
   drawDetail()
@@ -57,7 +57,7 @@ function draftWhere(/** @type {any} */ draft) {
 export function renderReview() {
   const review = state.review
   const draftCount = review?.drafts.length ?? 0
-  const has = !!state.m?.data.mr
+  const has = !!state.model?.data.mr
   getElement('#draftCount').textContent = !has
     ? 'Comments need a merge or pull request.'
     : state.reviewError
@@ -87,25 +87,25 @@ export function renderReview() {
     getElement('#draftList').innerHTML = '<p class="hint">Loading…</p>'
     return
   }
-  const byPath = new Map((state.m?.files ?? []).map((/** @type {any} */ file) => [file.path, file]))
+  const byPath = new Map((state.model?.files ?? []).map((/** @type {any} */ file) => [file.path, file]))
   getElement('#draftList').innerHTML =
     (review.draftsError ? `<div class="note err-note">${viewLogic.escapeHtml(review.draftsError)}</div>` : '') +
     (draftCount
       ? review.drafts
           .map((draft) => {
             const file = draft.position ? (byPath.get(draft.position.new_path) ?? byPath.get(draft.position.old_path)) : null
-            return `<div class="draft-row"><div class="hint">${file ? `<a data-goto-file="${viewLogic.escapeHtml(file.id)}">${viewLogic.escapeHtml(draftWhere(draft))}</a>` : viewLogic.escapeHtml(draftWhere(draft))}</div>${state.cm?.draftId === draft.id && state.cm.place === 'tab' ? cmHtml('tab') : reviewView.draftHtml(draft)}</div>`
+            return `<div class="draft-row"><div class="hint">${file ? `<a data-goto-file="${viewLogic.escapeHtml(file.id)}">${viewLogic.escapeHtml(draftWhere(draft))}</a>` : viewLogic.escapeHtml(draftWhere(draft))}</div>${state.composer?.draftId === draft.id && state.composer.place === 'tab' ? cmHtml('tab') : reviewView.draftHtml(draft)}</div>`
           })
           .join('')
       : '<p class="hint">No drafts. Click a line number in a file diff to start one.</p>')
   getElement('#generalBox').innerHTML =
-    state.cm?.kind === 'general'
+    state.composer?.kind === 'general'
       ? cmHtml('tab')
       : `<button id="generalBtn" ${has ? '' : 'disabled'}>${provider() === 'github' ? 'Write a general comment (review summary)…' : `Write a comment on the ${requestWords().short}…`}</button>`
   const generalButton = document.getElementById('generalBtn')
   if (generalButton)
     generalButton.onclick = () => {
-      state.cm = { kind: 'general', place: 'tab', label: `General comment on the ${requestWords().short}`, text: '' }
+      state.composer = { kind: 'general', place: 'tab', label: `General comment on the ${requestWords().short}`, text: '' }
       renderReview()
       focusComposer()
     }
@@ -150,7 +150,13 @@ export function renderReview() {
 export function wireThreads(/** @type {Element} */ root, /** @type {string} */ place, /** @type {any} */ file) {
   root.querySelectorAll('[data-reply]').forEach((button) => {
     ;/** @type {HTMLElement} */ (button).onclick = () => {
-      state.cm = { kind: 'reply', place, discussionId: /** @type {HTMLElement} */ (button).dataset.reply, label: 'Reply (draft)', text: '' }
+      state.composer = {
+        kind: 'reply',
+        place,
+        discussionId: /** @type {HTMLElement} */ (button).dataset.reply,
+        label: 'Reply (draft)',
+        text: ''
+      }
       redrawComments()
       focusComposer()
     }
@@ -167,7 +173,7 @@ export function wireThreads(/** @type {Element} */ root, /** @type {string} */ p
       const id = Number(/** @type {HTMLElement} */ (button).dataset.editDraft)
       const draft = state.review?.drafts.find((candidate) => candidate.id === id)
       if (!draft) return
-      state.cm = {
+      state.composer = {
         kind: 'edit',
         place,
         draftId: id,
@@ -177,8 +183,8 @@ export function wireThreads(/** @type {Element} */ root, /** @type {string} */ p
         text: draft.note
       }
       if (draft.position && place === 'drawer' && file) {
-        const at = reviewView.placeOnFile(file, [], [draft], state.m?.data.refs.head ?? '')
-        if (!at.at.size) state.cm.place = 'tab' // a file-level draft: edit it in the Review tab
+        const at = reviewView.placeOnFile(file, [], [draft], state.model?.data.refs.head ?? '')
+        if (!at.at.size) state.composer.place = 'tab' // a file-level draft: edit it in the Review tab
       }
       redrawComments()
       focusComposer()
@@ -200,11 +206,11 @@ function redrawComments() {
 }
 export function wireComposer(/** @type {Element} */ root) {
   const box = root.querySelector('[data-composer]')
-  if (!box || !state.cm) return
+  if (!box || !state.composer) return
   const textarea = /** @type {HTMLTextAreaElement} */ (box.querySelector('[data-cm-text]'))
   const preview = /** @type {HTMLElement} */ (box.querySelector('[data-cm-preview]'))
   textarea.oninput = () => {
-    if (state.cm) state.cm.text = textarea.value
+    if (state.composer) state.composer.text = textarea.value
   }
   textarea.onkeydown = (event) => {
     if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') /** @type {HTMLElement} */ (box.querySelector('[data-cm-save]')).click()
@@ -219,15 +225,15 @@ export function wireComposer(/** @type {Element} */ root) {
     }
   })
   ;/** @type {HTMLElement} */ (box.querySelector('[data-cm-cancel]')).onclick = () => {
-    state.cm = null
-    state.lineSel = null
+    state.composer = null
+    state.lineSelection = null
     redrawComments()
   }
   ;/** @type {HTMLElement} */ (box.querySelector('[data-cm-save]')).onclick = () =>
     void saveComment(/** @type {HTMLInputElement|null} */ (box.querySelector('[data-cm-resolve]'))?.checked ?? false)
 }
 async function saveComment(/** @type {boolean} */ resolve) {
-  const composer = state.cm
+  const composer = state.composer
   if (!composer || composer.busy) return
   if (!composer.text?.trim()) {
     composer.error = 'Write a comment first.'
@@ -238,7 +244,7 @@ async function saveComment(/** @type {boolean} */ resolve) {
   composer.error = ''
   redrawComments()
   /** @type {any} */
-  const input = { ...mrRef(), key: state.key, note: composer.text, kind: composer.kind === 'edit' ? 'general' : composer.kind }
+  const input = { ...mrRef(), key: state.modelKey, note: composer.text, kind: composer.kind === 'edit' ? 'general' : composer.kind }
   if (composer.draftId) input.draftId = composer.draftId
   if (composer.kind === 'line') Object.assign(input, { fileId: composer.fileId, start: composer.a, end: composer.b })
   if (composer.kind === 'file') input.fileId = composer.fileId
@@ -251,8 +257,8 @@ async function saveComment(/** @type {boolean} */ resolve) {
       redrawComments()
       return
     }
-    state.cm = null
-    state.lineSel = null
+    state.composer = null
+    state.lineSelection = null
     reviewMsg(
       answer.warning ? `Draft saved. ${answer.warning}` : 'Draft saved (only you see it until you submit the review).',
       answer.warning ? '' : 'ok'
@@ -299,14 +305,14 @@ async function resolveThread(/** @type {string} */ id, /** @type {boolean} */ re
   await loadReview()
 }
 async function submitReview() {
-  if (!state.m?.data.mr) return
+  if (!state.model?.data.mr) return
   const pre = await host.orca.plugin
-    .request('mr.review.preview', { ...mrRef(), key: state.key }, { timeoutMs: 60000 })
+    .request('mr.review.preview', { ...mrRef(), key: state.modelKey }, { timeoutMs: 60000 })
     .catch((/** @type {any} */ error) => ({ ok: false, error: { message: error.message } }))
   if (!pre?.ok) return reviewMsg(`Could not read your drafts: ${pre?.error?.message}`, 'err')
   if (!pre.items.length) return reviewMsg('No drafts to publish.')
   const words = requestWords()
-  const html = `<b>Publish ${pre.items.length} comment${pre.items.length > 1 ? 's' : ''} on ${words.short} ${viewLogic.requestRef(provider(), state.m.data.mr.iid)}?</b><p class="hint">Everyone on the ${words.short} will see ${pre.items.length > 1 ? 'them' : 'it'} and get notified. This is exactly what will be posted:</p>${pre.warnings.map((/** @type {string} */ warning) => `<div class="note">${viewLogic.escapeHtml(warning)}</div>`).join('')}<ol class="publish-list">${pre.items
+  const html = `<b>Publish ${pre.items.length} comment${pre.items.length > 1 ? 's' : ''} on ${words.short} ${viewLogic.requestRef(provider(), state.model.data.mr.iid)}?</b><p class="hint">Everyone on the ${words.short} will see ${pre.items.length > 1 ? 'them' : 'it'} and get notified. This is exactly what will be posted:</p>${pre.warnings.map((/** @type {string} */ warning) => `<div class="note">${viewLogic.escapeHtml(warning)}</div>`).join('')}<ol class="publish-list">${pre.items
     .map(
       (/** @type {any} */ i) =>
         `<li><div class="hint">${viewLogic.escapeHtml(i.where)}${i.outdated ? ' · <b>outdated position</b>' : ''}${i.resolve ? ' · resolves the thread' : ''}</div><div class="md quote">${reviewView.markdownHtml(i.note)}</div></li>`
@@ -319,7 +325,7 @@ async function submitReview() {
   const answer = await host.orca.plugin
     .request(
       'mr.review.publish',
-      { ...mrRef(), key: state.key, ids: pre.items.map((/** @type {any} */ i) => i.id), event },
+      { ...mrRef(), key: state.modelKey, ids: pre.items.map((/** @type {any} */ i) => i.id), event },
       { timeoutMs: 120000 }
     )
     .catch((/** @type {any} */ error) => ({ ok: false, error: { message: error.message } }))
