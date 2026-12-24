@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "spyhop",
   "name": "Spyhop",
-  "version": "0.9.0-alpha.1",
+  "version": "1.0.0",
   "description": "Rise above the diff: a zoomable map of a GitLab merge request or GitHub pull request in one of your Orca Git workspaces, with layers, symbols, imports, change-kind tags and side-by-side diffs, and (alpha) a Flow graph of the changed functions' call chains. Write review comments as drafts (GitLab draft notes, a GitHub pending review) with your own glab or gh login, ask a local Claude Code for a risk analysis when you choose to, and open the review in an editor tab or a browser window on 127.0.0.1.",
   "author": {
     "name": "flock-community",
