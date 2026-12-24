@@ -15,6 +15,8 @@ the change as a map, and then takes you down to the line that matters.
 ▶ [Watch the full demo](docs/demo/spyhop-demo.mp4) (1.5 minutes, no sound: the map, review
 order, change kinds, risk findings, a draft review, resizing and dark mode).
 
+Watch the demo on the project page: https://flock-community.github.io/orca-spyhop/
+
 ## Contents
 
 - [What it does](#what-it-does)
