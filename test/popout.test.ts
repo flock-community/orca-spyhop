@@ -89,7 +89,7 @@ test('pop-out server: 127.0.0.1 only, token on every URL, Host and Origin checke
     assert.ok(!/https?:\/\//.test(shim.body.replace(/window\.orca/g, '')), 'the shim only calls relative URLs')
     // missing / wrong token, foreign Host (DNS rebinding), foreign Origin
     assert.equal((await request(port, '/src/panel.html')).status, 403)
-    assert.equal((await request(port, `/${token.slice(0, -1)}x/src/panel.html`)).status, 403)
+    assert.equal((await request(port, `/${token.slice(0, -1)}${token.endsWith('x') ? 'y' : 'x'}/src/panel.html`)).status, 403)
     assert.equal((await request(port, `/x${token}/src/panel.html`)).status, 403)
     assert.equal((await request(port, `/${token}/src/panel.html`, { host: `localhost:${port}` })).status, 421)
     assert.equal((await request(port, `/${token}/src/panel.html`, { host: 'evil.example' })).status, 421)
