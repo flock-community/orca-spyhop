@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spyhop</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="./view/panel.css" />
+</head>
+<body>
+<div id="app" class="side-closed">
+  <header id="top">
+    <div class="row ws-top">
+      <button id="wsBtn" class="ws-btn" aria-haspopup="listbox" aria-expanded="false" title="Pick the workspace to review"><span id="wsLabel">Finding workspaces…</span> <span class="caret">▾</span></button>
+      <button id="pinBtn" class="icon" aria-pressed="false" title="Following the focused workspace (Git workspaces only). Click to pin this one.">📌</button>
+    </div>
+    <div id="wsMenu" class="ws-menu" hidden>
+      <input type="search" id="wsQ" placeholder="Search workspace, branch, project or !MR…" aria-label="Search workspaces" />
+      <div id="wsList" role="listbox"></div>
+      <div class="ws-foot hint"><span id="wsFoot"></span> <a id="wsRefresh">Refresh list</a></div>
+    </div>
+    <div class="row title-row">
+      <h1 id="title">Spyhop</h1>
+      <span class="grow"></span>
+      <button id="tabBtn" class="small" hidden title="Open this review in an Orca editor tab (full width)">▭ Tab</button>
+      <button id="popBtn" class="small" title="Open this review in a browser window (served by the plugin on 127.0.0.1)">⧉ Pop out</button>
+      <button id="themeBtn" class="icon" title="Theme: follow Orca">◐</button>
+    </div>
+    <div class="row source-row">
+      <select id="mode" title="What to review">
+        <option value="auto">Branch's open MR</option>
+        <option value="mr">MR number</option>
+        <option value="branch">Branch vs origin/master</option>
+      </select>
+      <input id="mrNum" type="text" inputmode="numeric" placeholder="MR #" size="7" title="MR number (iid), such as 42" />
+      <button id="loadBtn" title="Load this MR">Load</button>
+      <button id="refreshBtn" class="icon" title="Refresh (Alt-click: rebuild, ignoring the cache)">⟳</button>
+    </div>
+    <div class="row meta-row" id="where"></div>
+    <div class="row meta-row" id="totals"></div>
+    <div id="notes"></div>
+    <div id="popMsg" class="note" hidden></div>
+  </header>
+  <aside id="side">
+    <div class="side-head">
+      <div class="tabs" role="tablist">
+        <button class="tab sel" data-tab="order" role="tab">Review order</button>
+        <button class="tab" data-tab="symbols" role="tab">Symbols</button>
+        <button class="tab" data-tab="review" role="tab" id="reviewTab">Review</button>
+        <button class="tab" data-tab="risks" role="tab" id="risksTab">Risks</button>
+        <button class="tab" data-tab="filters" role="tab">Filters &amp; stats</button>
+      </div>
+      <input type="search" id="q" placeholder="Search file or symbol…" />
+    </div>
+    <div class="tabpage" data-page="order">
+      <div class="hint" id="orderHint">models → store / services → UI → lazy / routes / guards → templates &amp; styles → translations → content serialization → tests. Within a step, dependencies first.</div>
+      <div id="order"></div>
+    </div>
+    <div class="tabpage" data-page="symbols" hidden><div id="symList"></div></div>
+    <div class="tabpage" data-page="review" hidden>
+      <div class="review-bar">
+        <button id="submitReview" class="primary" disabled title="Publish all your draft comments on GitLab (asks first)">Submit review</button>
+        <span id="draftCount" class="hint"></span>
+        <span class="grow"></span>
+        <button id="reviewRefresh" class="icon" title="Reload drafts and threads from GitLab">⟳</button>
+      </div>
+      <div class="hint">Comments are saved as GitLab <b>draft notes</b>: only you see them until you submit the review. Click a line number in a diff to comment on it (Shift-click: a range).</div>
+      <div id="reviewMsg"></div>
+      <h2>Your drafts</h2>
+      <div id="draftList"></div>
+      <h2>General comment</h2>
+      <div id="generalBox"><button id="generalBtn">Write a comment on the MR…</button></div>
+      <h2>Threads</h2>
+      <label class="chk"><input type="checkbox" id="showResolved" /> Show resolved threads</label>
+      <div id="threadList"></div>
+    </div>
+    <div class="tabpage" data-page="risks" hidden>
+      <div class="risk-bar">
+        <button id="riskRun" class="primary" title="Ask Claude (Anthropic) for a risk analysis of this MR's diff">Analyse risks</button>
+        <button id="riskCancel" hidden>Cancel</button>
+        <span class="grow"></span>
+      </div>
+      <div class="hint risk-notice">Only when you click: the MR title, description and diff (with columns, changed symbols and imports) are sent to <b>Claude (Anthropic)</b> through your local Claude Code login (<code>claude -p</code>, no tools). Model and limits: Settings → Spyhop.</div>
+      <div id="riskStatus"></div>
+      <label class="chk"><input type="checkbox" id="onlyRisk" /> Map: only high / medium risk files</label>
+      <div id="riskSummary"></div>
+      <div id="riskList"></div>
+    </div>
+    <div class="tabpage" data-page="filters" hidden>
+      <h2>Filters</h2>
+      <div id="statusFilters"></div>
+      <h2>Change kinds</h2>
+      <div id="tagFilters"></div>
+      <label class="chk"><input type="checkbox" id="hideTests" /> Hide tests / spec</label>
+      <label class="chk"><input type="checkbox" id="hideStories" /> Hide Storybook stories</label>
+      <label class="chk"><input type="checkbox" id="hideI18n" /> Hide translations / serialization</label>
+      <label class="chk"><input type="checkbox" id="showExt" checked /> Show unchanged imported files</label>
+      <label class="chk"><input type="checkbox" id="showSyms" checked /> Show changed symbols in nodes</label>
+      <h2>Columns and the rules that placed files</h2>
+      <div id="layoutRules"></div>
+      <h2>Per category</h2>
+      <div id="stats"></div>
+      <h2>Not classified</h2>
+      <div id="unclassified" class="hint"></div>
+      <h2>Imports not resolved</h2>
+      <div id="unresolved" class="hint"></div>
+    </div>
+  </aside>
+  <div id="sideHandle" class="resize-h" role="separator" aria-orientation="vertical" aria-label="Resize the lists (arrow keys; double-click or Enter: default width)" aria-controls="side" tabindex="0"></div>
+  <main id="main">
+    <div class="toolbar">
+      <button id="sideBtn" title="Show or hide the file and symbol lists">☰ Lists</button>
+      <button id="zin" class="icon" title="Zoom in">＋</button><button id="zout" class="icon" title="Zoom out">－</button><button id="fit" title="Fit to screen">Fit</button>
+      <button id="expandAll" title="Expand all groups">Expand</button><button id="collapseAll" title="Collapse all groups">Collapse</button>
+      <span class="tb-gap"></span>
+      <button id="reviewBtn" title="Your draft comments and the MR's threads">💬 Review</button>
+      <button id="riskBtn" title="AI risk analysis (sends the diff to Claude, only when you ask)">⚠ Risks</button>
+    </div>
+    <svg id="graph" xmlns="http://www.w3.org/2000/svg" aria-label="Map of changed files">
+      <defs>
+        <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge)" /></marker>
+        <marker id="arrHi" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--edge-hi)" /></marker>
+      </defs>
+      <g id="vp"><g id="gBoxes"></g><g id="gEdges"></g><g id="gNodes"></g></g>
+    </svg>
+    <div class="legend" id="legend"></div>
+    <div id="state" class="state"></div>
+    <div id="panel" aria-hidden="true">
+      <div id="panelHandle" class="resize-h" role="separator" aria-orientation="vertical" aria-label="Resize the diff panel (arrow keys; double-click or Enter: default width)" aria-controls="panel" tabindex="0"></div>
+      <div class="ph">
+        <div class="t" id="pTitle"></div>
+        <div class="pa">
+          <span class="seg" role="group" aria-label="Diff view"><button id="vUnified" class="small" aria-pressed="true" title="Unified diff">Unified</button><button id="vSplit" class="small" aria-pressed="false" title="Side by side: old left, new right">Split</button></span>
+          <button id="pWide" class="small" aria-pressed="false" title="Widen the diff panel to the full width">⤢</button>
+          <button id="pComment" class="small" title="Comment on the whole file (a draft until you submit the review)">💬 File</button>
+          <button id="pOpen" title="Open this file in Orca's editor">Open in editor</button>
+          <button id="pClose" title="Close (Esc)">✕</button>
+        </div>
+      </div>
+      <div class="psel hint" id="pSel"></div>
+      <div class="pmsg hint" id="pMsg" role="status"></div>
+      <div class="pb" id="pBody"></div>
+    </div>
+  </main>
+  <div id="modal" class="modal" hidden><div class="modal-box" role="dialog" aria-modal="true"><div id="modalBody"></div><div class="modal-actions"><span class="grow"></span><button id="modalCancel">Cancel</button><button id="modalOk" class="primary">OK</button></div></div></div>
+</div>
+<script type="module" src="./view/main.js"></script>
+</body>
+</html>

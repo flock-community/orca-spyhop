@@ -1,0 +1,115 @@
+// Keeping the clone current, fetch-only: before a load the MR's source and target branches (or the
+// branch-mode base) are fetched into remote-tracking refs. Never the working tree, the checked-out
+// branch, tags or other local refs; no FETCH_HEAD. The one write to the checkout, "Update checkout"
+// (git merge --ff-only), is a separate, explicit action with its own checks.
+import type { Run } from './exec.ts'
+
+export type FetchResult = { ok: boolean; ms: number; refs: string[]; error?: string; skipped?: boolean }
+export const DEFAULT_FETCH_TIMEOUT_MS = 60_000
+
+const git = (run: Run, root: string, args: string[], timeoutMs?: number) => run('git', args, root, timeoutMs ? { timeoutMs } : undefined)
+const tryGit = (run: Run, root: string, ...args: string[]) => {
+  try {
+    return git(run, root, args).trim()
+  } catch {
+    return null
+  }
+}
+export const hasCommit = (run: Run, root: string, sha: string) => tryGit(run, root, 'cat-file', '-e', `${sha}^{commit}`) !== null
+
+/** A safe branch name for a refspec (no option injection, no refspec syntax). */
+const okRef = (b: string) => /^[\w./-]+$/.test(b) && !b.startsWith('-') && !b.includes('..') && !b.endsWith('.lock')
+const shortErr = (e: unknown) => {
+  const err = e as { stderr?: string; message?: string; timeout?: boolean }
+  const text = String(err.stderr || err.message || e)
+  const line = text.split('\n').map((l) => l.trim()).filter(Boolean).find((l) => /fatal|error|denied|could not|timed out|unable/i.test(l)) ?? text.split('\n')[0]
+  return line.replace(/^fatal:\s*/, '').slice(0, 200)
+}
+
+/**
+ * Fetches into remote-tracking refs only: `+refs/heads/<b>:refs/remotes/<remote>/<b>` per branch,
+ * and for a fork MR `+refs/merge-requests/<iid>/head:refs/remotes/<remote>/merge-requests/<iid>`.
+ */
+export function fetchRefs(run: Run, root: string, remote: string, spec: { branches?: string[]; mrIid?: number | null }, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS): FetchResult {
+  const t0 = Date.now()
+  const refspecs: string[] = []
+  for (const b of new Set(spec.branches ?? [])) if (b && okRef(b)) refspecs.push(`+refs/heads/${b}:refs/remotes/${remote}/${b}`)
+  if (spec.mrIid && Number.isInteger(spec.mrIid)) refspecs.push(`+refs/merge-requests/${spec.mrIid}/head:refs/remotes/${remote}/merge-requests/${spec.mrIid}`)
+  if (!refspecs.length || !okRef(remote)) return { ok: true, ms: 0, refs: [], skipped: true }
+  try {
+    git(run, root, ['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--quiet', remote, ...refspecs], timeoutMs)
+    return { ok: true, ms: Date.now() - t0, refs: refspecs.map((r) => r.split(':')[1]) }
+  } catch (e) {
+    return { ok: false, ms: Date.now() - t0, refs: [], error: shortErr(e) }
+  }
+}
+
+/** The MR's branches (target project) or its merge-request ref (fork or deleted source branch). */
+export function fetchForMr(run: Run, root: string, remote: string, mr: { iid: number; source_branch: string; target_branch: string; source_project_id?: number; target_project_id?: number; project_id?: number }, shas: string[], timeoutMs?: number): FetchResult {
+  const fork = mr.source_project_id != null && mr.source_project_id !== (mr.target_project_id ?? mr.project_id)
+  const r = fetchRefs(run, root, remote, fork ? { branches: [mr.target_branch], mrIid: mr.iid } : { branches: [mr.source_branch, mr.target_branch] }, timeoutMs)
+  // still missing (source branch deleted, force-pushed away): GitLab keeps refs/merge-requests/<iid>/head
+  if (r.ok && !fork && shas.some((s) => !hasCommit(run, root, s))) {
+    const r2 = fetchRefs(run, root, remote, { mrIid: mr.iid }, timeoutMs)
+    return { ok: r2.ok, ms: r.ms + r2.ms, refs: [...r.refs, ...r2.refs], ...(r2.error ? { error: r2.error } : {}) }
+  }
+  return r
+}
+
+/** Branch mode: `origin/master` → fetch master from origin. Other refs are left alone. */
+export function fetchBaseRef(run: Run, root: string, remotes: string[], baseRef: string, timeoutMs?: number): FetchResult {
+  const slash = baseRef.indexOf('/')
+  const remote = slash > 0 ? baseRef.slice(0, slash) : null
+  if (!remote || !remotes.includes(remote)) return { ok: true, ms: 0, refs: [], skipped: true }
+  return fetchRefs(run, root, remote, { branches: [baseRef.slice(slash + 1)] }, timeoutMs)
+}
+
+// ---------- the checkout compared with the MR head ----------
+export type CheckoutState = {
+  /** Commits of the MR head that the checkout lacks / local commits the MR lacks. */
+  behind: number
+  ahead: number
+  clean: boolean
+  upstream: string | null
+  canUpdate: boolean
+  /** Why "Update checkout" is not offered, in plain words. */
+  why: string | null
+}
+
+export function checkoutState(run: Run, root: string, branch: string | null, head: string, remoteBranch: string | null): CheckoutState | null {
+  if (!branch) return null
+  const behind = Number(tryGit(run, root, 'rev-list', '--count', `HEAD..${head}`) ?? 'NaN')
+  const ahead = Number(tryGit(run, root, 'rev-list', '--count', `${head}..HEAD`) ?? 'NaN')
+  if (!Number.isFinite(behind) || !Number.isFinite(ahead)) return null
+  // tracked files only: untracked files do not block a fast-forward unless they collide (git refuses then)
+  const clean = (tryGit(run, root, 'status', '--porcelain', '--untracked-files=no') ?? 'x') === ''
+  const upstream = tryGit(run, root, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}')
+  let why: string | null = null
+  if (!behind) why = 'up to date'
+  else if (!remoteBranch) why = 'the MR head is not on a branch of this remote (fork MR)'
+  else if (upstream !== remoteBranch) why = `the branch ${branch} tracks ${upstream ?? 'nothing'}, not ${remoteBranch}`
+  else if (ahead) why = `the checkout has ${ahead} commit${ahead > 1 ? 's' : ''} the MR does not (no fast-forward possible)`
+  else if (!clean) why = 'the checkout has uncommitted changes'
+  return { behind, ahead, clean, upstream, canUpdate: !why, why }
+}
+
+/** "Update checkout": a fast-forward to the MR head, only when every check still holds. */
+export function updateCheckout(run: Run, root: string, branch: string | null, head: string, remoteBranch: string | null): { ok: boolean; message: string } {
+  const st = checkoutState(run, root, branch, head, remoteBranch)
+  if (!st) return { ok: false, message: 'The checkout is not on a branch.' }
+  if (!st.canUpdate) return { ok: false, message: st.behind ? `Not updated: ${st.why}.` : 'The checkout is already at the MR head.' }
+  try {
+    git(run, root, ['merge', '--ff-only', '--no-edit', head])
+    return { ok: true, message: `Fast-forwarded ${branch} by ${st.behind} commit${st.behind > 1 ? 's' : ''} to ${head.slice(0, 8)}.` }
+  } catch (e) {
+    return { ok: false, message: `git merge --ff-only failed: ${shortErr(e)}` }
+  }
+}
+
+/** The file in the working tree differs from its version at `rev` (or is missing there). */
+export function differsFromRev(run: Run, root: string, rev: string, rel: string): boolean | null {
+  const atRev = tryGit(run, root, 'rev-parse', `${rev}:${rel}`)
+  const work = tryGit(run, root, 'hash-object', '--', rel)
+  if (!atRev && !work) return null
+  return atRev !== work
+}

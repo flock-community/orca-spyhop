@@ -1,0 +1,6 @@
+node_modules/
+.orca/
+.cache/
+shots/
+*.log
+.DS_Store
