@@ -28,6 +28,7 @@ Watch the demo on the project page: https://flock-community.github.io/orca-spyho
 - [Access it asks for, and why](#access-it-asks-for-and-why)
 - [Privacy](#privacy)
 - [Settings](#settings)
+- [Flow (alpha)](#flow-alpha)
 - [How it works](#how-it-works)
 - [GitLab and GitHub: what differs](#gitlab-and-github-what-differs)
 - [Development](#development)
@@ -71,6 +72,9 @@ Watch the demo on the project page: https://flock-community.github.io/orca-spyho
   are new commits or your checkout is behind.
 - **Editor tab and pop-out.** Open the review in an Orca editor tab, or pop it out into a browser
   window on your own machine for a big screen.
+- **Flow (alpha).** A call graph next to the map: the changed functions and the call paths from
+  entry points to them and from them down to external packages, across handlers, services and
+  repositories. See [Flow (alpha)](#flow-alpha).
 
 ## Screenshots
 
@@ -83,6 +87,9 @@ and a mocked risk analysis; the GitHub version of the panel looks the same, with
 | Change-kind tags in the split diff | ![tags, light](docs/screenshots/tags-split-light.png) | ![tags, dark](docs/screenshots/tags-split-dark.png) |
 | Risk findings in the split diff (mocked result) | ![risks, light](docs/screenshots/risk-light.png) | ![risks, dark](docs/screenshots/risk-dark.png) |
 | Comment composer | ![composer, light](docs/screenshots/composer-light.png) | ![composer, dark](docs/screenshots/composer-dark.png) |
+| Flow (alpha): the diff chain | ![flow diff chain, light](docs/screenshots/flow-chain-light.png) | ![flow diff chain, dark](docs/screenshots/flow-chain-dark.png) |
+| Flow (alpha): a selected function | ![flow selection, light](docs/screenshots/flow-selected-light.png) | ![flow selection, dark](docs/screenshots/flow-selected-dark.png) |
+| Flow (alpha): the whole app | ![flow whole app, light](docs/screenshots/flow-all-light.png) | ![flow whole app, dark](docs/screenshots/flow-all-dark.png) |
 
 ## Requirements
 
@@ -100,7 +107,9 @@ and a mocked risk analysis; the GitHub version of the panel looks the same, with
   gitlab.com and other hosts are GitLab; map anything else in *Code hosts* (below).
 - **TypeScript** for symbols and imports: the workspace's own `node_modules/typescript`, else the
   repository's main checkout or another worktree of it, else a global install (`npm i -g
-  typescript`). Without one you get a files-only map (files, +/−, diffs).
+  typescript`). Without one you get a files-only map (files, +/−, diffs). It must be TypeScript 5
+  or 6: TypeScript 7 (the native compiler) has no JavaScript compiler API, so a workspace or global
+  install of 7 is skipped. The Flow tab needs it too.
 - **Optional: [Claude Code](https://claude.com/claude-code)** (`claude` on PATH, signed in) for
   the risk analysis. Everything else works without it.
 
@@ -182,6 +191,9 @@ Settings → Spyhop:
 | Map layout (`layout`) | `auto` | `frontend`, `backend` or `auto`: a project mapped in the layout rules, else what the changed files look like. |
 | Layout rules (`layoutRules`) | empty | JSON to tune columns, rules, project mappings and tags (below). |
 | Show barrel files (`showBarrels`) | off | Draw imports through an `index.ts` to the barrel instead of the declaring file. |
+| Enable Flow (alpha) (`flowEnabled`) | on | Shows the Flow tab. Off hides it and builds nothing. |
+| Flow scope (`flowScope`) | empty | Folders or globs for the Flow graph, one per line; `!` leaves files out. Empty: the projects / libs the changes touch plus what they import. |
+| Flow time limit, size limit, collapse above | 180 s, 6000 files, 250 functions | A longer build is stopped; a bigger scope is not built; above the function count the graph starts collapsed to file boxes. |
 | Code hosts (`providerHosts`) | empty | Which hosts are GitHub or GitLab, one per line: `git.example.com=github`, `code.example.com=gitlab`. Needed only for a host the rules above get wrong. |
 | Branch comparison base (`baseRef`) | `origin/master`, then `origin/main` | Base for a branch without an open MR / PR. |
 | Fetch time limit (`fetchTimeoutSec`) | 60 | Seconds before a fetch is stopped and the load uses what the clone has. |
@@ -219,6 +231,68 @@ name / folder) and `content` (file text). For example, with made-up projects:
 The `tags` entry turns tags off, adds file-level tag rules, and marks extra paths whose exported
 symbols are an API contract. Filters & stats in the panel lists which rule placed how many files,
 and the file drawer names the rule for each file.
+
+A `flow` entry tunes the Flow tab: `transparent` adds rules for code drawn transparent (a regex on
+the file `path`, on the function name `fn` as `Class.method`, or on an external package `pkg`),
+`disable` turns built-in ones off (`logging`, `middleware`, `metrics`, `di`, `infra`), and
+`layers` adds column rules (the same shape as `prependRules`, columns `api`, `services`,
+`repository`, `other`):
+
+```json
+{
+  "flow": {
+    "transparent": [{ "id": "mappers", "path": "/mappers/", "why": "mapping code" }],
+    "disable": ["di"],
+    "layers": [{ "column": "repository", "dir": "^gateways$", "why": "gateways call other systems" }]
+  }
+}
+```
+
+## Flow (alpha)
+
+> **Alpha.** Call resolution is incomplete and the layout can be slow on large apps. Feedback
+> welcome: open an issue. Turn it off with Settings → Spyhop → *Enable Flow (alpha)*.
+
+![Flow tab: a changed service method selected, its callers and callees lit, the side panel with its diff](docs/screenshots/flow-selected-light.png)
+
+The **Flow** tab next to the map shows functions instead of files: one box per file (methods
+under their class), file boxes grouped per project or folder, columns by layer from the layout
+rules (API → Services → Repository → Other → External), and the calls between them. Arrows are
+styled by how a call was resolved: **direct**, **via DI** (an injected constructor parameter or
+property, or a class handed to a container or handler factory), **via interface** (the
+implementing class, or the class a DI token is registered with), **callback** (a function passed as
+an argument) and **external** (a package outside the repository, also when it is not installed).
+
+- **Diff chain** (the default): the changed, added and deleted functions of the merge or pull
+  request, every call path from an entry point down to them and from them down to externals; the
+  rest is hidden, or faded with *fade instead of hide*. *Depth* limits how many calls up and down
+  it follows; *Whole app* shows the whole scope.
+- **Common infrastructure is transparent** by default (logging, middleware, metrics and tracing,
+  DI container setup, CDK / infrastructure code and their packages), and the diff chain does not
+  walk through it, so the chain stays readable. The rules sit in the same `layoutRules` JSON as the
+  layout and tags (above); the list under the side panel turns each rule off or on.
+- **Click** a function: its callers and callees light up (with Depth), and the side panel shows its
+  signature, `file:line`, callers and callees with the kind of each call, and its diff, with
+  **Open in editor** at the line and, on a changed function, **Make comment** (a draft on its
+  changed lines in the comment flow of the map). **Isolate chain** lays out just one function's
+  neighbourhood. Right-click to hide or make transparent a function, file, folder or project (a
+  restore list keeps them); double-click a file header to collapse or expand it. Search, a tests
+  and an externals toggle and edge-kind filters are in the bar.
+- **Built in the background.** The worker builds the graph with the workspace's own TypeScript in
+  a worker thread, with progress and *Cancel*, and stops at the time limit. It is cached on disk
+  per head SHA and scope, so opening the tab again is instant. Files that differ between the
+  checkout and the request's head are read from Git at the head, so the graph is the head's even
+  when the checkout is elsewhere. Above 250 functions the graph starts collapsed to file boxes.
+- **Layout** is Spyhop's own small layered layout (columns, stacked boxes ordered by their
+  connections, curved arrows), so nothing is loaded from a CDN and there is no extra dependency.
+
+Limits: calls through function-typed parameters and properties, computed calls (`x[key]()`),
+factory results, `useFactory` / `useValue` DI providers and calls on `any` are not resolved (the
+overview lists how many and why); message hops (queues, topics, events) are not followed;
+constants and schemas are not nodes, so a change that only touches them shows no changed function;
+a class handed to a factory links to its `handle` / `execute` / `run` / `process` method, a
+heuristic. On a large monorepo the first build is dominated by TypeScript's program build (tens of
+seconds when cold); narrow *Flow scope* when it is too slow.
 
 ## How it works
 
@@ -304,18 +378,22 @@ orca plugin dev load . --json     # load this folder in Orca (approve the access
   through `SPYHOP_TYPESCRIPT=<typescript package folder>`, `./node_modules`, or the global npm
   root; without one they print `SKIP`.
 - `node tools/demo-repo.mjs <dir> [--github]` creates the demo repository of the screenshots (with
-  `--github` its remote is a fictional GitHub Enterprise).
+  `--github` its remote is a fictional GitHub Enterprise): an Angular / Nx frontend and a small
+  backend (`apps/bookshelf-api`: handlers → services → repositories, a DI container, a typed and an
+  uninstalled client package) so the Flow tab has a chain to show.
 - `npm install` then `npm run demo:video` records the demo video with Playwright
   (`npx playwright install chromium` once; needs ffmpeg) into `docs/demo/`: the mp4 and a GIF
   preview. It uses the same demo repository, mocked GitLab and mocked risk result; nothing is
   published.
 - `node tools/render.mjs --demo [--github] [--theme dark] --review --select --tags --risk mock
-  [--popout] [--tab]` runs the real worker and panel outside Orca against the demo (headless
+  [--flow] [--popout] [--tab]` runs the real worker and panel outside Orca against the demo (headless
   Chromium; needs `puppeteer`, `--puppeteer <node_modules dir>` or `PUPPETEER_DIR`), drives it and
   writes screenshots to `.orca/shots/`. GitLab writes go to an in-memory fake; with `--github` the
   demo is PR #42 and every gh call goes to the mocked gh of `test/github.ts`; it fails on page
   errors or any request outside its own 127.0.0.1 server. Without `--demo` it reviews a real
-  workspace (`--workspace <dir>`), with GitLab reads through your glab.
+  workspace (`--workspace <dir>`), with GitLab reads through your glab. `--flow` opens the Flow tab
+  and takes the diff chain, a selected function (with *Make comment*) and the whole app, light and
+  dark (`--shots none` skips the map shots).
 
 ## Limits
 
@@ -329,6 +407,7 @@ orca plugin dev load . --json     # load this folder in Orca (approve the access
   hunk; binary files take no line comments.
 - The risk analysis sees only the diff and the context Spyhop sends, not the repository, so it can
   be wrong, and it uses your Claude account.
+- Flow is an alpha: see [its limits](#flow-alpha).
 - The pop-out opens in the default browser (`open` on macOS, `xdg-open` on Linux, `start` on
   Windows); only macOS is tested.
 

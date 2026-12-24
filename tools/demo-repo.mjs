@@ -142,6 +142,157 @@ const BASE = {
     "    cy.get('bs-book-card').should('have.length', 2);",
     '  });',
     '});'
+  ),
+  // ----- a small backend (bookshelf-api): handlers -> services -> repositories, a DI container, external clients; for the Flow tab -----
+  'apps/bookshelf-api/project.json': '{ "name": "bookshelf-api" }\n',
+  'apps/bookshelf-api/tsconfig.app.json': JSON.stringify({ extends: '../../tsconfig.base.json', compilerOptions: { target: 'ES2022', module: 'ESNext', moduleResolution: 'Bundler', experimentalDecorators: true, skipLibCheck: true, types: [] }, include: ['src/**/*.ts'], exclude: ['src/**/*.spec.ts'] }, null, 2) + '\n',
+  'apps/bookshelf-api/tsconfig.spec.json': JSON.stringify({ extends: './tsconfig.app.json', include: ['src/**/*.spec.ts'], exclude: [] }, null, 2) + '\n',
+  'apps/bookshelf-api/src/di/container.ts': lines(
+    'type Ctor<T = unknown> = new (...args: never[]) => T;',
+    'const providers = new Map<symbol, Ctor>();',
+    '',
+    'export const container = {',
+    '  register(token: symbol, provider: { useClass: Ctor }) { providers.set(token, provider.useClass); },',
+    '  resolve<T>(cls: Ctor<T>): T { return new cls(); },',
+    '};',
+    '',
+    'export function inject(_token: symbol) {',
+    '  return (_target: object, _key: string | symbol | undefined, _index: number) => {};',
+    '}'
+  ),
+  'apps/bookshelf-api/src/di/setup.ts': lines(
+    "import { container } from './container';",
+    "import { RATING_REPO } from '../repositories/rating.repository';",
+    "import { DocStoreRatingRepository } from '../repositories/docstore-rating.repository';",
+    '',
+    'container.register(RATING_REPO, { useClass: DocStoreRatingRepository });'
+  ),
+  'apps/bookshelf-api/src/shared/logger.ts': lines('export function log(message: string, data?: unknown): void {', '  console.log(JSON.stringify({ message, data }));', '}'),
+  'apps/bookshelf-api/src/middleware/with-errors.ts': lines(
+    "import { log } from '../shared/logger';",
+    '',
+    'export function withErrors<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {',
+    '  return async (...args: A): Promise<R | { error: string }> => {',
+    '    try {',
+    '      return await fn(...args);',
+    '    } catch (e) {',
+    "      log('request failed', e);",
+    "      return { error: 'internal' };",
+    '    }',
+    '  };',
+    '}'
+  ),
+  'apps/bookshelf-api/src/handlers/http.ts': lines(
+    "import { container } from '../di/container';",
+    "import { withErrors } from '../middleware/with-errors';",
+    "import '../di/setup';",
+    '',
+    'type Handles = new (...args: never[]) => { handle(input: Record<string, string>): Promise<unknown> };',
+    '',
+    'export function createHandler(cls: Handles) {',
+    '  return withErrors(async (input: Record<string, string>) => container.resolve(cls).handle(input));',
+    '}'
+  ),
+  'apps/bookshelf-api/src/handlers/get-reading-list.handler.ts': lines(
+    "import { createHandler } from './http';",
+    "import { ReadingListService } from '../services/reading-list.service';",
+    '',
+    'export class GetReadingListHandler {',
+    '  constructor(private readonly readingList: ReadingListService) {}',
+    '',
+    '  async handle(input: Record<string, string>) {',
+    '    return this.readingList.forUser(input.userId);',
+    '  }',
+    '}',
+    '',
+    'export const handler = createHandler(GetReadingListHandler);'
+  ),
+  'apps/bookshelf-api/src/services/reading-list.service.ts': lines(
+    "import { inject } from '../di/container';",
+    "import { RATING_REPO, type RatingRepository } from '../repositories/rating.repository';",
+    "import { CatalogClient } from '../clients/catalog.client';",
+    '',
+    'type Entry = { bookId: string; title: string; stars: number };',
+    '',
+    'export class ReadingListService {',
+    '  constructor(@inject(RATING_REPO) private readonly ratings: RatingRepository, private readonly catalog: CatalogClient) {}',
+    '',
+    '  async forUser(userId: string): Promise<Entry[]> {',
+    '    const books = await this.catalog.booksFor(userId);',
+    '    return books.map((b) => ({ bookId: b.id, title: b.title, stars: this.ratings.averageFor(b.id) }));',
+    '  }',
+    '}'
+  ),
+  'apps/bookshelf-api/src/services/rating.service.ts': lines(
+    "import { inject } from '../di/container';",
+    "import { RATING_REPO, type RatingRepository } from '../repositories/rating.repository';",
+    "import { log } from '../shared/logger';",
+    '',
+    'export function legacyScore(stars: number): number {',
+    '  return stars * 20;',
+    '}',
+    '',
+    'export class RatingService {',
+    '  constructor(@inject(RATING_REPO) private readonly repo: RatingRepository) {}',
+    '',
+    '  async rate(userId: string, bookId: string, stars: number) {',
+    "    log('rate', { userId, bookId });",
+    '    this.repo.save({ userId, bookId, stars: legacyScore(stars) / 20 });',
+    '    return { ok: true };',
+    '  }',
+    '}'
+  ),
+  'apps/bookshelf-api/src/repositories/rating.repository.ts': lines(
+    'export type StoredRating = { userId: string; bookId: string; stars: number; updatedAt?: string };',
+    '',
+    'export interface RatingRepository {',
+    '  save(r: StoredRating): void;',
+    '  averageFor(bookId: string): number;',
+    '}',
+    '',
+    "export const RATING_REPO = Symbol('RatingRepository');"
+  ),
+  'apps/bookshelf-api/src/repositories/docstore-rating.repository.ts': lines(
+    "import { DocStore } from '@acme/docstore';",
+    "import type { RatingRepository, StoredRating } from './rating.repository';",
+    '',
+    'export class DocStoreRatingRepository implements RatingRepository {',
+    "  private readonly store = new DocStore<StoredRating>('ratings');",
+    '',
+    '  save(r: StoredRating): void {',
+    '    this.store.put(`${r.userId}/${r.bookId}`, r);',
+    '  }',
+    '',
+    '  averageFor(bookId: string): number {',
+    '    const all = this.store.query((r) => r.bookId === bookId);',
+    '    return all.length ? all.reduce((n, r) => n + r.stars, 0) / all.length : 0;',
+    '  }',
+    '}'
+  ),
+  'apps/bookshelf-api/src/clients/catalog.client.ts': lines(
+    "import { CatalogSdk } from '@acme/catalog-sdk';",
+    '',
+    'export class CatalogClient {',
+    '  private readonly sdk = new CatalogSdk();',
+    '',
+    '  async booksFor(userId: string): Promise<{ id: string; title: string }[]> {',
+    '    return this.sdk.listBooks(userId);',
+    '  }',
+    '}'
+  ),
+  'apps/bookshelf-api/src/infra/api.stack.ts': lines(
+    "import { handler as getReadingList } from '../handlers/get-reading-list.handler';",
+    '',
+    'export function apiStack() {',
+    "  return [{ route: 'GET /reading-list', entry: getReadingList }];",
+    '}'
+  ),
+  'apps/bookshelf-api/src/services/rating.service.spec.ts': lines(
+    "import { RatingService } from './rating.service';",
+    '',
+    'declare const it: (name: string, fn: () => unknown) => void;',
+    '',
+    "it('saves a rating', () => new RatingService({ save: () => {}, averageFor: () => 0 }).rate('u1', 'b1', 4));"
   )
 }
 
@@ -314,6 +465,60 @@ const HEAD = {
     "    cy.get('bs-rating-stars').first().should('contain.text', '★★★★☆');",
     '  });',
     '});'
+  ),
+  // ----- backend: validate ratings with the shared model, a new handler, the repository stamps the time -----
+  'apps/bookshelf-api/src/services/rating.service.ts': lines(
+    "import { isRating } from '@bookshelf/models';",
+    "import { inject } from '../di/container';",
+    "import { RATING_REPO, type RatingRepository } from '../repositories/rating.repository';",
+    "import { log } from '../shared/logger';",
+    '',
+    'export function clampStars(stars: number): number {',
+    '  return Math.min(5, Math.max(1, Math.round(stars)));',
+    '}',
+    '',
+    'export class RatingService {',
+    '  constructor(@inject(RATING_REPO) private readonly repo: RatingRepository) {}',
+    '',
+    '  async rate(userId: string, bookId: string, stars: number) {',
+    "    log('rate', { userId, bookId });",
+    '    const value = clampStars(stars);',
+    "    if (!isRating(value)) return { ok: false, reason: 'not a rating' };",
+    '    this.repo.save({ userId, bookId, stars: value });',
+    '    return { ok: true };',
+    '  }',
+    '}'
+  ),
+  'apps/bookshelf-api/src/handlers/add-rating.handler.ts': lines(
+    "import { createHandler } from './http';",
+    "import { RatingService } from '../services/rating.service';",
+    '',
+    'export class AddRatingHandler {',
+    '  constructor(private readonly ratings: RatingService) {}',
+    '',
+    '  async handle(input: Record<string, string>) {',
+    '    return this.ratings.rate(input.userId, input.bookId, Number(input.stars));',
+    '  }',
+    '}',
+    '',
+    'export const handler = createHandler(AddRatingHandler);'
+  ),
+  'apps/bookshelf-api/src/repositories/docstore-rating.repository.ts': lines(
+    "import { DocStore } from '@acme/docstore';",
+    "import type { RatingRepository, StoredRating } from './rating.repository';",
+    '',
+    'export class DocStoreRatingRepository implements RatingRepository {',
+    "  private readonly store = new DocStore<StoredRating>('ratings');",
+    '',
+    '  save(r: StoredRating): void {',
+    '    this.store.put(`${r.userId}/${r.bookId}`, { ...r, updatedAt: new Date().toISOString() });',
+    '  }',
+    '',
+    '  averageFor(bookId: string): number {',
+    '    const all = this.store.query((r) => r.bookId === bookId);',
+    '    return all.length ? all.reduce((n, r) => n + r.stars, 0) / all.length : 0;',
+    '  }',
+    '}'
   )
 }
 
@@ -330,11 +535,14 @@ function write(root, files) {
   }
 }
 
-/** A TypeScript package for the demo's symbols: the argument, SPYHOP_TYPESCRIPT, or Node's resolution from here. */
+/** A TypeScript 5 / 6 package for the demo's symbols: the argument, SPYHOP_TYPESCRIPT, or Node's resolution from here. */
 export function typescriptDir(explicit) {
-  for (const c of [explicit, process.env.SPYHOP_TYPESCRIPT]) if (c && fs.existsSync(path.join(c, 'package.json'))) return c
+  // TypeScript 5 / 6: 7 (the native compiler) has no compiler API (no lib/typescript.js)
+  const ok = (c) => c && fs.existsSync(path.join(c, 'lib', 'typescript.js'))
+  for (const c of [explicit, process.env.SPYHOP_TYPESCRIPT]) if (ok(c)) return c
   try {
-    return path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
+    const d = path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
+    return ok(d) ? d : null
   } catch {
     return null
   }
@@ -360,10 +568,13 @@ export function makeDemoRepo(dir, opts = {}) {
   git(root, 'update-ref', `refs/remotes/origin/${DEMO.branch}`, head)
   fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), 'node_modules/\n')
   const ts = typescriptDir(opts.typescript)
-  if (ts) {
-    fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true })
-    fs.symlinkSync(ts, path.join(root, 'node_modules', 'typescript'), 'dir')
-  }
+  fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true })
+  if (ts) fs.symlinkSync(ts, path.join(root, 'node_modules', 'typescript'), 'dir')
+  // a made-up typed client package (not in Git), so the Flow tab has a typed external call; @acme/catalog-sdk stays uninstalled
+  write(root, {
+    'node_modules/@acme/docstore/package.json': '{ "name": "@acme/docstore", "version": "1.0.0", "types": "index.d.ts" }\n',
+    'node_modules/@acme/docstore/index.d.ts': lines('export declare class DocStore<T> {', '  constructor(table: string);', '  put(key: string, item: T): void;', '  query(where: (item: T) => boolean): T[];', '}')
+  })
   return { root, base, head, typescript: ts }
 }
 

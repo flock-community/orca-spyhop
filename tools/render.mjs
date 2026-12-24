@@ -6,7 +6,7 @@
 //
 // Usage: node tools/render.mjs --demo | --workspace <dir> [--mr <iid>] [--label name] [--out dir] [--theme light|dark]
 //          [--branch] [--focus-tests] [--puppeteer <node_modules dir with puppeteer>] [--shots overview,narrow,file,symbol,dark]
-//          [--github] [--review] [--select] [--risk mock|real|show] [--risk-out <file.json>] [--risk-file <path part>] [--risk-split] [--cache-from <dir>] [--plugin <dir>] [--resize] [--tags] [--popout] [--tab] [--panel-doc] [--ws-fail]
+//          [--github] [--flow] [--review] [--select] [--risk mock|real|show] [--risk-out <file.json>] [--risk-file <path part>] [--risk-split] [--cache-from <dir>] [--plugin <dir>] [--resize] [--tags] [--popout] [--tab] [--panel-doc] [--ws-fail]
 // --demo builds the made-up demo repository of tools/demo-repo.mjs in a temp folder and answers
 // GitLab from its mock MR !42 (no network, no real workspaces listed); without it the stand-in host
 // lists Orca's real workspaces (`orca worktree list`) and GitLab GETs go to glab.
@@ -902,6 +902,97 @@ try {
     result.tags = G
   }
 
+  // --flow: the Flow tab (alpha): the diff chain, a selected function, the whole app; light and dark
+  if (argv.includes('--flow')) {
+    const F = {}
+    // room for the graph: no diff drawer, no lists
+    await page.evaluate(() => {
+      if (document.querySelector('#panel')?.classList.contains('open')) document.querySelector('#pClose')?.click()
+      if (!document.querySelector('#app')?.classList.contains('side-closed')) document.querySelector('#sideBtn')?.click()
+    })
+    await wait(200)
+    const t0 = Date.now()
+    await page.click('#vFlow')
+    await page.waitForFunction(() => {
+      const d = window.__spyhop.flow?.()
+      return (d?.M && d?.L) || document.querySelector('#flState .err')
+    }, { timeout: 240000 })
+    await wait(300)
+    F.err = await page.$eval('#flState', (e) => (e.querySelector('.err') ? e.innerText.trim() : ''))
+    F.firstShowMs = Date.now() - t0
+    const stats = () =>
+      page.evaluate(() => {
+        const d = window.__spyhop.flow()
+        const M = d.M
+        const name = (i) => (M.N[i].c ? `${M.N[i].c}.` : '') + M.N[i].n
+        return {
+          view: d.st.view,
+          rows: d.L.rows.length,
+          arrows: d.L.edges.length,
+          functions: M.N.length,
+          changed: M.changed.map(name),
+          built: M.meta.built,
+          timings: M.meta.timings,
+          counts: { edgesPerKind: M.meta.counts?.edgesPerKind, scopedFiles: M.meta.counts?.scopedFiles, programFiles: M.meta.counts?.programFiles },
+          drawn: d.L.rows.filter((r) => r.id.startsWith('n:')).map((r) => name(Number(r.id.slice(2)))),
+          stat: document.querySelector('#flStat')?.textContent ?? '',
+          notice: document.querySelector('.fl-notice')?.textContent.trim() ?? '',
+          alphaTab: document.querySelector('#vFlow')?.textContent.trim() ?? ''
+        }
+      })
+    F.chain = await stats()
+    await shot('flow-chain')
+    // select the changed service method: callers and callees light up, the side panel shows it
+    const target = await page.evaluate(() => {
+      const d = window.__spyhop.flow()
+      const M = d.M
+      const i = M.N.findIndex((n) => n.c === 'RatingService' && n.n === 'rate')
+      return i >= 0 ? i : M.changed[0]
+    })
+    await page.evaluate((i) => window.__spyhop.flow().focusFn(i), target)
+    await wait(300)
+    F.selected = await page.evaluate(() => ({
+      title: document.querySelector('#flSide h2')?.textContent ?? '',
+      lit: document.querySelectorAll('#flVp .fl-n.fl-hl').length,
+      buttons: [...document.querySelectorAll('#flSide button')].map((b) => b.textContent.trim()).slice(0, 6),
+      diff: !!document.querySelector('#flSide pre.fl-diff')
+    }))
+    await shot('flow-selected')
+    // Make comment: the drawer opens on the function's changed lines with a draft composer
+    if (F.selected.buttons.some((b) => /Make comment/.test(b))) {
+      await page.evaluate(() => [...document.querySelectorAll('#flSide button')].find((b) => /Make comment/.test(b.textContent))?.click())
+      await wait(400)
+      F.comment = await page.evaluate(() => ({ drawer: document.querySelector('#panel')?.classList.contains('open') ?? false, label: document.querySelector('[data-composer]')?.textContent.trim().slice(0, 120) ?? '' }))
+      await page.evaluate(() => document.querySelector('#pClose')?.click())
+      await wait(200)
+    }
+    // the whole app
+    await page.evaluate(() => window.__spyhop.flow().select(null))
+    await page.click('#flAll')
+    await wait(400)
+    F.all = await stats()
+    await shot('flow-all')
+    // dark
+    await page.evaluate(() => window.__setTheme('dark'))
+    await wait(250)
+    await shot('flow-all-dark')
+    await page.click('#flChain')
+    await wait(300)
+    await shot('flow-chain-dark')
+    await page.evaluate((i) => window.__spyhop.flow().focusFn(i), target)
+    await wait(300)
+    await shot('flow-selected-dark')
+    await page.evaluate((t) => window.__setTheme(t), theme)
+    // the sidebar's width: the side panel goes under the graph
+    await page.setViewport({ width: 460, height: 900 })
+    await wait(300)
+    await page.evaluate(() => window.__spyhop.flow().fitTo(['root']))
+    await shot('flow-narrow')
+    F.narrow = await page.evaluate(() => ({ sideBelow: document.querySelector('#flSide').getBoundingClientRect().top > document.querySelector('.fl-stage').getBoundingClientRect().top + 50 }))
+    await page.setViewport({ width: 1440, height: 900 })
+    await page.evaluate(() => window.__spyhop.flow().select(null))
+    result.flow = F
+  }
   if (argv.includes('--panel-doc')) result.panelDoc = await page.evaluate(() => ({ surface: document.documentElement.dataset.surface ?? 'panel', workspaces: window.__spyhop.S.workspaces.length, mr: window.__spyhop.S.m?.data.mr?.iid ?? null }))
   // ---------- editor tab (the page as a custom editor of a .spyhop pointer) ----------
   if (argv.includes('--tab')) {
