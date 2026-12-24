@@ -1,6 +1,6 @@
 {
   "name": "orca-spyhop",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "type": "module",
   "description": "Spyhop: rise above the diff. An Orca plugin for reviewing GitLab merge requests as a map.",

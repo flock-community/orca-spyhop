@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "spyhop",
   "name": "Spyhop",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Rise above the diff: a zoomable map of a GitLab merge request in one of your Orca Git workspaces, with layers, symbols, imports, change-kind tags and side-by-side diffs. Write review comments as GitLab draft notes, ask a local Claude Code for a risk analysis when you choose to, and open the review in an editor tab or a browser window on 127.0.0.1.",
   "author": {
     "name": "flock-community",
@@ -35,7 +35,7 @@
         "extensions": [
           ".spyhop"
         ],
-        "entry": "src/panel.html",
+        "entry": "src/tab.html",
         "priority": "default",
         "frame": "any"
       }

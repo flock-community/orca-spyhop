@@ -209,7 +209,7 @@ and the file drawer names the rule for each file.
   schema, validates and retries once, caches the result.
 - **GitLab** (`src/core/gitlab.ts`): threads, draft notes and positions (`diff_refs`, line codes
   for ranges, file positions), with an allowlist for the few write endpoints.
-- **Panel** (`src/panel.html`, `src/view/`): an HTML panel that draws the map (SVG), lists and the
+- **Panel** (`src/panel.html`, `src/view/`; the editor tab opens `src/tab.html`, the same page with a surface marker): an HTML panel that draws the map (SVG), lists and the
   diff drawer, and follows Orca's theme tokens. The same page runs as the editor tab and the
   pop-out.
 - **Editor tab:** *Tab* (or the palette command *Spyhop: open the review in an editor tab*) writes

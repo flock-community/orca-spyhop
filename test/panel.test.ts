@@ -169,3 +169,28 @@ test('lists: the selected entry is marked for eyes and screen readers, distinct 
   assert.match(css, /ol\.order li:hover[^{]*\{[^}]*background: var\(--grp\)/, 'hover is grey, selection blue')
   assert.match(css, /:root\[data-mode='dark'\] \{ --sel-blue:/)
 })
+
+test('editor tab page: the panel page plus only the surface marker (Orca gives the sidebar an orca.document too)', () => {
+  const panel = read('src/panel.html')
+  const tab = read('src/tab.html')
+  assert.equal(tab.replace('\n<meta name="spyhop-surface" content="tab" />', ''), panel, 'src/tab.html must stay a copy of src/panel.html')
+  assert.ok(!panel.includes('spyhop-surface'), 'the sidebar page has no tab marker')
+  const main = read('src/view/main.js')
+  assert.match(main, /tabPage && orcaApi\.document \? 'tab' : 'panel'/, 'orca.document alone does not make a tab')
+  assert.match(main, /Promise\.race\(\[orcaApi\.document\.get\(\)/, 'a missing document never stalls the page')
+  const m = JSON.parse(read('orca-plugin.json'))
+  assert.ok((m.contributes.customEditors ?? []).length > 0)
+  for (const e of m.contributes.customEditors ?? []) assert.equal(e.entry, 'src/tab.html')
+})
+
+test('panel: a failed or timed-out workspace list / load shows the real error, a hint and Retry (not "0 workspaces")', async () => {
+  const V = await import('../src/view/logic.js')
+  assert.match(V.channelHint({ code: 'timeout', message: 'x' }), /reopen the panel, or run `orca plugin dev load <plugin folder> --json` and approve/)
+  assert.match(V.channelHint({ code: 'x', message: 'local.spyhop needs approval before it can run' }), /approve/)
+  assert.equal(V.channelHint({ code: 'mr_not_found', message: 'MR !9 was not found' }), '', 'review errors keep their own hint')
+  const main = read('src/view/main.js')
+  assert.match(main, /wsError = \{ code: err\?\.code \?\? 'failed', message: `Could not read the workspace list: /)
+  assert.match(main, /if \(wsError\) showError\(wsError, retryStart\)/, 'no "Pick a workspace" when the list failed')
+  assert.match(main, /id="retryBtn">Retry</)
+  assert.match(main, /'Workspace list unavailable \(see the message\)'/)
+})

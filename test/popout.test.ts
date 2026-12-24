@@ -84,7 +84,7 @@ test('pop-out server: 127.0.0.1 only, token on every URL, Host and Origin checke
   } finally {
     await p.stop()
   }
-  await assert.rejects(req(port, '/x'), 'stopped: nothing listens any more')
+  await assert.rejects(req(port, '/x'), /ECONNREFUSED/)
 })
 
 test('pop-out server: posts arrive as events; idle with no window stops it', async () => {
@@ -138,7 +138,7 @@ test('worker: pop out opens the browser at the local URL, runs the same handlers
     main.deps.run = null
     main.deps.cacheDir = undefined
   }
-  await assert.rejects(req(port, '/x'), 'deactivate stopped the server')
+  await assert.rejects(req(port, '/x'), /ECONNREFUSED/)
 })
 
 test('editor tab: pointer file inside the workspace (ignored by Git), opened with the Orca CLI; refused without the custom editor', async () => {

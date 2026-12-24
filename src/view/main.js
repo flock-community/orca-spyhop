@@ -119,8 +119,11 @@ function setState(/** @type {string} */ html) {
 function busy(/** @type {string} */ text, /** @type {string} */ detail = '') {
   setState(`<div class="box"><span class="spinner"></span>${V.esc(text)}${detail ? `<div class="hint">${V.esc(detail)}</div>` : ''}</div>`)
 }
-function showError(/** @type {{code:string,message:string,hint?:string}} */ err) {
-  setState(`<div class="box err"><b>${V.esc(err.message)}</b>${err.hint ? `<div>${V.esc(err.hint)}</div>` : ''}<div class="hint">${V.esc(err.code)}</div></div>`)
+/** @param {{code:string,message:string,hint?:string}} err @param {(() => void)|null} [retry] */
+function showError(err, retry = null) {
+  const hint = err.hint ?? V.channelHint(err)
+  setState(`<div class="box err"><b>${V.esc(err.message)}</b>${hint ? `<div>${V.esc(hint)}</div>` : ''}<div class="hint">${V.esc(err.code)}</div>${retry ? '<div class="retry-row"><button class="small primary" id="retryBtn">Retry</button></div>' : ''}</div>`)
+  if (retry) $('#retryBtn').onclick = retry
 }
 function headerHeight() {
   document.documentElement.style.setProperty('--header-h', `${$('#top').offsetHeight}px`)
@@ -205,7 +208,8 @@ async function restoreSource() {
 async function load(opts = {}) {
   if (!orcaApi) return
   if (!S.workspaceId) {
-    showError({ code: 'no_workspace', message: 'Pick a workspace to review.', hint: 'Use the workspace picker at the top.' })
+    if (wsError) showError(wsError, retryStart)
+    else showError({ code: 'no_workspace', message: 'Pick a workspace to review.', hint: 'Use the workspace picker at the top.' })
     return
   }
   const my = ++S.seq
@@ -220,7 +224,7 @@ async function load(opts = {}) {
       renderWhere()
       renderNotes()
       if (res?.workspace) $('#where').innerHTML = `Workspace <b>${V.esc(res.workspace.name)}</b> <span class="hint">${V.esc(res.workspace.path)}</span>`
-      showError(res?.error ?? { code: 'failed', message: 'The worker gave no answer.' })
+      showError(res?.error ?? { code: 'failed', message: 'The worker gave no answer.' }, () => void load(opts))
       clearMap()
       return
     }
@@ -246,7 +250,7 @@ async function load(opts = {}) {
   } catch (e) {
     if (my !== S.seq) return
     const err = /** @type {any} */ (e)
-    showError({ code: err?.code ?? 'failed', message: err?.message ?? String(e), hint: err?.code === 'timeout' ? 'Building the model took longer than two minutes.' : undefined })
+    showError({ code: err?.code ?? 'failed', message: err?.message ?? String(e), hint: err?.code === 'timeout' ? 'Building the model took longer than two minutes. If this keeps happening, the plugin may have been changed or need approval: reopen the panel, or run orca plugin dev load <plugin folder> --json and approve.' : undefined }, () => void load(opts))
   } finally {
     if (my === S.seq) $('#refreshBtn').removeAttribute('disabled')
     headerHeight()
@@ -1568,31 +1572,53 @@ $('#refreshBtn').onclick = (e) => {
 
 // ---------- workspace picker ----------
 /** Ask the worker for the Git workspaces (and, with `withMrs`, their branches' open MRs). */
+/** Why the workspace list could not be read (not "0 workspaces"). @type {{code:string,message:string}|null} */
+let wsError = null
 async function refreshWorkspaces(/** @type {boolean} */ withMrs, refresh = false) {
   try {
-    const res = await orcaApi.plugin.request('mr.workspaces', { withMrs, refresh }, { timeoutMs: 60000 })
+    const res = await orcaApi.plugin.request('mr.workspaces', { withMrs, refresh }, { timeoutMs: withMrs ? 60000 : 20000 })
+    if (!res || !Array.isArray(res.workspaces)) throw Object.assign(new Error('The plugin worker gave no workspace list.'), { code: 'bad_answer' })
     S.workspaces = res.workspaces
     if (res.focusedId) S.focusedId = res.focusedId
     S.mrsKnown = res.mrsKnown
     S.mrFailed = res.mrFailed ?? []
+    wsError = null
   } catch (e) {
-    S.mrFailed = [String(/** @type {Error} */ (e).message ?? e)]
+    const err = /** @type {any} */ (e)
+    if (withMrs && S.workspaces.length) S.mrFailed = [String(err?.message ?? e)] // the list is there; only the MR lookup failed
+    else {
+      wsError = { code: err?.code ?? 'failed', message: `Could not read the workspace list: ${err?.message ?? e}` }
+      if (!S.load) showError(wsError, retryStart)
+    }
   }
   renderPicker()
+}
+/** Retry after a failed start: the workspace list again, then the review. */
+async function retryStart() {
+  busy('Retrying…')
+  await refreshWorkspaces(false, true)
+  if (wsError) return
+  await refreshWorkspaces(true, true)
+  if (S.workspaceId) void load({})
+  else {
+    const id = V.chooseWorkspace(S.workspaces, { picked: SURFACE === 'panel' ? await storeGet('pickedWorkspace', null) : FIXED ? { id: FIXED.workspaceId } : null, focusedId: S.focusedId })
+    if (id) void selectWorkspace(id, false)
+    else setState('')
+  }
 }
 function currentWs() {
   return S.workspaces.find((/** @type {any} */ w) => w.id === S.workspaceId) ?? null
 }
 function renderPicker() {
   const w = currentWs()
-  $('#wsLabel').textContent = w ? V.workspaceLabel(w) : S.workspaces.length ? 'Pick a workspace' : 'Finding workspaces…'
+  $('#wsLabel').textContent = w ? V.workspaceLabel(w) : S.workspaces.length ? 'Pick a workspace' : wsError ? 'Workspace list unavailable (see the message)' : 'Finding workspaces…'
   $('#wsBtn').title = w ? `${w.path}\nClick to pick another workspace` : 'Pick the workspace to review'
   if (!$('#wsMenu').hidden) renderMenu()
 }
 function renderMenu() {
   $('#wsList').innerHTML = V.workspaceMenuHtml(S.workspaces, /** @type {HTMLInputElement} */ ($('#wsQ')).value, S.workspaceId, S.focusedId)
   const n = S.workspaces.length
-  $('#wsFoot').textContent = `${n} Git workspace${n === 1 ? '' : 's'}${S.mrsKnown ? '' : ' · looking up MRs…'}${S.mrFailed.length ? ` · MR lookup failed: ${S.mrFailed.join(', ')}` : ''}`
+  $('#wsFoot').textContent = wsError ? `${wsError.message} ${V.channelHint(wsError)}` : `${n} Git workspace${n === 1 ? '' : 's'}${S.mrsKnown ? '' : ' · looking up MRs…'}${S.mrFailed.length ? ` · MR lookup failed: ${S.mrFailed.join(', ')}` : ''}`
 }
 function setMenu(/** @type {boolean} */ open) {
   $('#wsMenu').hidden = !open
@@ -1817,11 +1843,14 @@ async function start() {
   applyView()
   S.pinned = (await storeGet('pinned', false)) === true
   // where this page runs: the sidebar panel, an editor tab (a .spyhop pointer) or a pop-out window
-  SURFACE = orcaApi.surface === 'popout' ? 'popout' : orcaApi.document ? 'tab' : 'panel'
+  // Orca gives every frame of a plugin with a custom editor an `orca.document`, the sidebar panel too
+  // (where it never answers), so the editor tab is told apart by its own entry page (src/tab.html).
+  const tabPage = document.querySelector('meta[name="spyhop-surface"]')?.getAttribute('content') === 'tab'
+  SURFACE = orcaApi.surface === 'popout' ? 'popout' : tabPage && orcaApi.document ? 'tab' : 'panel'
   if (SURFACE === 'popout') FIXED = V.pointerFrom(/** @type {any} */ (globalThis).__spyhopBoot)
   if (SURFACE === 'tab') {
     try {
-      const doc = await orcaApi.document.get()
+      const doc = await Promise.race([orcaApi.document.get(), new Promise((_r, rej) => setTimeout(() => rej(new Error('no document')), 10000))])
       FIXED = V.pointerFrom(doc?.content?.kind === 'text' ? doc.content.text : null)
     } catch {
       FIXED = null
@@ -1851,7 +1880,8 @@ async function start() {
   if (!S.workspaceId) {
     const id = V.chooseWorkspace(S.workspaces, { picked, focusedId: S.focusedId })
     if (id) void selectWorkspace(id, false)
-    else showError({ code: 'no_workspaces', message: 'No Git workspace found in Orca.', hint: 'The panel reviews workspaces whose folder is a Git repository on this machine.' })
+    else if (wsError) showError(wsError, retryStart)
+    else showError({ code: 'no_workspaces', message: 'No Git workspace found in Orca.', hint: 'The panel reviews workspaces whose folder is a Git repository on this machine.' }, retryStart)
   }
 }
 void start()

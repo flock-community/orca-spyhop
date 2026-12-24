@@ -632,3 +632,15 @@ export function pointerFrom(src) {
   const mr = Number.isInteger(p.mr) && p.mr > 0 ? p.mr : null
   return { workspaceId: p.workspaceId, mode: mode === 'mr' && !mr ? 'auto' : mode, mr }
 }
+
+/**
+ * A hint for errors that come from the panel ↔ worker channel rather than the review itself
+ * (a timeout, the worker gone, the plugin changed or waiting for approval). @param {{code?:string, message?:string}} err
+ */
+export function channelHint(err) {
+  const code = String(err?.code ?? '')
+  const msg = String(err?.message ?? '')
+  if (/^(timeout|unavailable|unknown_method|not_permitted|consent_required|capability_denied|plugin_disabled|approval_required|bad_answer|action_failed)$/.test(code) || /approv|disabled|not running|no handler|timed out/i.test(msg))
+    return 'The plugin may have been changed, stopped or need approval: reopen the panel, or run `orca plugin dev load <plugin folder> --json` and approve what it lists (Settings → Plugins works too), then Retry.'
+  return ''
+}

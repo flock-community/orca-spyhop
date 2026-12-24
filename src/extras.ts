@@ -399,7 +399,7 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
   }
   orca.panels.handle('mr.openTab', wrap(openTab) as never)
   if ((manifest().contributes?.commands ?? []).some((x) => x.id === 'spyhop.openTab')) {
-    orca.commands.register('spyhop.openTab', async () => {
+    orca.commands?.register('spyhop.openTab', async () => {
       const ctx = await orca.host.call('workspace.readContext', {}).catch(() => null)
       const id = ctx?.workspaceId ?? null
       const ws = id ? await c.resolveWorkspace(orca, id).catch(() => null) : null

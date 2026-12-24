@@ -6,7 +6,7 @@
 //
 // Usage: node tools/render.mjs --demo | --workspace <dir> [--mr <iid>] [--label name] [--out dir] [--theme light|dark]
 //          [--branch] [--focus-tests] [--puppeteer <node_modules dir with puppeteer>] [--shots overview,narrow,file,symbol,dark]
-//          [--review] [--select] [--risk mock|real] [--risk-out <file.json>] [--resize] [--tags] [--popout] [--tab]
+//          [--review] [--select] [--risk mock|real] [--risk-out <file.json>] [--resize] [--tags] [--popout] [--tab] [--panel-doc] [--ws-fail]
 // --demo builds the made-up demo repository of tools/demo-repo.mjs in a temp folder and answers
 // GitLab from its mock MR !42 (no network, no real workspaces listed); without it the stand-in host
 // lists Orca's real workspaces (`orca worktree list`) and GitLab GETs go to glab.
@@ -184,7 +184,12 @@ try {
   page.on('request', (r) => {
     if (!r.url().startsWith(origin) && !r.url().startsWith('data:')) result.external.push(r.url())
   })
+  let wsFails = argv.includes('--ws-fail') ? 2 : 0
   await page.exposeFunction('__bridge', async (name, input) => {
+    if (name === 'mr.workspaces' && wsFails > 0) {
+      wsFails--
+      throw Object.assign(new Error('Request timed out after 20000 ms'), { code: 'timeout' })
+    }
     const fn = handlers.get(name)
     if (!fn) throw new Error(`unknown_method ${name}`)
     return JSON.parse(JSON.stringify(await fn(input, { panel: { id: 'p1', surface: 'panel', contributionId: 'spyhop' }, signal: new AbortController().signal })))
@@ -224,11 +229,11 @@ try {
         },
         storage: { get: (k) => window.__storeGet(k), set: (k, v) => window.__storeSet(k, v), delete: async () => {}, keys: async () => [], onDidChange: () => ({ dispose() {} }) },
         shell: { openExternal: async () => ({ opened: false, reason: 'cancelled' }) },
-        ...(ctx.tabPointer ? { document: { get: async () => ({ version: 1, readOnly: false, content: { kind: 'text', text: ctx.tabPointer } }), onDidChange: () => ({ dispose() {} }) } } : {})
+        ...(ctx.tabPointer ? { document: { get: async () => ({ version: 1, readOnly: false, content: { kind: 'text', text: ctx.tabPointer } }), onDidChange: () => ({ dispose() {} }) } } : ctx.panelDoc ? { document: { get: () => new Promise(() => {}), onDidChange: () => ({ dispose() {} }) } } : {})
       }
     },
     TOKENS,
-    { workspaceId: `bot::${botHome}`, branch: '', displayName: 'chat-home', terminals: [], theme, tabPointer: argv.includes('--tab') ? JSON.stringify({ kind: 'spyhop', version: 1, workspaceId: wsId, mode: mr ? 'mr' : 'auto', mr: mr ? Number(mr) : null }) : null }
+    { workspaceId: `bot::${botHome}`, branch: '', displayName: 'chat-home', terminals: [], theme, panelDoc: argv.includes('--panel-doc'), tabPointer: argv.includes('--tab') ? JSON.stringify({ kind: 'spyhop', version: 1, workspaceId: wsId, mode: mr ? 'mr' : 'auto', mr: mr ? Number(mr) : null }) : null }
   )
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
   const ready = async () => {
@@ -241,7 +246,14 @@ try {
     result.shots.push(p)
   }
   await page.setViewport({ width: 1440, height: 900 })
-  await page.goto(`${origin}/src/panel.html`)
+  // --tab: the editor's own entry; --panel-doc: the sidebar page with an orca.document that never answers (as Orca gives it)
+  await page.goto(`${origin}/src/${argv.includes('--tab') ? 'tab' : 'panel'}.html`)
+  if (argv.includes('--ws-fail')) {
+    await page.waitForSelector('#retryBtn', { timeout: 30000 })
+    result.wsFail = { box: await page.$eval('#state', (e) => e.innerText), label: await page.$eval('#wsLabel', (e) => e.textContent) }
+    await shot('ws-fail')
+    await page.click('#retryBtn')
+  }
   // The bot chat is focused. The panel must pick a Git workspace by itself, never the bot home.
   await page.waitForFunction(() => window.__spyhop?.S.mrsKnown && (window.__spyhop.S.load || document.querySelector('#state .err')), { timeout: 120000 })
   result.defaultPick = await page.evaluate(() => {
@@ -852,6 +864,7 @@ try {
     result.tags = G
   }
 
+  if (argv.includes('--panel-doc')) result.panelDoc = await page.evaluate(() => ({ surface: document.documentElement.dataset.surface ?? 'panel', workspaces: window.__spyhop.S.workspaces.length, mr: window.__spyhop.S.m?.data.mr?.iid ?? null }))
   // ---------- editor tab (the page as a custom editor of a .spyhop pointer) ----------
   if (argv.includes('--tab')) {
     result.tab = await page.evaluate(() => ({ surface: document.documentElement.dataset.surface, pinHidden: document.querySelector('#pinBtn').hidden, mr: window.__spyhop.S.m?.data.mr?.iid ?? null, ws: window.__spyhop.S.workspaceId, pinned: window.__spyhop.S.pinned }))
