@@ -94,8 +94,10 @@ mocked risk analysis.
 
 ## Install
 
-**From GitHub:** in Orca's Settings → Plugins, install `flock-community/orca-spyhop`, or from a
-terminal:
+> **Not in Orca's plugin catalog yet.** Searching in Orca's Settings → Plugins will not find
+> Spyhop. Install it from this repository with the Orca CLI instead.
+
+**From GitHub**, in a terminal:
 
 ```sh
 orca plugin install flock-community/orca-spyhop --json
@@ -106,8 +108,7 @@ orca plugin install flock-community/orca-spyhop --approve <fingerprint> --json
 Installed this way the plugin's key is **`flock-community.spyhop`** (Orca derives the publisher
 from the repository owner). Then open the **Spyhop** panel in the right sidebar.
 
-**As a development folder:** clone the repository, then Settings → Plugins → Development folders →
-add the clone, or:
+**As a development folder:** clone the repository and load the clone:
 
 ```sh
 git clone https://github.com/flock-community/orca-spyhop.git
