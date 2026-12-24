@@ -90,11 +90,21 @@ declare module 'orca' {
     /** Fast-forwards the checkout to the request's head, only when clean and tracking its branch. */
     'mr.updateCheckout': { input: MrRef; output: Answer<{ updated: boolean; message: string }> }
     'mr.risk.cancel': { input: { key: string }; output: Answer<{ cancelled: boolean }> }
+    // ----- Flow (alpha): the call graph of the loaded review, built in a worker thread -----
+    /** The state of the Flow graph for a model key: off (setting), none, running, done (with chunks), failed, cancelled. */
+    'flow.get': { input: { key: string }; output: Answer<{ enabled: boolean; state: string; fkey?: string; chunks?: number; size?: number; cached?: boolean; stage?: string; detail?: string; ms?: number; error?: LoadError | null; scope?: string }> }
+    /** Starts building it (cached per head SHA and scope); progress arrives as `flow.progress`. */
+    'flow.build': { input: { key: string; force?: boolean }; output: Answer<{ started: boolean; running?: boolean; cached?: boolean }> }
+    'flow.cancel': { input: { key: string }; output: Answer<{ cancelled: boolean }> }
+    /** One slice of the finished graph JSON. */
+    'flow.chunk': { input: { fkey: string; index: number }; output: { data: string } | { error: LoadError } }
   }
   interface PluginPanelEvents {
     /** Where a running `mr.load` is. */
     'mr.progress': { stage: string; detail?: string }
     /** A risk analysis moved on: `state` running | done | failed | cancelled. */
     'mr.risk.progress': { key: string; state: string; stage: string; done: number; total: number; error?: LoadError }
+    /** A Flow build moved on: `state` running | done | failed | cancelled. */
+    'flow.progress': { key: string; state: string; stage?: string; detail?: string; ms?: number; error?: LoadError }
   }
 }

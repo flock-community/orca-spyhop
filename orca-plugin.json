@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "spyhop",
   "name": "Spyhop",
-  "version": "0.8.1",
-  "description": "Rise above the diff: a zoomable map of a GitLab merge request or GitHub pull request in one of your Orca Git workspaces, with layers, symbols, imports, change-kind tags and side-by-side diffs. Write review comments as drafts (GitLab draft notes, a GitHub pending review) with your own glab or gh login, ask a local Claude Code for a risk analysis when you choose to, and open the review in an editor tab or a browser window on 127.0.0.1.",
+  "version": "0.9.0-alpha.1",
+  "description": "Rise above the diff: a zoomable map of a GitLab merge request or GitHub pull request in one of your Orca Git workspaces, with layers, symbols, imports, change-kind tags and side-by-side diffs, and (alpha) a Flow graph of the changed functions' call chains. Write review comments as drafts (GitLab draft notes, a GitHub pending review) with your own glab or gh login, ask a local Claude Code for a risk analysis when you choose to, and open the review in an editor tab or a browser window on 127.0.0.1.",
   "author": {
     "name": "flock-community",
     "url": "https://github.com/flock-community"
@@ -110,7 +110,7 @@
       {
         "key": "layoutRules",
         "title": "Layout rules (JSON)",
-        "description": "Optional overrides of the column rules: a JSON object or array of { id, label?, columns?, cols?, rules?, prependRules?, fallback?, projects? }. prependRules run before the built-in rules. An entry { \"tags\": { \"disable\": [...], \"rules\": [{ \"tag\", \"path\", \"why\" }], \"apiPaths\": [...] } } tunes the change-kind tags. See README.",
+        "description": "Optional overrides of the column rules: a JSON object or array of { id, label?, columns?, cols?, rules?, prependRules?, fallback?, projects? }. prependRules run before the built-in rules. An entry { \"tags\": { \"disable\": [...], \"rules\": [{ \"tag\", \"path\", \"why\" }], \"apiPaths\": [...] } } tunes the change-kind tags; { \"flow\": { \"transparent\": [{ \"id\", \"path\", \"fn\", \"pkg\", \"why\" }], \"disable\": [...], \"layers\": [...] } } tunes the Flow tab. See README.",
         "type": "string",
         "multiline": true,
         "default": ""
@@ -121,6 +121,48 @@
         "description": "Off: an import from a package or alias entry (index.ts) is drawn to the file that declares the imported name. On: drawn to the index.ts it goes through.",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "flowEnabled",
+        "title": "Enable Flow (alpha)",
+        "description": "Shows the Flow tab next to the map: the call graph of the changed functions (built in a worker thread with the workspace's TypeScript, cached per head SHA). Alpha: call resolution is incomplete and the layout can be slow on large apps.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "flowScope",
+        "title": "Flow scope",
+        "description": "Folders or globs the Flow graph covers, one per line (a line starting with ! leaves files out, for example !**/generated/**). Imports are followed. Empty: the projects / libs the changes touch plus what they import.",
+        "type": "string",
+        "multiline": true,
+        "default": ""
+      },
+      {
+        "key": "flowTimeoutSec",
+        "title": "Flow time limit (s)",
+        "description": "A Flow build that takes longer is stopped (narrow the scope then).",
+        "type": "number",
+        "default": 180,
+        "minimum": 10,
+        "maximum": 1800
+      },
+      {
+        "key": "flowMaxFiles",
+        "title": "Flow size limit (files)",
+        "description": "A scope with more TypeScript files than this is not built.",
+        "type": "number",
+        "default": 6000,
+        "minimum": 50,
+        "maximum": 100000
+      },
+      {
+        "key": "flowCollapseAbove",
+        "title": "Flow: collapse to files above (functions)",
+        "description": "When more functions than this would be drawn, the Flow tab starts with every file box collapsed.",
+        "type": "number",
+        "default": 250,
+        "minimum": 20,
+        "maximum": 100000
       },
       {
         "key": "openWith",

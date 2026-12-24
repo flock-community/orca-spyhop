@@ -27,16 +27,19 @@ function write(root: string, files: Record<string, string | null>) {
 /** A TypeScript compiler on this machine for the tests: SPYHOP_TYPESCRIPT, ./node_modules, Node's
  *  resolution from here, then the global npm root. */
 export function findTypescriptDir(): string | null {
+  // TypeScript 5 / 6 only: 7 (the native compiler) has no lib/typescript.js and no compiler API
+  const ok = (c: string | null | undefined) => !!c && fs.existsSync(path.join(c, 'lib', 'typescript.js'))
   const candidates = [process.env.SPYHOP_TYPESCRIPT, path.join(process.cwd(), 'node_modules', 'typescript')].filter(Boolean) as string[]
-  for (const c of candidates) if (fs.existsSync(path.join(c, 'package.json'))) return c
+  for (const c of candidates) if (ok(c)) return c
   try {
-    return path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
+    const d = path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
+    if (ok(d)) return d
   } catch {
     // not resolvable from here
   }
   try {
     const global = path.join(execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), 'typescript')
-    if (fs.existsSync(path.join(global, 'package.json'))) return global
+    if (ok(global)) return global
   } catch {
     // no npm
   }

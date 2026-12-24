@@ -110,6 +110,7 @@
   <main id="main">
     <div class="toolbar">
       <button id="sideBtn" title="Show or hide the file and symbol lists">☰ Lists</button>
+      <span class="seg view-seg" role="tablist" aria-label="View"><button id="vMap" role="tab" aria-pressed="true" title="The map of changed files">Map</button><button id="vFlow" role="tab" aria-pressed="false" title="Flow (alpha): the call graph of the changed functions">Flow <span class="badge fl-alpha">ALPHA</span></button></span>
       <button id="zin" class="icon" title="Zoom in">＋</button><button id="zout" class="icon" title="Zoom out">－</button><button id="fit" title="Fit to screen">Fit</button>
       <button id="expandAll" title="Expand all groups">Expand</button><button id="collapseAll" title="Collapse all groups">Collapse</button>
       <span class="tb-gap"></span>
@@ -125,6 +126,37 @@
     </svg>
     <div class="legend" id="legend"></div>
     <div id="state" class="state"></div>
+    <section id="flow" hidden aria-label="Flow (alpha)">
+      <div class="fl-notice" role="note"><span class="badge fl-alpha">ALPHA</span> Flow is in alpha: call resolution is incomplete and the layout can be slow on large apps. Feedback welcome. <a id="flDocs" title="The Flow (alpha) section of the README">About Flow</a></div>
+      <div class="fl-bar">
+        <span class="seg" role="group" aria-label="What to show"><button id="flChain" class="small" aria-pressed="true" title="The changed functions, the call paths from entry points to them and from them down to externals">Diff chain</button><button id="flAll" class="small" aria-pressed="false" title="Everything in the Flow scope">Whole app</button></span>
+        <label class="chk" title="Diff chain: fade the rest instead of hiding it"><input type="checkbox" id="flFade" /> fade instead of hide</label>
+        <label class="chk" title="How many calls up and down the diff chain and the selection follow">Depth <input type="range" id="flDepth" min="1" max="9" value="9" /> <span id="flDepthV" class="hint">all</span></label>
+        <label class="chk"><input type="checkbox" id="flTests" /> tests</label>
+        <label class="chk"><input type="checkbox" id="flExts" checked /> externals</label>
+        <span id="flKinds" class="fl-kinds"></span>
+        <span class="fl-search"><input type="search" id="flQ" placeholder="Search function, class, file (Enter: next)" aria-label="Search the Flow graph" /><span id="flQn" class="hint"></span></span>
+        <span class="fl-tools"><button id="flZin" class="icon small" title="Zoom in">＋</button><button id="flZout" class="icon small" title="Zoom out">－</button><button id="flFit" class="small" title="Fit to screen">Fit</button><button id="flCollapse" class="small" title="Collapse every file box">Collapse files</button><button id="flExpand" class="small" title="Expand every box">Expand all</button><button id="flRebuild" class="icon small" title="Rebuild the graph (ignores the cache)">⟳</button></span>
+      </div>
+      <div class="fl-body">
+        <div class="fl-stage">
+          <svg id="flSvg" xmlns="http://www.w3.org/2000/svg" aria-label="Flow graph: functions and calls">
+            <defs>
+              <marker id="flAr0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fl-m0" /></marker>
+              <marker id="flAr1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fl-m1" /></marker>
+              <marker id="flAr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fl-m2" /></marker>
+              <marker id="flAr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fl-m3" /></marker>
+              <marker id="flAr4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="fl-m4" /></marker>
+            </defs>
+            <g id="flVp"></g>
+          </svg>
+          <div id="flState" class="state fl-state" hidden></div>
+          <div class="legend fl-legend" id="flLegend"></div>
+        </div>
+        <aside id="flSide" aria-label="Flow details"></aside>
+      </div>
+      <div id="flMenu" class="fl-menu" hidden></div>
+    </section>
     <div id="panel" aria-hidden="true">
       <div id="panelHandle" class="resize-h" role="separator" aria-orientation="vertical" aria-label="Resize the diff panel (arrow keys; double-click or Enter: default width)" aria-controls="panel" tabindex="0"></div>
       <div class="ph">

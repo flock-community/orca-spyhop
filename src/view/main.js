@@ -5,6 +5,7 @@ import * as V from './logic.js'
 import * as R from './review.js'
 import * as Z from './resize.js'
 import * as T from './tags.js'
+import { createFlow } from './flow.js'
 
 /** @type {any} */
 let orcaApi = null
@@ -309,6 +310,7 @@ function showModel(data, key) {
   requestAnimationFrame(fit)
   void loadReview()
   void loadRisk()
+  flow?.reset()
 }
 
 // ---------- side lists ----------
@@ -1131,6 +1133,20 @@ function riskComment(/** @type {any} */ f, /** @type {number} */ k) {
   if (at) scrollToLine(at)
   focusComposer()
 }
+/** "Make comment" on a changed function in the Flow tab: its changed lines in one hunk, as a draft. */
+function flowComment(/** @type {string} */ filePath, /** @type {{h:number,a:number,b:number}} */ cm, /** @type {string} */ what) {
+  const f = S.m?.files.find((/** @type {any} */ x) => x.path === filePath)
+  if (!f || !S.m?.data.mr || !f.hunks?.[cm.h]) return
+  const a = { h: cm.h, i: cm.a }
+  const b = { h: cm.h, i: cm.b }
+  if (S.detail?.fileId !== f.id) openFile(f.id)
+  else openDrawer()
+  S.lineSel = { fileId: f.id, a, b }
+  S.cm = { kind: 'line', place: 'drawer', fileId: f.id, a, b, label: `Comment on ${lineLabel(f, a, b)} (${what}, from Flow)`, text: '' }
+  drawDetail()
+  scrollToLine(b)
+  focusComposer()
+}
 function focusComposer() {
   const ta = /** @type {HTMLTextAreaElement|null} */ (document.querySelector('[data-composer] textarea'))
   if (!ta) return
@@ -1776,7 +1792,53 @@ async function renderSurfaceButtons() {
   const info = await orcaApi.plugin.request('mr.surfaces', null, { timeoutMs: 10000 }).catch(() => null)
   $('#popBtn').hidden = SURFACE === 'popout' || !info?.popout
   $('#tabBtn').hidden = SURFACE === 'tab' || !info?.editorTab
+  flowInfo = { enabled: info?.flow !== false, docs: typeof info?.flowDocs === 'string' ? info.flowDocs : null, collapseAbove: Number(info?.flowCollapseAbove) || 250 }
+  $('#vFlow').hidden = !flowInfo.enabled
+  if (!flowInfo.enabled && mainView === 'flow') setMainView('map', false)
+  else if (flowInfo.enabled && mainView !== (await storeGet('mainView', 'map'))) setMainView((await storeGet('mainView', 'map')) === 'flow' ? 'flow' : 'map', false)
 }
+
+// ---------- the main view: the map, or Flow (alpha) ----------
+let mainView = 'map'
+/** @type {{enabled: boolean, docs: string|null, collapseAbove: number}} */
+let flowInfo = { enabled: true, docs: null, collapseAbove: 250 }
+/** @type {ReturnType<typeof createFlow>|null} */
+let flow = null
+function setMainView(/** @type {string} */ v, save = true) {
+  mainView = v === 'flow' && flowInfo.enabled ? 'flow' : 'map'
+  $('#vMap').setAttribute('aria-pressed', String(mainView === 'map'))
+  $('#vFlow').setAttribute('aria-pressed', String(mainView === 'flow'))
+  $('#flow').hidden = mainView !== 'flow'
+  $('#main').classList.toggle('flow-on', mainView === 'flow')
+  if (mainView === 'flow') {
+    if (!flow)
+      flow = createFlow({
+        request: (name, input, opts) => orcaApi.plugin.request(name, input, opts),
+        on: (event, fn) => {
+          try {
+            orcaApi.plugin.on(event, fn)
+          } catch {
+            // no events: the tab asks again when shown
+          }
+        },
+        storeGet,
+        storeSet,
+        modelKey: () => S.key,
+        load: () => S.load,
+        canComment: () => !!S.m?.data.mr,
+        comment: flowComment,
+        openExternal: (url) => {
+          if (orcaApi?.shell?.openExternal) void orcaApi.shell.openExternal(url).catch(() => {})
+        },
+        docsUrl: () => flowInfo.docs,
+        collapseAbove: () => flowInfo.collapseAbove
+      })
+    flow.show()
+  } else flow?.hide()
+  if (save) void storeSet('mainView', mainView)
+}
+$('#vMap').onclick = () => setMainView('map')
+$('#vFlow').onclick = () => setMainView('flow')
 /** The Orca theme as it is now, for the browser window (which has no Orca tokens). */
 function captureTheme() {
   const cs = getComputedStyle(document.documentElement)
@@ -1911,4 +1973,4 @@ async function start() {
 void start()
 
 // For the headless harness and debugging.
-;/** @type {any} */ (globalThis).__spyhop = { S, checkHead, doUpdateCheckout, openFile, openSymbol, fit, load, selectWorkspace, onFocus, select, pickLine, setView, loadReview, loadRisk, drawDetail, state: () => ({ k, tx, ty }) }
+;/** @type {any} */ (globalThis).__spyhop = { S, checkHead, doUpdateCheckout, openFile, openSymbol, fit, load, selectWorkspace, onFocus, select, pickLine, setView, loadReview, loadRisk, drawDetail, state: () => ({ k, tx, ty }), setMainView, flow: () => flow?.debug() ?? null }

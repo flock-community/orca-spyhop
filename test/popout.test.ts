@@ -129,7 +129,7 @@ test('worker: pop out opens the browser at the local URL, runs the same handlers
     assert.match(page.body, /&quot;tokens&quot;:\{&quot;--orca-background&quot;:&quot;#111&quot;\}/, 'only --orca-* theme tokens are passed on')
     const s = await api(port, token, 'request', { name: 'mr.surfaces', input: null })
     const hasTab = (JSON.parse(fs.readFileSync(path.join(root, 'orca-plugin.json'), 'utf8')).contributes.customEditors ?? []).length > 0
-    assert.deepEqual(JSON.parse(s.body).result, { popout: true, editorTab: hasTab, popoutRunning: true })
+    assert.deepEqual(JSON.parse(s.body).result, { popout: true, editorTab: hasTab, popoutRunning: true, flow: true, flowCollapseAbove: 250, flowDocs: 'https://github.com/flock-community/orca-spyhop#flow-alpha' })
     const again = (await worker.request('mr.popout.open', {})) as any
     assert.equal(new URL(again.url).port, String(port), 'one server, reused')
   } finally {

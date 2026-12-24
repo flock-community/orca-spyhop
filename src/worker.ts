@@ -34,6 +34,7 @@ import {
 } from './core/load.ts'
 import { hostMapFrom, WORDS } from './core/provider.ts'
 import { registerExtras } from './extras.ts'
+import { registerFlow, type LoadContext } from './flowhandlers.ts'
 import { gitWorkspaces, mrFor, openMrsByProject, type GitWorkspace, type OpenMr, type WorkspaceRow } from './core/workspaces.ts'
 
 export type WorkspaceRef = { id: string | null; name: string; path: string; branch: string | null }
@@ -53,6 +54,8 @@ export const deps: {
   orcaCli?: { exe: string | null; run: import('./core/open.ts').CliRun } | null
   /** Hosts gh is logged in to (tests); default: read gh's hosts.yml. */
   ghHosts?: Set<string>
+  /** false: build the Flow graph in this thread (tests); default: a worker thread. */
+  flowThreads?: boolean
 } = { run: null, cacheDir: undefined }
 
 const asError = (e: unknown): LoadError => {
@@ -95,7 +98,10 @@ export async function resolveWorkspace(orca: OrcaWorkerApi, workspaceId?: string
 
 /** The running pop-out server, stopped by deactivate(). */
 let activePopout: Popout | null = null
+let stopFlow: (() => void) | null = null
 export async function deactivate() {
+  stopFlow?.()
+  stopFlow = null
   await activePopout?.stop()
   activePopout = null
 }
@@ -130,6 +136,8 @@ export default function activate(orca0: OrcaWorkerApi): void {
   } as unknown as OrcaWorkerApi
   const cache = new ModelCache(deps.cacheDir === undefined ? defaultCacheDir() : deps.cacheDir)
   const inflight = new Map<string, Promise<string>>()
+  /** What each loaded model key came from, for the Flow graph. */
+  const contexts = new Map<string, LoadContext>()
 
   async function runner(): Promise<Run> {
     if (deps.run) return deps.run
@@ -233,6 +241,8 @@ export default function activate(orca0: OrcaWorkerApi): void {
         }
       }
       orca.log(`mr.load ${key} ${cached ? 'cached' : 'built'} in ${Date.now() - t0} ms (${json.length} chars)`)
+      contexts.set(key, { root: repo.root, target, ts: tsInfo, project: remote ? `${remote.host}/${remote.projectPath}` : repo.root })
+      while (contexts.size > 16) contexts.delete(contexts.keys().next().value as string)
       if (ws.id) for (const fn of loadedListeners) fn(ws.id, target.mode, target.mr?.iid ?? null)
       return {
         ok: true,
@@ -311,6 +321,8 @@ export default function activate(orca0: OrcaWorkerApi): void {
 
   const pluginRoot = deps.pluginRoot ?? nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '..')
   registerExtras(orca, { runner, remoteOpts, cache, deps, resolveWorkspace, asError, pluginRoot, onLoaded: (fn) => loadedListeners.push(fn) })
+  const flow = registerFlow(orca, { cache, cacheDir: deps.cacheDir === undefined ? defaultCacheDir() : deps.cacheDir, contexts, runner, asError, threads: () => deps.flowThreads !== false })
+  stopFlow = flow.stopAll
 
   // ---------- pop out: the same view in a browser window, served on 127.0.0.1 ----------
   orca.panels.handle('mr.popout.open', (async (input: { workspaceId?: string | null; mode?: string; mr?: number | null; theme?: { mode?: string; tokens?: Record<string, string> } }) => {
@@ -354,12 +366,15 @@ export default function activate(orca0: OrcaWorkerApi): void {
   /** What this build offers (the editor tab needs its custom editor in the manifest). */
   orca.panels.handle('mr.surfaces', async () => {
     let editorTab = false
+    let flowDocs: string | null = null
     try {
       const m = JSON.parse(fs.readFileSync(nodePath.join(pluginRoot, 'orca-plugin.json'), 'utf8'))
+      if (typeof m?.repository === 'string' && /^https:\/\//.test(m.repository)) flowDocs = `${m.repository}#flow-alpha`
       editorTab = Array.isArray(m?.contributes?.customEditors) && m.contributes.customEditors.some((e: { extensions?: string[] }) => e.extensions?.includes('.spyhop'))
     } catch {
       editorTab = false
     }
-    return { popout: true, editorTab, popoutRunning: !!activePopout?.running }
+    const fs0 = await flow.settings()
+    return { popout: true, editorTab, popoutRunning: !!activePopout?.running, flow: fs0.enabled, flowCollapseAbove: fs0.collapseAbove, flowDocs }
   })
 }
