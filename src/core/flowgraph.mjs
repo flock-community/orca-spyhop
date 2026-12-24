@@ -182,10 +182,21 @@ function checkDeadline(deadline) {
 
 /**
  * Builds the call graph.
- * @param ts the TypeScript module
- * @param input { root, projectRoots: string[] (repo-relative folders, '' = repo root), include: string[], exclude: string[],
- *            tests: boolean, overlay?: { changed, added, gone }, readHead?: (paths) => Map, deadline?: number,
- *            progress?: (stage, detail) => void, maxFiles?: number }
+ * @param {any} ts the TypeScript module
+ * @param {{
+ *   root: string,
+ *   projectRoots: string[],
+ *   include?: string[],
+ *   exclude?: string[],
+ *   tests?: boolean,
+ *   overlay?: { changed?: string[], added?: string[], gone?: string[] },
+ *   readHead?: (paths: string[]) => Map<string, string>,
+ *   deadline?: number,
+ *   progress?: (stage: string, detail?: string) => void,
+ *   maxFiles?: number
+ * }} input `projectRoots` are repo-relative folders ('' = the repository root); `include` / `exclude`
+ *   are globs of the Flow scope setting; `overlay` and `readHead` serve files that differ from the head
+ *   commit from Git instead of the checkout; `deadline` (epoch ms) and `maxFiles` stop a build that is too big.
  */
 export function buildFlowGraph(ts, input) {
   const root = path.resolve(input.root)
