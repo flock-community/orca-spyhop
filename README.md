@@ -270,7 +270,10 @@ and the file drawer names the rule for each file.
   the same in that commit is refused (submit or discard the pending review first); an unchanged
   line is placed there with a warning.
 - **General comments.** On GitLab every general comment is its own draft note. On GitHub there is
-  one review summary: a second general comment is added to it, and deleting it empties it.
+  one review summary, and GitHub takes it only with the submit (a pending review started without
+  one cannot get one before), as github.com's own "Finish your review" does. Spyhop keeps it on
+  your machine (the plugin's own storage) until you submit; a second general comment is added to
+  it. A summary alone is enough to submit.
 - **Submit.** GitLab publishes the drafts as comments (approve on GitLab itself). GitHub submits the
   review as *Comment* (preselected), *Approve* or *Request changes*; request changes needs a
   summary.

@@ -3,9 +3,14 @@
 // comments and the person's pending review. Writes only ever go to the person's pending review of
 // one PR and to its threads, and only when the panel asks for them:
 //   POST    repos/:o/:r/pulls/:n/reviews               start the pending review (no `event`: pending)
-//   PUT     repos/:o/:r/pulls/:n/reviews/:id           its summary (the general comment)
+//   PUT     repos/:o/:r/pulls/:n/reviews/:id           empty a summary set elsewhere (when you delete it)
 //   DELETE  repos/:o/:r/pulls/:n/reviews/:id           discard it once it is empty
 //   POST    repos/:o/:r/pulls/:n/reviews/:id/events    submit it (COMMENT, APPROVE or REQUEST_CHANGES)
+// Checked live on github.com: a pending review started without a body cannot get one before it is
+// submitted ("Could not edit a review with a missing body", REST and GraphQL alike), so the general
+// comment (the summary) is kept by Spyhop and sent with the submit, as github.com's own "Finish your
+// review" does. The REST list of a review's comments has no line / side / subject_type: the pending
+// comments are read from the GraphQL review threads, where they are the person's PENDING comments.
 //   GraphQL addPullRequestReviewThread / addPullRequestReviewThreadReply (into that pending review),
 //           updatePullRequestReviewComment / deletePullRequestReviewComment (its own pending comments),
 //           resolveReviewThread / unresolveReviewThread
@@ -19,9 +24,9 @@ import type { NewDraft, OpenRequest, Provider, RequestInfo, SubmitEvent } from '
 // ---------- gh api ----------
 
 const GQL = {
-  threads: `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:50,after:$after){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine originalLine originalStartLine diffSide startDiffSide subjectType comments(first:100){nodes{id databaseId body createdAt state author{login ... on User{name}}}}}}}}}`,
+  threads: `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:50,after:$after){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine originalLine originalStartLine diffSide startDiffSide subjectType comments(first:100){nodes{id databaseId body createdAt state pullRequestReview{databaseId} author{login ... on User{name}}}}}}}}}`,
   // GitHub Enterprise Server before file-level comments has no subjectType
-  threadsLegacy: `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:50,after:$after){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine originalLine originalStartLine diffSide startDiffSide comments(first:100){nodes{id databaseId body createdAt state author{login ... on User{name}}}}}}}}}`,
+  threadsLegacy: `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:50,after:$after){pageInfo{hasNextPage endCursor}nodes{id isResolved isOutdated path line startLine originalLine originalStartLine diffSide startDiffSide comments(first:100){nodes{id databaseId body createdAt state pullRequestReview{databaseId} author{login ... on User{name}}}}}}}}}`,
   addThread: `mutation($input:AddPullRequestReviewThreadInput!){addPullRequestReviewThread(input:$input){thread{id comments(last:1){nodes{id databaseId}}}}}`,
   addReply: `mutation($input:AddPullRequestReviewThreadReplyInput!){addPullRequestReviewThreadReply(input:$input){comment{id databaseId}}}`,
   updateComment: `mutation($input:UpdatePullRequestReviewCommentInput!){updatePullRequestReviewComment(input:$input){pullRequestReviewComment{id databaseId body}}}`,
@@ -141,8 +146,11 @@ type RawThread = {
   diffSide: 'LEFT' | 'RIGHT'
   startDiffSide: 'LEFT' | 'RIGHT' | null
   subjectType?: 'LINE' | 'FILE'
-  comments: { nodes: { id: string; databaseId: number; body: string; createdAt: string; state?: string; author?: { login?: string; name?: string } | null }[] }
+  originalStartLine?: number | null
+  comments: { nodes: { id: string; databaseId: number; body: string; createdAt: string; state?: string; pullRequestReview?: { databaseId?: number } | null; author?: { login?: string; name?: string } | null }[] }
 }
+/** One of the person's pending comments, found in its thread. `first`: it starts the thread. */
+type PendingItem = { id: number; nodeId: string; body: string; thread: RawThread; first: boolean }
 type RawIssueComment = { id: number; body: string; created_at: string; user?: { login?: string } | null }
 
 /** The id the general comment (the pending review's summary) has among the drafts. */
@@ -187,12 +195,23 @@ const note = (id: number, author: string | null, authorName: string | null, body
 const resolveAfter = new Map<string, Map<number, string>>()
 const viewerByHost = new Map<string, string | null>()
 const mergeBases = new Map<string, string>()
+/** The general comment per PR (`host/owner/repo#n`), kept until the review is submitted. The worker
+ *  saves it in the plugin's own storage (extras.ts), so it outlives a restart. */
+const summaries = new Map<string, string>()
+export const summaryStore = {
+  all: (): Record<string, string> => Object.fromEntries(summaries),
+  load(saved: unknown) {
+    if (!saved || typeof saved !== 'object') return
+    for (const [k, v] of Object.entries(saved as Record<string, unknown>)) if (typeof v === 'string' && v.trim() && !summaries.has(k)) summaries.set(k, v)
+  }
+}
 
 /** Clears the in-memory state (tests). */
 export function resetGithubState() {
   resolveAfter.clear()
   viewerByHost.clear()
   mergeBases.clear()
+  summaries.clear()
 }
 
 // ---------- the provider ----------
@@ -203,19 +222,22 @@ export function resetGithubState() {
  */
 export function githubProvider(run: Run, cwd: string, host: string, projectPath: string, headOwners: string[] = [projectPath.split('/')[0]]): Provider {
   const api = makeGh(run, cwd, host)
-  // one provider serves one panel request: the reviews list is read once, and again after any write
+  // one provider serves one panel request: reviews and threads are read once, and again after any write
   const reviewsSeen = new Map<number, RawReview[]>()
+  const threadsSeen = new Map<number, RawThread[]>()
+  const forget = () => (reviewsSeen.clear(), threadsSeen.clear())
   const g: GhApi = {
     get: api.get,
-    send: (m, e, b) => (reviewsSeen.clear(), api.send(m, e, b)),
-    graphql: (op, v) => (op.startsWith('threads') ? null : reviewsSeen.clear(), api.graphql(op, v))
+    send: (m, e, b) => (forget(), api.send(m, e, b)),
+    graphql: (op, v) => (op.startsWith('threads') ? null : forget(), api.graphql(op, v))
   }
   const [owner, name] = projectPath.split('/')
   if (!owner || !name || projectPath.split('/').length !== 2) throw new ReviewError('bad_remote', `${projectPath} is not an owner/repository path on ${host}.`)
   const repo = `repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`
   const pr = (n: number) => `${repo}/pulls/${n}`
+  const prKey = (n: number) => `${host}/${projectPath}#${n}`
   const intents = (n: number) => {
-    const k = `${host}/${projectPath}#${n}`
+    const k = prKey(n)
     if (!resolveAfter.has(k)) resolveAfter.set(k, new Map())
     return resolveAfter.get(k)!
   }
@@ -257,7 +279,43 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     if (!reviewsSeen.has(n)) reviewsSeen.set(n, paged<RawReview>(`${pr(n)}/reviews`))
     return reviewsSeen.get(n)!
   }
-  const pendingComments = (n: number, r: RawReview) => paged<RawComment>(`${pr(n)}/reviews/${r.id}/comments`)
+  const threadsRaw = (n: number): RawThread[] => {
+    const hit = threadsSeen.get(n)
+    if (hit) return hit
+    const out: RawThread[] = []
+    let op: GqlName = 'threads'
+    let after: string | null = null
+    for (let page = 0; page < 20; page++) {
+      let data: any
+      try {
+        data = g.graphql(op, { owner, name, number: n, after })
+      } catch (e) {
+        if (op === 'threads' && /subjectType/.test(String((e as Error).message))) {
+          op = 'threadsLegacy'
+          page--
+          continue
+        }
+        throw e
+      }
+      const rt = data?.repository?.pullRequest?.reviewThreads
+      out.push(...((rt?.nodes ?? []) as RawThread[]))
+      if (!rt?.pageInfo?.hasNextPage) break
+      after = rt.pageInfo.endCursor
+    }
+    threadsSeen.set(n, out)
+    return out
+  }
+  /** The person's pending comments (of review `r`), each with its thread. */
+  const pendingComments = (n: number, r: RawReview): PendingItem[] => {
+    const out: PendingItem[] = []
+    for (const t of threadsRaw(n))
+      t.comments.nodes.forEach((c, i) => {
+        if (c.state === 'PENDING' && (c.pullRequestReview?.databaseId == null || c.pullRequestReview.databaseId === r.id)) out.push({ id: c.databaseId, nodeId: c.id, body: c.body, thread: t, first: i === 0 })
+      })
+    return out
+  }
+  /** The summary: Spyhop's own until submit, else one set on GitHub (only possible when a review is started with a body). */
+  const summaryOf = (n: number, r: RawReview | null) => summaries.get(prKey(n)) ?? (r?.body?.trim() ? r.body : '')
   /** The merge-base of the PR's base and head: what GitHub's "Files changed" compares. */
   const mergeBase = (base: string, head: string): string => {
     const k = `${base}...${head}`
@@ -312,49 +370,28 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     if (!review?.node_id) throw new ReviewError('github_rejected', 'GitHub did not start a pending review.')
     return { review, created: true }
   }
-  const replyThreads = (n: number, comments: RawComment[], threads?: Discussion[]) => {
-    const map = new Map<number, string>()
-    if (!comments.some((c) => c.in_reply_to_id)) return map
-    for (const t of threads ?? listThreads(n)) for (const x of t.notes) map.set(x.id, t.id)
-    return map
+  const toDraft = (n: number, c: PendingItem, r: RawReview): Draft => {
+    const t = c.thread
+    if (!c.first) return { id: c.id, note: c.body, position: null, replyTo: t.id, resolveDiscussion: intents(n).has(c.id) }
+    // a pending thread: its own place (line, or the original line when it is already outdated)
+    const position = commentPosition({ id: c.id, node_id: c.nodeId, body: c.body, path: t.path, line: t.line ?? t.originalLine ?? null, side: t.diffSide, start_line: t.startLine ?? t.originalStartLine ?? null, start_side: t.startDiffSide, subject_type: t.subjectType === 'FILE' ? 'file' : 'line', commit_id: r.commit_id ?? null })
+    return { id: c.id, note: c.body, position, replyTo: null, resolveDiscussion: false }
   }
-  const toDraft = (n: number, c: RawComment, threadOf: Map<number, string>): Draft => {
-    const replyTo = c.in_reply_to_id ? threadOf.get(c.in_reply_to_id) ?? `comment-${c.in_reply_to_id}` : null
-    return { id: c.id, note: c.body, position: replyTo ? null : commentPosition(c), replyTo, resolveDiscussion: !!(replyTo && intents(n).has(c.id)) }
-  }
-  const summaryDraft = (r: RawReview): Draft => ({ id: SUMMARY_ID, note: r.body ?? '', position: null, replyTo: null, resolveDiscussion: false })
+  const summaryDraft = (text: string): Draft => ({ id: SUMMARY_ID, note: text, position: null, replyTo: null, resolveDiscussion: false })
   function listThreads(n: number): Discussion[] {
     const out: Discussion[] = []
-    let op: GqlName = 'threads'
-    let after: string | null = null
-    for (let page = 0; page < 20; page++) {
-      let data: any
-      try {
-        data = g.graphql(op, { owner, name, number: n, after })
-      } catch (e) {
-        if (op === 'threads' && /subjectType/.test(String((e as Error).message))) {
-          op = 'threadsLegacy'
-          page--
-          continue
-        }
-        throw e
-      }
-      const rt = data?.repository?.pullRequest?.reviewThreads
-      for (const t of (rt?.nodes ?? []) as RawThread[]) {
-        // the person's own pending comments are drafts, not thread notes
-        const cs = t.comments.nodes.filter((c) => c.state !== 'PENDING')
-        if (!cs.length) continue
-        out.push({
-          id: t.id,
-          resolvable: true,
-          resolved: t.isResolved,
-          outdated: t.isOutdated,
-          position: threadPosition(t),
-          notes: cs.map((c) => note(c.databaseId, c.author?.login ?? null, c.author?.name || null, c.body, c.createdAt, true, t.isResolved))
-        })
-      }
-      if (!rt?.pageInfo?.hasNextPage) break
-      after = rt.pageInfo.endCursor
+    for (const t of threadsRaw(n)) {
+      // the person's own pending comments are drafts, not thread notes
+      const cs = t.comments.nodes.filter((c) => c.state !== 'PENDING')
+      if (!cs.length) continue
+      out.push({
+        id: t.id,
+        resolvable: true,
+        resolved: t.isResolved,
+        outdated: t.isOutdated,
+        position: threadPosition(t),
+        notes: cs.map((c) => note(c.databaseId, c.author?.login ?? null, c.author?.name || null, c.body, c.createdAt, true, t.isResolved))
+      })
     }
     // the conversation and submitted review summaries: shown, not threads (nothing to reply to or resolve)
     for (const c of paged<RawIssueComment>(`${repo}/issues/${n}/comments`)) out.push({ id: `issue:${c.id}`, resolvable: false, resolved: false, canReply: false, position: null, notes: [note(c.id, c.user?.login ?? null, null, c.body, c.created_at, false, false)] })
@@ -409,23 +446,20 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
       requestRef: { src: `refs/pull/${i.number}/head`, dst: `refs/remotes/${remote}/pull/${i.number}` }
     }),
     listThreads,
-    listDrafts(n, threads) {
+    listDrafts(n) {
       const r = pending(n)
-      if (!r) return []
-      const cs = pendingComments(n, r)
-      const threadOf = replyThreads(n, cs, threads)
-      return [...(r.body?.trim() ? [summaryDraft(r)] : []), ...cs.map((c) => toDraft(n, c, threadOf))]
+      const summary = summaryOf(n, r)
+      return [...(summary.trim() ? [summaryDraft(summary)] : []), ...(r ? pendingComments(n, r).map((c) => toDraft(n, c, r)) : [])]
     },
     createDraft(n, d: NewDraft) {
       if (d.kind === 'general') {
-        const have = pending(n)
-        if (!have) {
-          const review = g.send('POST', `${pr(n)}/reviews`, { commit_id: getPull(n).head.sha, body: d.note }) as RawReview
-          return { draft: summaryDraft({ ...review, body: review?.body ?? d.note }), warning: null }
+        const have = summaryOf(n, pending(n))
+        const text = have.trim() ? `${have}\n\n${d.note}` : d.note
+        summaries.set(prKey(n), text)
+        return {
+          draft: summaryDraft(text),
+          warning: have.trim() ? 'GitHub keeps one summary per review: your comment was added to the end of it.' : 'GitHub takes the review summary only with the submit: Spyhop keeps it on this machine until you submit the review.'
         }
-        const body = have.body?.trim() ? `${have.body}\n\n${d.note}` : d.note
-        const review = g.send('PUT', `${pr(n)}/reviews/${have.id}`, { body }) as RawReview
-        return { draft: summaryDraft({ ...have, body: review?.body ?? body }), warning: have.body?.trim() ? 'GitHub keeps one summary per review: your comment was added to the end of it.' : null }
       }
       if (d.kind === 'reply') {
         const { review } = ensureReview(n, getPull(n).head.sha)
@@ -475,11 +509,12 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
         const err = ghError(e, 'GitHub refused the comment')
         if (d.kind !== 'file' || err.code !== 'github_rejected') throw err
         // GitHub Enterprise without file-level comments: into the review summary, naming the file
-        const r = pending(n) ?? review
+        const have = summaryOf(n, pending(n) ?? review)
         const text = `**\`${d.paths.new_path}\`**\n\n${d.note}`
-        const body = r.body?.trim() ? `${r.body}\n\n${text}` : text
-        g.send('PUT', `${pr(n)}/reviews/${r.id}`, { body })
-        return { draft: summaryDraft({ ...r, body }), warning: `This GitHub does not take whole-file comments (${err.message}); added to your review summary, naming the file.` }
+        const body = have.trim() ? `${have}\n\n${text}` : text
+        summaries.set(prKey(n), body)
+        dropIfEmpty(n)
+        return { draft: summaryDraft(body), warning: `This GitHub does not take whole-file comments (${err.message}); added to your review summary, naming the file.` }
       }
       const c = data?.addPullRequestReviewThread?.thread?.comments?.nodes?.[0]
       if (!c?.databaseId) throw new ReviewError('github_rejected', 'GitHub did not add the comment to your pending review.')
@@ -487,35 +522,39 @@ export function githubProvider(run: Run, cwd: string, host: string, projectPath:
     },
     updateDraft(n, id, text) {
       if (id === SUMMARY_ID) {
-        const r = pending(n)
-        if (!r) throw new ReviewError('bad_draft', 'You have no pending review on this PR any more. Reload the review.')
-        g.send('PUT', `${pr(n)}/reviews/${r.id}`, { body: text })
-        return summaryDraft({ ...r, body: text })
+        summaries.set(prKey(n), text)
+        return summaryDraft(text)
       }
-      const { c } = findComment(n, id)
-      g.graphql('updateComment', { input: { pullRequestReviewCommentId: c.node_id, body: text } })
-      return toDraft(n, { ...c, body: text }, new Map())
+      const { r, c } = findComment(n, id)
+      g.graphql('updateComment', { input: { pullRequestReviewCommentId: c.nodeId, body: text } })
+      return toDraft(n, { ...c, body: text }, r)
     },
     deleteDraft(n, id) {
       if (id === SUMMARY_ID) {
+        summaries.delete(prKey(n))
         const r = pending(n)
         if (!r) return
+        // a summary set on GitHub (a review started with a body) can be emptied; without one there is nothing there
         if (!pendingComments(n, r).length) g.send('DELETE', `${pr(n)}/reviews/${r.id}`)
-        else g.send('PUT', `${pr(n)}/reviews/${r.id}`, { body: '' })
+        else if (r.body?.trim()) g.send('PUT', `${pr(n)}/reviews/${r.id}`, { body: '' })
         return
       }
       const { c } = findComment(n, id)
-      g.graphql('deleteComment', { input: { id: c.node_id } })
+      g.graphql('deleteComment', { input: { id: c.nodeId } })
       intents(n).delete(id)
       dropIfEmpty(n)
     },
     submit(n, event: SubmitEvent) {
       if (!['COMMENT', 'APPROVE', 'REQUEST_CHANGES'].includes(event)) throw new ReviewError('bad_event', `Not a review event: ${event}.`)
-      const r = pending(n)
-      if (!r) throw new ReviewError('conflict', 'You have no pending review on this PR (submitted elsewhere?). Nothing was submitted.')
-      if (event === 'REQUEST_CHANGES' && !r.body?.trim()) throw new ReviewError('needs_summary', 'GitHub needs a general comment (the review summary) to request changes. Write one, then submit again.')
-      const comments = pendingComments(n, r)
-      g.send('POST', `${pr(n)}/reviews/${r.id}/events`, { event, ...(r.body?.trim() ? { body: r.body } : {}) })
+      let r = pending(n)
+      const body = summaryOf(n, r)
+      if (!r && !body.trim() && event !== 'APPROVE') throw new ReviewError('conflict', 'You have no pending review on this PR (submitted elsewhere?). Nothing was submitted.')
+      if (event === 'REQUEST_CHANGES' && !body.trim()) throw new ReviewError('needs_summary', 'GitHub needs a general comment (the review summary) to request changes. Write one, then submit again.')
+      const comments = r ? pendingComments(n, r) : []
+      // only a summary (or a bare approval): start the review now, then submit it
+      if (!r) r = g.send('POST', `${pr(n)}/reviews`, { commit_id: getPull(n).head.sha }) as RawReview
+      g.send('POST', `${pr(n)}/reviews/${r.id}/events`, { event, ...(body.trim() ? { body } : {}) })
+      summaries.delete(prKey(n))
       const warnings: string[] = []
       const want = intents(n)
       for (const c of comments) {

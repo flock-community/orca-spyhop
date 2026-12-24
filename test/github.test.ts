@@ -357,13 +357,17 @@ test('pending review: created once on the head, reused; RIGHT / LEFT / range / f
     assert.equal(file.ok, true, JSON.stringify(file.error))
     const t6 = env.gh.ops('addPullRequestReviewThread')[5].vars.input
     assert.deepEqual([t6.subjectType, t6.line, t6.side], ['FILE', undefined, undefined])
-    // general: the review summary; a second one is added to it
+    // general: the review summary, kept by Spyhop until submit (GitHub refuses a body on a pending
+    // review started without one); a second one is added to it
     const g1 = (await worker.request('mr.draft.save', { ...ref, kind: 'general', note: 'Looks good overall' })) as any
-    assert.equal(g1.ok, true)
+    assert.equal(g1.ok, true, JSON.stringify(g1.error))
     assert.equal(g1.draft.id, SUMMARY_ID)
+    assert.match(g1.warning, /only with the submit/)
     const g2 = (await worker.request('mr.draft.save', { ...ref, kind: 'general', note: 'One more thing' })) as any
     assert.match(g2.warning, /one summary per review/)
-    assert.equal(env.gh.state.reviews[0].body, 'Looks good overall\n\nOne more thing')
+    assert.equal(g2.draft.note, 'Looks good overall\n\nOne more thing')
+    assert.equal(env.gh.state.reviews[0].body, '', 'nothing sent to GitHub yet')
+    assert.ok(!env.gh.calls.some((c) => c.method === 'PUT'))
     // reply to the thread, resolving it after submit
     const reply = (await worker.request('mr.draft.save', { ...ref, kind: 'reply', discussionId: 'PRRT_kwDOAbc123', resolve: true, note: 'Fixed' })) as any
     assert.equal(reply.ok, true, JSON.stringify(reply.error))
@@ -385,7 +389,7 @@ test('pending review: created once on the head, reused; RIGHT / LEFT / range / f
     assert.equal(env.gh.ops('updatePullRequestReviewComment')[0].vars.input.pullRequestReviewCommentId, `PRRC_${add.draft.id}`)
     assert.equal(env.gh.state.comments.find((c) => c.id === add.draft.id).body, 'Edited')
     await worker.request('mr.draft.save', { ...ref, kind: 'general', draftId: SUMMARY_ID, note: 'Summary, edited' })
-    assert.equal(env.gh.state.reviews[0].body, 'Summary, edited')
+    assert.equal(((await worker.request('mr.review.state', { mr: 7 })) as any).drafts[0].note, 'Summary, edited')
     const del = (await worker.request('mr.draft.delete', { mr: 7, id: file.draft.id })) as any
     assert.equal(del.ok, true, JSON.stringify(del.error))
     assert.equal(env.gh.ops('deletePullRequestReviewComment').length, 1)
@@ -519,11 +523,21 @@ test('older GitHub Enterprise: no subjectType on threads, no file comments (into
     assert.equal(res.ok, true, JSON.stringify(res.error))
     assert.match(res.warning, /does not take whole-file comments/)
     assert.equal(res.draft.id, SUMMARY_ID)
-    assert.ok(env.gh.state.reviews[0].body.includes(f.path) && env.gh.state.reviews[0].body.includes('About this file'))
-    // deleting the only draft (the summary) discards the empty pending review
+    assert.ok(res.draft.note.includes(f.path) && res.draft.note.includes('About this file'))
+    assert.equal(env.gh.state.reviews.length, 0, 'the pending review started for it was empty and is discarded')
+    // a summary alone: the review is started at submit and gets it as its body
+    let pre = (await worker.request('mr.review.preview', { mr: 7, key })) as any
+    assert.deepEqual(pre.items.map((i: any) => i.id), [SUMMARY_ID])
+    const pub = (await worker.request('mr.review.publish', { mr: 7, key, ids: [SUMMARY_ID] })) as any
+    assert.equal(pub.ok, true, JSON.stringify(pub.error))
+    assert.ok(env.gh.state.submitted[0].body!.includes('About this file'))
+    pre = (await worker.request('mr.review.preview', { mr: 7, key })) as any
+    assert.deepEqual(pre.items, [], 'the summary is gone after the submit')
+    // deleting a summary
+    await worker.request('mr.draft.save', { mr: 7, key, kind: 'general', note: 'again' })
     const del = (await worker.request('mr.draft.delete', { mr: 7, id: SUMMARY_ID })) as any
     assert.equal(del.ok, true, JSON.stringify(del.error))
-    assert.equal(env.gh.state.reviews.length, 0)
+    assert.equal(((await worker.request('mr.review.state', { mr: 7 })) as any).drafts.length, 0)
   } finally {
     await worker.deactivate()
     env.done()

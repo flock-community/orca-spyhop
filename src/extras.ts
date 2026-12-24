@@ -8,6 +8,7 @@ import { ReviewError, type Run } from './core/exec.ts'
 import { defaultCacheDir, findRemote, providerFor, resolveRepo, type ModelCache, type Remote, type RemoteOptions } from './core/load.ts'
 import * as GL from './core/gitlab.ts'
 import { refText, WORDS, type Provider, type SubmitEvent } from './core/provider.ts'
+import { summaryStore } from './core/github.ts'
 import { analyse, makeClaudeRunner, planChunks, RiskCache, riskKey, riskSettingsFrom, type ClaudeRunner, type RiskResult } from './core/risk.ts'
 import { defaultCliRun, findOrcaCli, openInOrca, type CliRun } from './core/open.ts'
 import { differsFromRev, updateCheckout } from './core/fetch.ts'
@@ -52,7 +53,25 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
     if (!remote) throw new ReviewError('no_remote', 'This repository has no GitLab or GitHub remote.')
     const p: Provider | null = providerFor(remote, run, repo.root, opts)
     if (!p) throw new ReviewError('no_provider', `${remote.host} is not a GitLab or GitHub host.`, 'If it is one, map it in Settings → Spyhop → Code hosts.')
+    if (p.kind === 'github' && !summariesLoaded) {
+      summariesLoaded = true
+      try {
+        summaryStore.load(await orca.storage.get('githubSummaries'))
+      } catch {
+        // nothing saved
+      }
+    }
     return { run, ws, repo, remote, p, words: WORDS[p.kind], label: refText(p.kind, input.mr), iid: input.mr }
+  }
+  /** GitHub review summaries are Spyhop's until submit: kept in the plugin's own storage. */
+  let summariesLoaded = false
+  async function saveSummaries(p: Provider) {
+    if (p.kind !== 'github') return
+    try {
+      await orca.storage.set('githubSummaries', summaryStore.all())
+    } catch {
+      // kept in memory
+    }
   }
 
   function modelFor(key: string): ReviewModel {
@@ -125,6 +144,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
           return { draft: x.p.updateDraft(x.iid, input.draftId, note), warning: null }
         } catch (e) {
           throw x.p.error(e, 'Could not save the draft')
+        } finally {
+          await saveSummaries(x.p)
         }
       }
       if (input.kind === 'general' || input.kind === 'reply') {
@@ -133,6 +154,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
           return input.kind === 'general' ? x.p.createDraft(x.iid, { kind: 'general', note }) : x.p.createDraft(x.iid, { kind: 'reply', note, threadId: input.discussionId!, resolve: !!input.resolve })
         } catch (e) {
           throw x.p.error(e, what)
+        } finally {
+          await saveSummaries(x.p)
         }
       }
       const m = modelFor(input.key)
@@ -157,6 +180,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
           return { draft: r.draft, warning: join(warning, r.warning) }
         } catch (e) {
           throw x.p.error(e, what)
+        } finally {
+          await saveSummaries(x.p)
         }
       }
       if (!input.start) throw new ReviewError('bad_line', 'Pick a line first.')
@@ -194,6 +219,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
         x.p.deleteDraft(x.iid, input.id)
       } catch (e) {
         throw x.p.error(e, 'Could not delete the draft')
+      } finally {
+        await saveSummaries(x.p)
       }
       return {}
     }) as never
@@ -248,6 +275,8 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
         warnings = p.x.p.submit(p.x.iid, event).warnings
       } catch (e) {
         throw p.x.p.error(e, `${p.x.words.host} did not publish the review`)
+      } finally {
+        await saveSummaries(p.x.p)
       }
       orca.log(`published ${p.items.length} drafts on ${p.x.label}${event !== 'COMMENT' ? ` (${event})` : ''}`)
       return { published: p.items.length, warnings }

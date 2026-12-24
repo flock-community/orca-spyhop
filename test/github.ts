@@ -44,9 +44,13 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     const input = vars.input ?? {}
     if (query.includes('reviewThreads(')) {
       if (opts.legacyThreads && query.includes('subjectType')) return { errors: [{ message: "Field 'subjectType' doesn't exist on type 'PullRequestReviewThread'" }] }
-      // the viewer's pending comments show up in threads too (state PENDING): the plugin drops them
-      const mine = state.comments.filter((c) => !c.in_reply_to_id).map((c) => ({ id: `PRRT_pending${c.id}`, isResolved: false, isOutdated: false, path: c.path, line: c.line, startLine: c.start_line, diffSide: c.side ?? 'RIGHT', startDiffSide: c.start_side, subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE', comments: { nodes: [{ id: c.node_id, databaseId: c.id, body: c.body, createdAt: '', state: 'PENDING', author: { login: viewer } }] } }))
-      return { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [...state.threads, ...mine] } } } } }
+      // as on github.com: the viewer's pending comments are in the threads (state PENDING, with their
+      // review): new ones as threads of their own, replies inside the thread they answer
+      const pend = (c: any) => ({ id: c.node_id, databaseId: c.id, body: c.body, createdAt: '', state: 'PENDING', pullRequestReview: { databaseId: c.review_id }, author: { login: viewer } })
+      const strip = (t: any) => (opts.legacyThreads ? (({ subjectType, ...x }: any) => x)(t) : t)
+      const old = state.threads.map((t) => strip({ ...t, comments: { nodes: [...t.comments.nodes, ...state.comments.filter((c) => c.in_reply_to_id && t.comments.nodes.some((y: any) => y.databaseId === c.in_reply_to_id)).map(pend)] } }))
+      const mine = state.comments.filter((c) => !c.in_reply_to_id).map((c) => strip({ id: `PRRT_pending${c.id}`, isResolved: false, isOutdated: false, path: c.path, line: c.subject_type === 'file' ? 1 : c.line, startLine: c.start_line, originalLine: c.line, originalStartLine: c.start_line, diffSide: c.side ?? 'RIGHT', startDiffSide: c.start_side, subjectType: c.subject_type === 'file' ? 'FILE' : 'LINE', comments: { nodes: [pend(c)] } }))
+      return { data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [...old, ...mine] } } } } }
     }
     const review = pending()
     if (query.includes('addPullRequestReviewThread(')) {
@@ -116,8 +120,11 @@ export function mockGithub(real: (cmd: string, args: string[], cwd: string) => s
     const rm = /^\/reviews\/(\d+)(\/comments|\/events)?$/.exec(sub)
     const r = rm ? state.reviews.find((x) => x.id === Number(rm[1])) : null
     if (!rm || !r) throw ghErr(404, 'Not Found')
-    if (method === 'GET' && rm[2] === '/comments') return page(state.comments.filter((c) => c.review_id === r.id).map(({ review_id, ...c }) => ({ ...c, pull_request_review_id: review_id })), pm[2])
+    // as on github.com: the legacy comment shape, without line / side / start_line / subject_type
+    if (method === 'GET' && rm[2] === '/comments') return page(state.comments.filter((c) => c.review_id === r.id).map((c) => ({ id: c.id, node_id: c.node_id, body: c.body, path: c.path, position: 6, original_position: 6, commit_id: c.commit_id, pull_request_review_id: c.review_id })), pm[2])
     if (method === 'PUT' && !rm[2]) {
+      // as on github.com: a review without a body cannot get one before it is submitted
+      if (!r.body) throw ghErr(422, 'Could not edit a review with a missing body.')
       r.body = body.body
       return r
     }
