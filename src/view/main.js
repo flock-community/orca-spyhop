@@ -7,8 +7,15 @@ import * as resize from './resize.js'
 import * as tagView from './tags.js'
 import { createFlow } from './flow.js'
 
-/** @type {any} */
-let orcaApi = null
+/** Orca's frame API and which surface this page is. */
+export const host = {
+  /** Orca's frame API (global `orca`, or the pop-out's shim). @type {any} */
+  orca: null,
+  /** @type {'panel'|'tab'|'popout'} */
+  surface: 'panel',
+  /** The workspace / MR an editor tab or pop-out shows. @type {{workspaceId:string, mode:string, mr:number|null}|null} */
+  fixed: null
+}
 const getElement = (/** @type {string} */ selector) => /** @type {HTMLElement} */ (document.querySelector(selector))
 const SVGNS = 'http://www.w3.org/2000/svg'
 /** @param {string} tag @param {Record<string, any>} attrs @param {Element} [parent] */
@@ -69,7 +76,7 @@ const state = {
 // ---------- storage: the plugin's own (orca.storage); sandboxed frames block the browser's ----------
 async function storeGet(/** @type {string} */ key, /** @type {any} */ fallback) {
   try {
-    const value = await orcaApi?.storage?.get(key)
+    const value = await host.orca?.storage?.get(key)
     return value ?? fallback
   } catch {
     return fallback
@@ -77,9 +84,9 @@ async function storeGet(/** @type {string} */ key, /** @type {any} */ fallback) 
 }
 async function storeSet(/** @type {string} */ key, /** @type {any} */ value) {
   // a tab or pop-out shares the panel's settings and filters, but not its workspace choice / pin
-  if (SURFACE !== 'panel' && ['pinned', 'pickedWorkspace', 'sourceByWorkspace'].includes(key)) return
+  if (host.surface !== 'panel' && ['pinned', 'pickedWorkspace', 'sourceByWorkspace'].includes(key)) return
   try {
-    await orcaApi?.storage?.set(key, value)
+    await host.orca?.storage?.set(key, value)
   } catch {
     // storage is a convenience; ignore refusals
   }
@@ -209,7 +216,7 @@ function renderTitle() {
     getElement('#title').title = `${data.mr.title}\n${data.mr.source} → ${data.mr.target}${data.mr.author ? ` · @${data.mr.author}` : ''}`
     getElement('#mrLink').onclick = () => {
       const url = data.mr.url
-      if (orcaApi?.shell?.openExternal) void orcaApi.shell.openExternal(url).catch(() => {})
+      if (host.orca?.shell?.openExternal) void host.orca.shell.openExternal(url).catch(() => {})
     }
   } else {
     getElement('#title').textContent = `${state.load?.repo.branch ?? 'HEAD'} vs ${state.load?.target.baseRef ?? 'default branch'}`
@@ -235,9 +242,9 @@ async function restoreSource() {
 
 /** @param {{force?: boolean}} [options] */
 async function load(options = {}) {
-  if (!orcaApi) return
+  if (!host.orca) return
   if (!state.workspaceId) {
-    if (wsError) showError(wsError, retryStart)
+    if (workspaceList.error) showError(workspaceList.error, retryStart)
     else showError({ code: 'no_workspace', message: 'Pick a workspace to review.', hint: 'Use the workspace picker at the top.' })
     return
   }
@@ -252,7 +259,7 @@ async function load(options = {}) {
   getElement('#refreshBtn').setAttribute('disabled', '')
   try {
     const input = { workspaceId: state.workspaceId, mode: state.mode, mr: state.mode === 'mr' ? state.mr : null, force: !!options.force }
-    const answer = await orcaApi.plugin.request('mr.load', input, { timeoutMs: 120000 })
+    const answer = await host.orca.plugin.request('mr.load', input, { timeoutMs: 120000 })
     if (loadSeq !== state.seq) return
     if (!answer?.ok) {
       state.load = null
@@ -278,7 +285,7 @@ async function load(options = {}) {
     busy('Receiving the model…', `${Math.round(answer.size / 1024)} KB in ${answer.chunks} part${answer.chunks > 1 ? 's' : ''}`)
     let text = ''
     for (let i = 0; i < answer.chunks; i++) {
-      const part = await orcaApi.plugin.request('mr.chunk', { key: answer.key, index: i }, { timeoutMs: 60000 })
+      const part = await host.orca.plugin.request('mr.chunk', { key: answer.key, index: i }, { timeoutMs: 60000 })
       if (loadSeq !== state.seq) return
       if (part?.error) throw Object.assign(new Error(part.error.message), { code: part.error.code })
       text += part.data
@@ -351,7 +358,7 @@ function showModel(data, key) {
   requestAnimationFrame(fit)
   void loadReview()
   void loadRisk()
-  flow?.reset()
+  mainViewState.flow?.reset()
 }
 
 // ---------- side lists ----------
@@ -520,7 +527,7 @@ function setSide(/** @type {boolean} */ open) {
   // the map area moved: shift the drawing back so it stays where it was on screen
   const delta = svg.getBoundingClientRect().left - before
   if (delta) {
-    panX = resize.keepView(panX, delta)
+    mapView.panX = resize.keepView(mapView.panX, delta)
     apply()
   }
 }
@@ -810,17 +817,17 @@ function renderSelNote() {
 getElement('#legend').innerHTML = viewLogic.legendHtml()
 
 // ---------- zoom / pan ----------
-let zoom = 1
-let panX = 20
-let panY = 50
+/** The map's transform: scale and translation (px). */
+const mapView = { zoom: 1, panX: 20, panY: 50 }
+
 let moved = false
-const apply = () => viewportGroup.setAttribute('transform', `translate(${panX},${panY}) scale(${zoom})`)
+const apply = () => viewportGroup.setAttribute('transform', `translate(${mapView.panX},${mapView.panY}) scale(${mapView.zoom})`)
 const clampZoom = (/** @type {number} */ value) => Math.min(4, Math.max(0.05, value))
 function zoomAt(/** @type {number} */ pointX, /** @type {number} */ pointY, /** @type {number} */ factor) {
-  const nextZoom = clampZoom(zoom * factor)
-  panX = pointX - (pointX - panX) * (nextZoom / zoom)
-  panY = pointY - (pointY - panY) * (nextZoom / zoom)
-  zoom = nextZoom
+  const nextZoom = clampZoom(mapView.zoom * factor)
+  mapView.panX = pointX - (pointX - mapView.panX) * (nextZoom / mapView.zoom)
+  mapView.panY = pointY - (pointY - mapView.panY) * (nextZoom / mapView.zoom)
+  mapView.zoom = nextZoom
   apply()
 }
 svg.addEventListener(
@@ -836,7 +843,7 @@ svg.addEventListener(
 let drag = null
 svg.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return
-  drag = { x: event.clientX, y: event.clientY, tx: panX, ty: panY, id: event.pointerId }
+  drag = { x: event.clientX, y: event.clientY, tx: mapView.panX, ty: mapView.panY, id: event.pointerId }
   moved = false
 })
 window.addEventListener('pointermove', (event) => {
@@ -853,8 +860,8 @@ window.addEventListener('pointermove', (event) => {
     }
   }
   if (moved) {
-    panX = drag.tx + dx
-    panY = drag.ty + dy
+    mapView.panX = drag.tx + dx
+    mapView.panY = drag.ty + dy
     apply()
   }
 })
@@ -882,9 +889,9 @@ function fit() {
   if (!bounds.width || !rect.width) return
   const top = 44
   const bottom = getElement('#legend').offsetHeight + 16
-  zoom = clampZoom(Math.min(1.2, Math.min((rect.width - 24) / bounds.width, (rect.height - top - bottom) / bounds.height)))
-  panX = 12 - bounds.x * zoom + Math.max(0, (rect.width - 24 - bounds.width * zoom) / 2)
-  panY = top - bounds.y * zoom
+  mapView.zoom = clampZoom(Math.min(1.2, Math.min((rect.width - 24) / bounds.width, (rect.height - top - bottom) / bounds.height)))
+  mapView.panX = 12 - bounds.x * mapView.zoom + Math.max(0, (rect.width - 24 - bounds.width * mapView.zoom) / 2)
+  mapView.panY = top - bounds.y * mapView.zoom
   apply()
 }
 getElement('#fit').onclick = fit
@@ -908,25 +915,25 @@ function focusNode(/** @type {string} */ id) {
   const svgRect = svg.getBoundingClientRect()
   const panel = getElement('#panel')
   const panelW = panel.classList.contains('open') && panel.offsetWidth < svgRect.width * 0.9 ? panel.offsetWidth : 0
-  zoom = Math.max(zoom, 0.8)
-  panX = (svgRect.width - panelW) / 2 - (rect.x + rect.w / 2) * zoom
-  panY = svgRect.height / 2 - (rect.y + 17) * zoom
+  mapView.zoom = Math.max(mapView.zoom, 0.8)
+  mapView.panX = (svgRect.width - panelW) / 2 - (rect.x + rect.w / 2) * mapView.zoom
+  mapView.panY = svgRect.height / 2 - (rect.y + 17) * mapView.zoom
   apply()
 }
 
 // ---------- resizable lists and drawer ----------
 /** Stored widths (px) per panel: { side?, drawer? }. */
-let widths = /** @type {Record<string, number>} */ ({})
+const panelSizes = { widths: /** @type {Record<string, number>} */ ({}) }
 const appEl = getElement('#app')
 const mainEl = getElement('#main')
 const narrow = () => matchMedia('(max-width: 760px)').matches
 const totalOf = (/** @type {resize.PanelId} */ id) => (id === 'side' ? appEl.clientWidth : mainEl.clientWidth || appEl.clientWidth)
-const widthOf = (/** @type {resize.PanelId} */ id) => resize.effectiveWidth(id, widths[id], totalOf(id))
+const widthOf = (/** @type {resize.PanelId} */ id) => resize.effectiveWidth(id, panelSizes.widths[id], totalOf(id))
 /** Puts the widths on the page (re-clamped to the current window) and the handles' aria values. */
 function applyWidths() {
   const side = widthOf('side')
   appEl.style.setProperty('--side-w', `${side}px`)
-  const drawer = resize.effectiveWidth('drawer', widths.drawer, mainEl.clientWidth || appEl.clientWidth - side)
+  const drawer = resize.effectiveWidth('drawer', panelSizes.widths.drawer, mainEl.clientWidth || appEl.clientWidth - side)
   getElement('#panel').style.setProperty('--panel-w', `${drawer}px`)
   for (const [id, handleSelector, defaultWidth] of /** @type {[resize.PanelId, string, number][]} */ ([
     ['side', '#sideHandle', side],
@@ -949,15 +956,15 @@ function updateOccupy() {
 /** Sets a panel's width (null: back to the default), keeps the map still, stores it. */
 function setWidth(/** @type {resize.PanelId} */ id, /** @type {number|null} */ width, save = true) {
   const before = svg.getBoundingClientRect().left
-  if (width == null) delete widths[id]
-  else widths[id] = resize.clampWidth(id, width, totalOf(id))
+  if (width == null) delete panelSizes.widths[id]
+  else panelSizes.widths[id] = resize.clampWidth(id, width, totalOf(id))
   applyWidths()
   const delta = svg.getBoundingClientRect().left - before
   if (delta) {
-    panX = resize.keepView(panX, delta)
+    mapView.panX = resize.keepView(mapView.panX, delta)
     apply()
   }
-  if (save) void storeSet('panelWidths', resize.storeWidth(widths, id, width == null ? null : widths[id]))
+  if (save) void storeSet('panelWidths', resize.storeWidth(panelSizes.widths, id, width == null ? null : panelSizes.widths[id]))
 }
 function wireHandle(/** @type {resize.PanelId} */ id, /** @type {HTMLElement} */ handle) {
   /** @type {{x:number, w:number, pid:number}|null} */
@@ -981,7 +988,7 @@ function wireHandle(/** @type {resize.PanelId} */ id, /** @type {HTMLElement} */
     dragging = null
     handle.classList.remove('dragging')
     document.body.classList.remove('resizing')
-    void storeSet('panelWidths', resize.storeWidth(widths, id, widths[id] ?? null))
+    void storeSet('panelWidths', resize.storeWidth(panelSizes.widths, id, panelSizes.widths[id] ?? null))
   }
   handle.addEventListener('pointerup', end)
   handle.addEventListener('pointercancel', end)
@@ -1042,7 +1049,7 @@ async function openInEditor(/** @type {any} */ file, /** @type {number|null} */ 
   message.classList.remove('err')
   message.textContent = 'Opening…'
   try {
-    const answer = await orcaApi.plugin.request(
+    const answer = await host.orca.plugin.request(
       'mr.openFile',
       {
         workspaceId: state.load?.workspace?.id ?? state.workspaceId,
@@ -1506,7 +1513,7 @@ async function loadReview() {
   }
   const key = state.key
   try {
-    const answer = await orcaApi.plugin.request('mr.review.state', mrRef(), { timeoutMs: 60000 })
+    const answer = await host.orca.plugin.request('mr.review.state', mrRef(), { timeoutMs: 60000 })
     if (key !== state.key) return
     if (!answer?.ok) throw Object.assign(new Error(answer?.error?.message ?? 'no answer'), { code: answer?.error?.code })
     state.review = {
@@ -1675,7 +1682,7 @@ function wireThreads(/** @type {Element} */ root, /** @type {string} */ place, /
   root.querySelectorAll('.md a[data-href]').forEach((link) => {
     ;/** @type {HTMLElement} */ (link).onclick = () => {
       const url = /** @type {HTMLElement} */ (link).dataset.href
-      if (url && orcaApi?.shell?.openExternal) void orcaApi.shell.openExternal(url).catch(() => {})
+      if (url && host.orca?.shell?.openExternal) void host.orca.shell.openExternal(url).catch(() => {})
     }
   })
 }
@@ -1729,7 +1736,7 @@ async function saveComment(/** @type {boolean} */ resolve) {
   if (composer.kind === 'file') input.fileId = composer.fileId
   if (composer.kind === 'reply') Object.assign(input, { discussionId: composer.discussionId, resolve })
   try {
-    const answer = await orcaApi.plugin.request('mr.draft.save', input, { timeoutMs: 60000 })
+    const answer = await host.orca.plugin.request('mr.draft.save', input, { timeoutMs: 60000 })
     if (!answer?.ok) {
       composer.busy = false
       composer.error = `${answer?.error?.message ?? 'Not saved.'}${answer?.error?.hint ? ` ${answer.error.hint}` : ''}`
@@ -1761,7 +1768,7 @@ async function deleteDraft(/** @type {number} */ id) {
     ))
   )
     return
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request('mr.draft.delete', { ...mrRef(), id }, { timeoutMs: 60000 })
     .catch((/** @type {any} */ error) => ({ ok: false, error: { message: error.message } }))
   reviewMsg(answer?.ok ? 'Draft deleted.' : `Could not delete: ${answer?.error?.message}`, answer?.ok ? 'ok' : 'err')
@@ -1775,7 +1782,7 @@ async function resolveThread(/** @type {string} */ id, /** @type {boolean} */ re
     resolved ? 'Resolve thread' : 'Reopen thread'
   )
   if (!ok) return
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request('mr.discussion.resolve', { ...mrRef(), discussionId: id, resolved }, { timeoutMs: 60000 })
     .catch((/** @type {any} */ error) => ({ ok: false, error: { message: error.message } }))
   const message = answer?.ok ? `Thread ${resolved ? 'resolved' : 'reopened'}.` : `Could not change the thread: ${answer?.error?.message}`
@@ -1785,7 +1792,7 @@ async function resolveThread(/** @type {string} */ id, /** @type {boolean} */ re
 }
 async function submitReview() {
   if (!state.m?.data.mr) return
-  const pre = await orcaApi.plugin
+  const pre = await host.orca.plugin
     .request('mr.review.preview', { ...mrRef(), key: state.key }, { timeoutMs: 60000 })
     .catch((/** @type {any} */ error) => ({ ok: false, error: { message: error.message } }))
   if (!pre?.ok) return reviewMsg(`Could not read your drafts: ${pre?.error?.message}`, 'err')
@@ -1801,7 +1808,7 @@ async function submitReview() {
   const event =
     /** @type {HTMLInputElement|null} */ (getElement('#modalBody').querySelector('[name="reviewEvent"]:checked'))?.value ?? 'COMMENT'
   getElement('#submitReview').setAttribute('disabled', '')
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request(
       'mr.review.publish',
       { ...mrRef(), key: state.key, ids: pre.items.map((/** @type {any} */ i) => i.id), event },
@@ -1853,7 +1860,7 @@ function updateRiskFilter() {
 async function loadRisk() {
   if (!state.key) return
   const key = state.key
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request('mr.risk.get', { key, workspaceId: state.load?.workspace?.id }, { timeoutMs: 30000 })
     .catch(() => null)
   if (key !== state.key || !answer?.ok) return
@@ -1907,7 +1914,7 @@ function renderRisk(/** @type {any} */ info) {
 }
 async function runRisk() {
   if (!state.key || !state.m) return
-  const info = await orcaApi.plugin
+  const info = await host.orca.plugin
     .request('mr.risk.get', { key: state.key, workspaceId: state.load?.workspace?.id }, { timeoutMs: 30000 })
     .catch(() => null)
   const plan = info?.plan
@@ -1920,7 +1927,7 @@ async function runRisk() {
   state.riskError = null
   state.riskRunning = { stage: 'Starting', done: 0, total: plan?.chunks ?? 0 }
   renderRisk(info)
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request('mr.risk.run', { key: state.key, workspaceId: state.load?.workspace?.id, force: true }, { timeoutMs: 30000 })
     .catch((/** @type {any} */ error) => ({ ok: false, error: { code: error.code ?? 'failed', message: error.message } }))
   if (!answer?.ok) {
@@ -1933,7 +1940,7 @@ getElement('#riskRun').onclick = () => void runRisk()
 getElement('#riskCancel').onclick = () => {
   if (!state.key) return
   getElement('#riskCancel').setAttribute('disabled', '')
-  void orcaApi.plugin
+  void host.orca.plugin
     .request('mr.risk.cancel', { key: state.key }, { timeoutMs: 30000 })
     .finally(() => getElement('#riskCancel').removeAttribute('disabled'))
 }
@@ -1992,26 +1999,25 @@ getElement('#refreshBtn').onclick = (event) => {
 }
 
 // ---------- workspace picker ----------
-/** Ask the worker for the Git workspaces (and, with `withMrs`, their branches' open MRs). */
-/** Why the workspace list could not be read (not "0 workspaces"). @type {{code:string,message:string}|null} */
-let wsError = null
+/** Why the workspace list could not be read (not "0 workspaces"). */
+const workspaceList = { error: /** @type {{code:string,message:string}|null} */ (null) }
 async function refreshWorkspaces(/** @type {boolean} */ withMrs, refresh = false) {
   try {
-    const answer = await orcaApi.plugin.request('mr.workspaces', { withMrs, refresh }, { timeoutMs: withMrs ? 60000 : 20000 })
+    const answer = await host.orca.plugin.request('mr.workspaces', { withMrs, refresh }, { timeoutMs: withMrs ? 60000 : 20000 })
     if (!answer || !Array.isArray(answer.workspaces))
       throw Object.assign(new Error('The plugin worker gave no workspace list.'), { code: 'bad_answer' })
     state.workspaces = answer.workspaces
     if (answer.focusedId) state.focusedId = answer.focusedId
     state.mrsKnown = answer.mrsKnown
     state.mrFailed = answer.mrFailed ?? []
-    wsError = null
+    workspaceList.error = null
   } catch (error) {
     const err = /** @type {any} */ (error)
     if (withMrs && state.workspaces.length)
       state.mrFailed = [String(err?.message ?? error)] // the list is there; only the MR lookup failed
     else {
-      wsError = { code: err?.code ?? 'failed', message: `Could not read the workspace list: ${err?.message ?? error}` }
-      if (!state.load) showError(wsError, retryStart)
+      workspaceList.error = { code: err?.code ?? 'failed', message: `Could not read the workspace list: ${err?.message ?? error}` }
+      if (!state.load) showError(workspaceList.error, retryStart)
     }
   }
   renderPicker()
@@ -2020,12 +2026,12 @@ async function refreshWorkspaces(/** @type {boolean} */ withMrs, refresh = false
 async function retryStart() {
   busy('Retrying…')
   await refreshWorkspaces(false, true)
-  if (wsError) return
+  if (workspaceList.error) return
   await refreshWorkspaces(true, true)
   if (state.workspaceId) void load({})
   else {
     const id = viewLogic.chooseWorkspace(state.workspaces, {
-      picked: SURFACE === 'panel' ? await storeGet('pickedWorkspace', null) : FIXED ? { id: FIXED.workspaceId } : null,
+      picked: host.surface === 'panel' ? await storeGet('pickedWorkspace', null) : host.fixed ? { id: host.fixed.workspaceId } : null,
       focusedId: state.focusedId
     })
     if (id) void selectWorkspace(id, false)
@@ -2041,7 +2047,7 @@ function renderPicker() {
     ? viewLogic.workspaceLabel(workspace)
     : state.workspaces.length
       ? 'Pick a workspace'
-      : wsError
+      : workspaceList.error
         ? 'Workspace list unavailable (see the message)'
         : 'Finding workspaces…'
   getElement('#wsBtn').title = workspace ? `${workspace.path}\nClick to pick another workspace` : 'Pick the workspace to review'
@@ -2055,8 +2061,8 @@ function renderMenu() {
     state.focusedId
   )
   const count = state.workspaces.length
-  getElement('#wsFoot').textContent = wsError
-    ? `${wsError.message} ${viewLogic.channelHint(wsError)}`
+  getElement('#wsFoot').textContent = workspaceList.error
+    ? `${workspaceList.error.message} ${viewLogic.channelHint(workspaceList.error)}`
     : `${count} Git workspace${count === 1 ? '' : 's'}${state.mrsKnown ? '' : ' · looking up MRs and PRs…'}${state.mrFailed.length ? ` · MR / PR lookup failed: ${state.mrFailed.join(', ')}` : ''}`
 }
 function setMenu(/** @type {boolean} */ open) {
@@ -2103,7 +2109,7 @@ getElement('#pinBtn').onclick = () => {
 async function selectWorkspace(/** @type {string} */ id, /** @type {boolean} */ save) {
   const workspace = state.workspaces.find((/** @type {any} */ candidate) => candidate.id === id)
   if (!workspace) return
-  if (save && SURFACE === 'panel') void storeSet('pickedWorkspace', { id: workspace.id, path: workspace.path })
+  if (save && host.surface === 'panel') void storeSet('pickedWorkspace', { id: workspace.id, path: workspace.path })
   const changed = id !== state.workspaceId
   state.workspaceId = id
   state.workspaceName = workspace.name
@@ -2113,9 +2119,9 @@ async function selectWorkspace(/** @type {string} */ id, /** @type {boolean} */ 
   renderWhere()
   await restoreSource()
   // an editor tab / popped-out window shows the MR it was opened for
-  if (FIXED && FIXED.workspaceId === id && FIXED.mode !== 'auto') {
-    state.mode = FIXED.mode
-    state.mr = FIXED.mr
+  if (host.fixed && host.fixed.workspaceId === id && host.fixed.mode !== 'auto') {
+    state.mode = host.fixed.mode
+    state.mr = host.fixed.mr
     syncSourceControls()
   }
   await load()
@@ -2149,7 +2155,7 @@ async function doUpdateCheckout() {
     'Fast-forward'
   )
   if (!ok) return
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request(
       'mr.updateCheckout',
       { workspaceId: state.load?.workspace?.id ?? state.workspaceId, mr: state.m.data.mr.iid },
@@ -2167,7 +2173,7 @@ let headTimer = /** @type {any} */ (null)
 let lastHeadCheck = 0
 async function headCheckMinutes() {
   try {
-    const value = await orcaApi?.settings?.get('headCheckMinutes')
+    const value = await host.orca?.settings?.get('headCheckMinutes')
     return typeof value === 'number' && value >= 0 ? value : 2
   } catch {
     return 2
@@ -2178,7 +2184,7 @@ async function checkHead() {
   if (document.visibilityState === 'hidden' || !state.load || state.load.target.mode !== 'mr' || !state.m?.data.mr) return
   lastHeadCheck = Date.now()
   const key = state.key
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request('mr.headCheck', { workspaceId: state.load.workspace?.id ?? state.workspaceId, mr: state.m.data.mr.iid }, { timeoutMs: 30000 })
     .catch(() => null)
   if (!answer?.ok || key !== state.key) return
@@ -2200,44 +2206,45 @@ document.addEventListener('visibilitychange', async () => {
 })
 
 // ---------- other surfaces: editor tab, pop-out window ----------
-/** @type {'panel'|'tab'|'popout'} */
-let SURFACE = 'panel'
-/** The workspace / MR an editor tab or pop-out shows. @type {{workspaceId:string, mode:string, mr:number|null}|null} */
-let FIXED = null
+
 async function renderSurfaceButtons() {
-  const info = await orcaApi.plugin.request('mr.surfaces', null, { timeoutMs: 10000 }).catch(() => null)
-  getElement('#popBtn').hidden = SURFACE === 'popout' || !info?.popout
-  getElement('#tabBtn').hidden = SURFACE === 'tab' || !info?.editorTab
-  flowInfo = {
+  const info = await host.orca.plugin.request('mr.surfaces', null, { timeoutMs: 10000 }).catch(() => null)
+  getElement('#popBtn').hidden = host.surface === 'popout' || !info?.popout
+  getElement('#tabBtn').hidden = host.surface === 'tab' || !info?.editorTab
+  mainViewState.flowInfo = {
     enabled: info?.flow !== false,
     docs: typeof info?.flowDocs === 'string' ? info.flowDocs : null,
     collapseAbove: Number(info?.flowCollapseAbove) || 250
   }
-  getElement('#vFlow').hidden = !flowInfo.enabled
-  if (!flowInfo.enabled && mainView === 'flow') setMainView('map', false)
-  else if (flowInfo.enabled && mainView !== (await storeGet('mainView', 'map')))
+  getElement('#vFlow').hidden = !mainViewState.flowInfo.enabled
+  if (!mainViewState.flowInfo.enabled && mainViewState.view === 'flow') setMainView('map', false)
+  else if (mainViewState.flowInfo.enabled && mainViewState.view !== (await storeGet('mainView', 'map')))
     setMainView((await storeGet('mainView', 'map')) === 'flow' ? 'flow' : 'map', false)
 }
 
 // ---------- the main view: the map, or Flow (alpha) ----------
-let mainView = 'map'
-/** @type {{enabled: boolean, docs: string|null, collapseAbove: number}} */
-let flowInfo = { enabled: true, docs: null, collapseAbove: 250 }
-/** @type {ReturnType<typeof createFlow>|null} */
-let flow = null
+/** The main view (map or Flow), what this build offers for Flow, and the Flow tab once created. */
+const mainViewState = {
+  view: 'map',
+  /** @type {{enabled: boolean, docs: string|null, collapseAbove: number}} */
+  flowInfo: { enabled: true, docs: null, collapseAbove: 250 },
+  /** @type {ReturnType<typeof createFlow>|null} */
+  flow: null
+}
+
 function setMainView(/** @type {string} */ view, save = true) {
-  mainView = view === 'flow' && flowInfo.enabled ? 'flow' : 'map'
-  getElement('#vMap').setAttribute('aria-pressed', String(mainView === 'map'))
-  getElement('#vFlow').setAttribute('aria-pressed', String(mainView === 'flow'))
-  getElement('#flow').hidden = mainView !== 'flow'
-  getElement('#main').classList.toggle('flow-on', mainView === 'flow')
-  if (mainView === 'flow') {
-    if (!flow)
-      flow = createFlow({
-        request: (name, input, options) => orcaApi.plugin.request(name, input, options),
+  mainViewState.view = view === 'flow' && mainViewState.flowInfo.enabled ? 'flow' : 'map'
+  getElement('#vMap').setAttribute('aria-pressed', String(mainViewState.view === 'map'))
+  getElement('#vFlow').setAttribute('aria-pressed', String(mainViewState.view === 'flow'))
+  getElement('#flow').hidden = mainViewState.view !== 'flow'
+  getElement('#main').classList.toggle('flow-on', mainViewState.view === 'flow')
+  if (mainViewState.view === 'flow') {
+    if (!mainViewState.flow)
+      mainViewState.flow = createFlow({
+        request: (name, input, options) => host.orca.plugin.request(name, input, options),
         on: (event, listener) => {
           try {
-            orcaApi.plugin.on(event, listener)
+            host.orca.plugin.on(event, listener)
           } catch {
             // no events: the tab asks again when shown
           }
@@ -2249,14 +2256,14 @@ function setMainView(/** @type {string} */ view, save = true) {
         canComment: () => !!state.m?.data.mr,
         comment: flowComment,
         openExternal: (url) => {
-          if (orcaApi?.shell?.openExternal) void orcaApi.shell.openExternal(url).catch(() => {})
+          if (host.orca?.shell?.openExternal) void host.orca.shell.openExternal(url).catch(() => {})
         },
-        docsUrl: () => flowInfo.docs,
-        collapseAbove: () => flowInfo.collapseAbove
+        docsUrl: () => mainViewState.flowInfo.docs,
+        collapseAbove: () => mainViewState.flowInfo.collapseAbove
       })
-    flow.show()
-  } else flow?.hide()
-  if (save) void storeSet('mainView', mainView)
+    mainViewState.flow.show()
+  } else mainViewState.flow?.hide()
+  if (save) void storeSet('mainView', mainViewState.view)
 }
 getElement('#vMap').onclick = () => setMainView('map')
 getElement('#vFlow').onclick = () => setMainView('flow')
@@ -2278,7 +2285,7 @@ function popMsg(/** @type {string} */ html) {
 }
 getElement('#popBtn').onclick = async () => {
   popMsg('<span class="spinner"></span>Opening a browser window…')
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request(
       'mr.popout.open',
       {
@@ -2312,7 +2319,7 @@ function wirePopClose() {
 }
 getElement('#tabBtn').onclick = async () => {
   popMsg('<span class="spinner"></span>Opening an editor tab…')
-  const answer = await orcaApi.plugin
+  const answer = await host.orca.plugin
     .request(
       'mr.openTab',
       {
@@ -2348,23 +2355,23 @@ async function start() {
   headerHeight()
   window.addEventListener('resize', headerHeight)
   if (matchMedia('(min-width: 761px)').matches) setSide(true)
-  orcaApi = await waitForOrca()
-  if (!orcaApi) {
+  host.orca = await waitForOrca()
+  if (!host.orca) {
     showError({ code: 'no_host', message: 'This page must run inside Orca as the Spyhop panel.' })
     return
   }
   state.theme = THEMES.includes(await storeGet('theme', 'auto')) ? await storeGet('theme', 'auto') : 'auto'
   applyTheme()
   try {
-    orcaApi.on('theme', applyTheme)
+    host.orca.on('theme', applyTheme)
   } catch {
     // older hosts: the class on <html> still changes
   }
   try {
-    orcaApi.plugin.on('mr.progress', (/** @type {any} */ progress) => {
+    host.orca.plugin.on('mr.progress', (/** @type {any} */ progress) => {
       if (getElement('#state').querySelector('.spinner')) busy(progress.stage + '…', progress.detail ?? '')
     })
-    orcaApi.plugin.on('mr.risk.progress', onRiskProgress)
+    host.orca.plugin.on('mr.risk.progress', onRiskProgress)
   } catch {
     // progress is optional
   }
@@ -2373,7 +2380,7 @@ async function start() {
   const tagFilter = (await storeGet('tagFilter', null)) || {}
   for (const tagId of Array.isArray(tagFilter.only) ? tagFilter.only : []) state.filt.tagOnly.add(tagId)
   for (const tagId of Array.isArray(tagFilter.hide) ? tagFilter.hide : []) state.filt.tagHide.add(tagId)
-  widths = (await storeGet('panelWidths', {})) || {}
+  panelSizes.widths = (await storeGet('panelWidths', {})) || {}
   applyWidths()
   const diffView = await storeGet('diffView', null)
   if (diffView?.view === 'split' || diffView?.view === 'unified') state.view = diffView.view
@@ -2384,31 +2391,31 @@ async function start() {
   // Orca gives every frame of a plugin with a custom editor an `orca.document`, the sidebar panel too
   // (where it never answers), so the editor tab is told apart by its own entry page (src/tab.html).
   const tabPage = document.querySelector('meta[name="spyhop-surface"]')?.getAttribute('content') === 'tab'
-  SURFACE = orcaApi.surface === 'popout' ? 'popout' : tabPage && orcaApi.document ? 'tab' : 'panel'
-  if (SURFACE === 'popout') FIXED = viewLogic.pointerFrom(/** @type {any} */ (globalThis).__spyhopBoot)
-  if (SURFACE === 'tab') {
+  host.surface = host.orca.surface === 'popout' ? 'popout' : tabPage && host.orca.document ? 'tab' : 'panel'
+  if (host.surface === 'popout') host.fixed = viewLogic.pointerFrom(/** @type {any} */ (globalThis).__spyhopBoot)
+  if (host.surface === 'tab') {
     try {
       const doc = await Promise.race([
-        orcaApi.document.get(),
+        host.orca.document.get(),
         new Promise((_resolve, reject) => setTimeout(() => reject(new Error('no document')), 10000))
       ])
-      FIXED = viewLogic.pointerFrom(doc?.content?.kind === 'text' ? doc.content.text : null)
+      host.fixed = viewLogic.pointerFrom(doc?.content?.kind === 'text' ? doc.content.text : null)
     } catch {
-      FIXED = null
+      host.fixed = null
     }
-    if (!FIXED) showError({ code: 'bad_pointer', message: 'This .spyhop file does not say which workspace and MR to show.' })
+    if (!host.fixed) showError({ code: 'bad_pointer', message: 'This .spyhop file does not say which workspace and MR to show.' })
   }
-  if (SURFACE !== 'panel') {
+  if (host.surface !== 'panel') {
     state.pinned = true // stays on its MR; never written back, so the sidebar keeps its own choice
     getElement('#pinBtn').hidden = true
-    document.documentElement.dataset.surface = SURFACE
+    document.documentElement.dataset.surface = host.surface
   }
   renderPin()
   void renderSurfaceButtons()
-  const picked = SURFACE === 'panel' ? await storeGet('pickedWorkspace', null) : FIXED ? { id: FIXED.workspaceId } : null
+  const picked = host.surface === 'panel' ? await storeGet('pickedWorkspace', null) : host.fixed ? { id: host.fixed.workspaceId } : null
   try {
     // Fires once with the current context as we subscribe, then on every focus or terminal change.
-    orcaApi.on('workspace.changed', (/** @type {any} */ payload) => void onFocus(payload?.context?.workspaceId ?? null))
+    host.orca.on('workspace.changed', (/** @type {any} */ payload) => void onFocus(payload?.context?.workspaceId ?? null))
   } catch {
     // no workspace events: the picker still works
   }
@@ -2421,7 +2428,7 @@ async function start() {
   if (!state.workspaceId) {
     const id = viewLogic.chooseWorkspace(state.workspaces, { picked, focusedId: state.focusedId })
     if (id) void selectWorkspace(id, false)
-    else if (wsError) showError(wsError, retryStart)
+    else if (workspaceList.error) showError(workspaceList.error, retryStart)
     else
       showError(
         {
@@ -2452,7 +2459,7 @@ void start()
   loadReview,
   loadRisk,
   drawDetail,
-  state: () => ({ k: zoom, tx: panX, ty: panY }),
+  state: () => ({ k: mapView.zoom, tx: mapView.panX, ty: mapView.panY }),
   setMainView,
-  flow: () => flow?.debug() ?? null
+  flow: () => mainViewState.flow?.debug() ?? null
 }
