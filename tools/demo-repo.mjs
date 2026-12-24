@@ -24,7 +24,7 @@ export const DEMO = {
 }
 export const DEMO_GH = { host: 'github.example.com', projectPath: 'acme/bookshelf', number: 42 }
 
-const lines = (...l) => l.join('\n') + '\n'
+const lines = (...parts) => parts.join('\n') + '\n'
 const BASE = {
   'package.json':
     JSON.stringify(
@@ -597,8 +597,8 @@ const ENV = {
 }
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: ENV }).trim()
 function write(root, files) {
-  for (const [p, text] of Object.entries(files)) {
-    const abs = path.join(root, p)
+  for (const [filePath, text] of Object.entries(files)) {
+    const abs = path.join(root, filePath)
     if (text === null) fs.rmSync(abs, { force: true })
     else {
       fs.mkdirSync(path.dirname(abs), { recursive: true })
@@ -610,18 +610,18 @@ function write(root, files) {
 /** A TypeScript 5 / 6 package for the demo's symbols: the argument, SPYHOP_TYPESCRIPT, or Node's resolution from here. */
 export function typescriptDir(explicit) {
   // TypeScript 5 / 6: 7 (the native compiler) has no compiler API (no lib/typescript.js)
-  const ok = (c) => c && fs.existsSync(path.join(c, 'lib', 'typescript.js'))
-  for (const c of [explicit, process.env.SPYHOP_TYPESCRIPT]) if (ok(c)) return c
+  const ok = (candidate) => candidate && fs.existsSync(path.join(candidate, 'lib', 'typescript.js'))
+  for (const candidate of [explicit, process.env.SPYHOP_TYPESCRIPT]) if (ok(candidate)) return candidate
   try {
-    const d = path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
-    return ok(d) ? d : null
+    const dir = path.dirname(createRequire(path.join(process.cwd(), 'x.js')).resolve('typescript/package.json'))
+    return ok(dir) ? dir : null
   } catch {
     return null
   }
 }
 
 /** Creates the demo repository in `dir` (must not exist or be empty). Returns its SHAs. */
-export function makeDemoRepo(dir, opts = {}) {
+export function makeDemoRepo(dir, options = {}) {
   fs.mkdirSync(dir, { recursive: true })
   if (fs.readdirSync(dir).length) throw new Error(`${dir} is not empty`)
   const root = fs.realpathSync(dir)
@@ -640,12 +640,12 @@ export function makeDemoRepo(dir, opts = {}) {
     'remote',
     'add',
     'origin',
-    opts.provider === 'github' ? `git@${DEMO_GH.host}:${DEMO_GH.projectPath}.git` : `git@${DEMO.host}:${DEMO.projectPath}.git`
+    options.provider === 'github' ? `git@${DEMO_GH.host}:${DEMO_GH.projectPath}.git` : `git@${DEMO.host}:${DEMO.projectPath}.git`
   )
   git(root, 'update-ref', 'refs/remotes/origin/master', base)
   git(root, 'update-ref', `refs/remotes/origin/${DEMO.branch}`, head)
   fs.writeFileSync(path.join(root, '.git', 'info', 'exclude'), 'node_modules/\n')
-  const ts = typescriptDir(opts.typescript)
+  const ts = typescriptDir(options.typescript)
   fs.mkdirSync(path.join(root, 'node_modules'), { recursive: true })
   if (ts) fs.symlinkSync(ts, path.join(root, 'node_modules', 'typescript'), 'dir')
   // a made-up typed client package (not in Git), so the Flow tab has a typed external call; @acme/catalog-sdk stays uninstalled
@@ -665,7 +665,7 @@ export function makeDemoRepo(dir, opts = {}) {
 /** Answers for the worker's glab GET calls on the demo MR (open MR list, the MR, its discussions). */
 export function demoGitlab(repo) {
   const webBase = `https://${DEMO.host}/${DEMO.projectPath}`
-  const mr = {
+  const mergeRequest = {
     id: 7001,
     iid: DEMO.iid,
     project_id: DEMO.projectId,
@@ -719,11 +719,11 @@ export function demoGitlab(repo) {
     }
   ]
   return (endpoint) => {
-    const p = `projects/${encodeURIComponent(DEMO.projectPath)}/merge_requests`
-    if (!endpoint.startsWith(p)) return undefined
-    const rest = endpoint.slice(p.length)
-    if (rest.startsWith('?')) return [mr]
-    if (rest === `/${DEMO.iid}` || rest.startsWith(`/${DEMO.iid}?`)) return mr
+    const prefix = `projects/${encodeURIComponent(DEMO.projectPath)}/merge_requests`
+    if (!endpoint.startsWith(prefix)) return undefined
+    const rest = endpoint.slice(prefix.length)
+    if (rest.startsWith('?')) return [mergeRequest]
+    if (rest === `/${DEMO.iid}` || rest.startsWith(`/${DEMO.iid}?`)) return mergeRequest
     if (rest.startsWith(`/${DEMO.iid}/discussions`)) return discussions
     return undefined
   }
@@ -732,7 +732,7 @@ export function demoGitlab(repo) {
 /** The demo as GitHub PR #42: the pull request and its one review thread, for a mocked gh. */
 export function demoGithub(repo) {
   const web = `https://${DEMO_GH.host}/${DEMO_GH.projectPath}`
-  const pr = {
+  const pull = {
     number: DEMO_GH.number,
     node_id: 'PR_demo42',
     title: 'Rate books on the reading list',
@@ -785,7 +785,7 @@ export function demoGithub(repo) {
   const issueComments = [
     { id: 8100, body: 'Screenshots of the stars are in the issue.', created_at: '2026-12-19T16:40:00Z', user: { login: 'alex-demo' } }
   ]
-  return { pr, threads, issueComments }
+  return { pr: pull, threads, issueComments }
 }
 
 /** A mocked risk analysis of the demo MR (what `--risk mock` answers in --demo): made up, not a model's output. */
@@ -889,6 +889,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const i = process.argv.indexOf('--typescript')
   const github = process.argv.includes('--github')
-  const r = makeDemoRepo(path.resolve(dir), { typescript: i > 0 ? process.argv[i + 1] : undefined, provider: github ? 'github' : 'gitlab' })
-  console.log(JSON.stringify({ ...r, ...DEMO, ...(github ? DEMO_GH : {}) }, null, 2))
+  const demoRepo = makeDemoRepo(path.resolve(dir), {
+    typescript: i > 0 ? process.argv[i + 1] : undefined,
+    provider: github ? 'github' : 'gitlab'
+  })
+  console.log(JSON.stringify({ ...demoRepo, ...DEMO, ...(github ? DEMO_GH : {}) }, null, 2))
 }
