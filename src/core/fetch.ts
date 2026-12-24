@@ -19,16 +19,16 @@ const tryGit = (run: Run, root: string, ...args: string[]) => {
 export const hasCommit = (run: Run, root: string, sha: string) => tryGit(run, root, 'cat-file', '-e', `${sha}^{commit}`) !== null
 
 /** A safe branch name for a refspec (no option injection, no refspec syntax). */
-const okRef = (b: string) => /^[\w./-]+$/.test(b) && !b.startsWith('-') && !b.includes('..') && !b.endsWith('.lock')
-const shortErr = (e: unknown) => {
-  const err = e as { stderr?: string; message?: string; timeout?: boolean }
-  const text = String(err.stderr || err.message || e)
+const isSafeRefName = (ref: string) => /^[\w./-]+$/.test(ref) && !ref.startsWith('-') && !ref.includes('..') && !ref.endsWith('.lock')
+const shortError = (error: unknown) => {
+  const err = error as { stderr?: string; message?: string; timeout?: boolean }
+  const text = String(err.stderr || err.message || error)
   const line =
     text
       .split('\n')
-      .map((l) => l.trim())
+      .map((line) => line.trim())
       .filter(Boolean)
-      .find((l) => /fatal|error|denied|could not|timed out|unable/i.test(l)) ?? text.split('\n')[0]
+      .find((line) => /fatal|error|denied|could not|timed out|unable/i.test(line)) ?? text.split('\n')[0]
   return line.replace(/^fatal:\s*/, '').slice(0, 200)
 }
 
@@ -44,20 +44,26 @@ export function fetchRefs(
   spec: { branches?: string[]; mrIid?: number | null; extra?: { src: string; dst: string } | null },
   timeoutMs = DEFAULT_FETCH_TIMEOUT_MS
 ): FetchResult {
-  const t0 = Date.now()
+  const startedAt = Date.now()
   const refspecs: string[] = []
-  for (const b of new Set(spec.branches ?? [])) if (b && okRef(b)) refspecs.push(`+refs/heads/${b}:refs/remotes/${remote}/${b}`)
+  for (const branch of new Set(spec.branches ?? []))
+    if (branch && isSafeRefName(branch)) refspecs.push(`+refs/heads/${branch}:refs/remotes/${remote}/${branch}`)
   if (spec.mrIid && Number.isInteger(spec.mrIid))
     refspecs.push(`+refs/merge-requests/${spec.mrIid}/head:refs/remotes/${remote}/merge-requests/${spec.mrIid}`)
-  const x = spec.extra
-  if (x && /^refs\/(merge-requests|pull)\/\d+\/head$/.test(x.src) && x.dst.startsWith(`refs/remotes/${remote}/`) && okRef(x.dst))
-    refspecs.push(`+${x.src}:${x.dst}`)
-  if (!refspecs.length || !okRef(remote)) return { ok: true, ms: 0, refs: [], skipped: true }
+  const extra = spec.extra
+  if (
+    extra &&
+    /^refs\/(merge-requests|pull)\/\d+\/head$/.test(extra.src) &&
+    extra.dst.startsWith(`refs/remotes/${remote}/`) &&
+    isSafeRefName(extra.dst)
+  )
+    refspecs.push(`+${extra.src}:${extra.dst}`)
+  if (!refspecs.length || !isSafeRefName(remote)) return { ok: true, ms: 0, refs: [], skipped: true }
   try {
     git(run, root, ['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--quiet', remote, ...refspecs], timeoutMs)
-    return { ok: true, ms: Date.now() - t0, refs: refspecs.map((r) => r.split(':')[1]) }
-  } catch (e) {
-    return { ok: false, ms: Date.now() - t0, refs: [], error: shortErr(e) }
+    return { ok: true, ms: Date.now() - startedAt, refs: refspecs.map((refspec) => refspec.split(':')[1]) }
+  } catch (error) {
+    return { ok: false, ms: Date.now() - startedAt, refs: [], error: shortError(error) }
   }
 }
 
@@ -75,18 +81,23 @@ export function fetchForRequest(
   shas: string[],
   timeoutMs?: number
 ): FetchResult {
-  const r = fetchRefs(
+  const fetched = fetchRefs(
     run,
     root,
     remote,
     fork ? { branches: plan.branches, extra: plan.requestRef } : { branches: plan.branches },
     timeoutMs
   )
-  if (r.ok && !fork && shas.some((s) => !hasCommit(run, root, s))) {
-    const r2 = fetchRefs(run, root, remote, { extra: plan.requestRef }, timeoutMs)
-    return { ok: r2.ok, ms: r.ms + r2.ms, refs: [...r.refs, ...r2.refs], ...(r2.error ? { error: r2.error } : {}) }
+  if (fetched.ok && !fork && shas.some((sha) => !hasCommit(run, root, sha))) {
+    const refetched = fetchRefs(run, root, remote, { extra: plan.requestRef }, timeoutMs)
+    return {
+      ok: refetched.ok,
+      ms: fetched.ms + refetched.ms,
+      refs: [...fetched.refs, ...refetched.refs],
+      ...(refetched.error ? { error: refetched.error } : {})
+    }
   }
-  return r
+  return fetched
 }
 
 /** GitLab's MR: its branches (target project) or its merge-request ref (fork or deleted source branch). */
@@ -164,21 +175,22 @@ export function updateCheckout(
   head: string,
   remoteBranch: string | null
 ): { ok: boolean; message: string } {
-  const st = checkoutState(run, root, branch, head, remoteBranch)
-  if (!st) return { ok: false, message: 'The checkout is not on a branch.' }
-  if (!st.canUpdate) return { ok: false, message: st.behind ? `Not updated: ${st.why}.` : 'The checkout is already at the MR head.' }
+  const state = checkoutState(run, root, branch, head, remoteBranch)
+  if (!state) return { ok: false, message: 'The checkout is not on a branch.' }
+  if (!state.canUpdate)
+    return { ok: false, message: state.behind ? `Not updated: ${state.why}.` : 'The checkout is already at the MR head.' }
   try {
     git(run, root, ['merge', '--ff-only', '--no-edit', head])
-    return { ok: true, message: `Fast-forwarded ${branch} by ${st.behind} commit${st.behind > 1 ? 's' : ''} to ${head.slice(0, 8)}.` }
-  } catch (e) {
-    return { ok: false, message: `git merge --ff-only failed: ${shortErr(e)}` }
+    return { ok: true, message: `Fast-forwarded ${branch} by ${state.behind} commit${state.behind > 1 ? 's' : ''} to ${head.slice(0, 8)}.` }
+  } catch (error) {
+    return { ok: false, message: `git merge --ff-only failed: ${shortError(error)}` }
   }
 }
 
 /** The file in the working tree differs from its version at `rev` (or is missing there). */
-export function differsFromRev(run: Run, root: string, rev: string, rel: string): boolean | null {
-  const atRev = tryGit(run, root, 'rev-parse', `${rev}:${rel}`)
-  const work = tryGit(run, root, 'hash-object', '--', rel)
-  if (!atRev && !work) return null
-  return atRev !== work
+export function differsFromRev(run: Run, root: string, rev: string, relativePath: string): boolean | null {
+  const atRev = tryGit(run, root, 'rev-parse', `${rev}:${relativePath}`)
+  const worktreeHash = tryGit(run, root, 'hash-object', '--', relativePath)
+  if (!atRev && !worktreeHash) return null
+  return atRev !== worktreeHash
 }

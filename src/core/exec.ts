@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /** `opts.timeoutMs` stops a slow command (used for `git fetch`). */
-export type Run = (cmd: string, args: string[], cwd: string, opts?: { timeoutMs?: number }) => string
+export type Run = (cmd: string, args: string[], cwd: string, options?: { timeoutMs?: number }) => string
 
 export class ReviewError extends Error {
   code: string
@@ -24,10 +24,10 @@ export function findBinary(name: string, override?: string | null): string | nul
   if (override && override.trim()) return fs.existsSync(override.trim()) ? override.trim() : null
   const dirs = [...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean), ...EXTRA_BIN]
   for (const dir of dirs) {
-    const p = path.join(dir, name)
+    const candidate = path.join(dir, name)
     try {
-      fs.accessSync(p, fs.constants.X_OK)
-      return p
+      fs.accessSync(candidate, fs.constants.X_OK)
+      return candidate
     } catch {
       // keep looking
     }
@@ -55,8 +55,8 @@ const MISSING_HINT: Record<string, string> = {
 }
 
 export function makeRun(bins: { git?: string | null; glab?: string | null; gh?: string | null } = {}): Run {
-  return (cmd, args, cwd, opts) => {
-    const exe =
+  return (cmd, args, cwd, options) => {
+    const executable =
       cmd === 'git'
         ? (bins.git ?? findBinary('git'))
         : cmd === 'glab'
@@ -64,14 +64,14 @@ export function makeRun(bins: { git?: string | null; glab?: string | null; gh?: 
           : cmd === 'gh'
             ? (bins.gh ?? findBinary('gh'))
             : cmd
-    if (!exe) throw new ReviewError(`${cmd}_missing`, `Could not find \`${cmd}\` on this machine.`, MISSING_HINT[cmd])
+    if (!executable) throw new ReviewError(`${cmd}_missing`, `Could not find \`${cmd}\` on this machine.`, MISSING_HINT[cmd])
     const fullArgs = cmd === 'git' ? [...GIT_CONFIG, ...args] : args
     try {
-      return execFileSync(exe, fullArgs, {
+      return execFileSync(executable, fullArgs, {
         cwd,
         encoding: 'utf8',
         maxBuffer: 1 << 28,
-        ...(opts?.timeoutMs ? { timeout: opts.timeoutMs, killSignal: 'SIGTERM' as const } : {}),
+        ...(options?.timeoutMs ? { timeout: options.timeoutMs, killSignal: 'SIGTERM' as const } : {}),
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
           ...process.env,
@@ -93,14 +93,14 @@ export function makeRun(bins: { git?: string | null; glab?: string | null; gh?: 
           NO_COLOR: '1'
         }
       })
-    } catch (e) {
-      const err = e as { stderr?: string | Buffer; stdout?: string | Buffer; message: string; code?: string; signal?: string }
-      if (err.code === 'ETIMEDOUT' || (err.signal === 'SIGTERM' && opts?.timeoutMs)) {
-        const t = new Error(
-          `${cmd} ${args.slice(0, 2).join(' ')} timed out after ${Math.round((opts?.timeoutMs ?? 0) / 1000)} s`
+    } catch (error) {
+      const err = error as { stderr?: string | Buffer; stdout?: string | Buffer; message: string; code?: string; signal?: string }
+      if (err.code === 'ETIMEDOUT' || (err.signal === 'SIGTERM' && options?.timeoutMs)) {
+        const timeoutError = new Error(
+          `${cmd} ${args.slice(0, 2).join(' ')} timed out after ${Math.round((options?.timeoutMs ?? 0) / 1000)} s`
         ) as Error & { timeout?: boolean }
-        t.timeout = true
-        throw t
+        timeoutError.timeout = true
+        throw timeoutError
       }
       const stderr = String(err.stderr ?? '').trim()
       // gh api prints GitHub's error body (the JSON message) on stdout

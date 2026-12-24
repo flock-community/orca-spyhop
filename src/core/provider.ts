@@ -23,29 +23,29 @@ export function hostMapFrom(setting: unknown): { map: HostMap; warnings: string[
   let pairs: [string, string][] = []
   if (text.startsWith('{')) {
     try {
-      pairs = Object.entries(JSON.parse(text) as Record<string, string>).map(([k, v]) => [k, String(v)])
+      pairs = Object.entries(JSON.parse(text) as Record<string, string>).map(([host, kind]) => [host, String(kind)])
     } catch {
       warnings.push('Code hosts: the setting is not valid JSON.')
     }
   } else {
     pairs = text
       .split(/[\n,;]+/)
-      .map((l) => l.trim())
-      .filter((l) => l && !l.startsWith('#'))
-      .map((l) => {
-        const m = /^([^\s=:]+)\s*[=:]\s*(\S+)$/.exec(l)
-        if (!m) warnings.push(`Code hosts: "${l}" is not host=github or host=gitlab.`)
-        return m ? ([m[1], m[2]] as [string, string]) : (['', ''] as [string, string])
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'))
+      .map((line) => {
+        const match = /^([^\s=:]+)\s*[=:]\s*(\S+)$/.exec(line)
+        if (!match) warnings.push(`Code hosts: "${line}" is not host=github or host=gitlab.`)
+        return match ? ([match[1], match[2]] as [string, string]) : (['', ''] as [string, string])
       })
-      .filter(([h]) => h)
+      .filter(([host]) => host)
   }
   for (const [host, kind] of pairs) {
-    const k = kind.toLowerCase()
-    if (k !== 'github' && k !== 'gitlab') {
+    const lowerKind = kind.toLowerCase()
+    if (lowerKind !== 'github' && lowerKind !== 'gitlab') {
       warnings.push(`Code hosts: ${host}=${kind}: use github or gitlab.`)
       continue
     }
-    map.set(host.toLowerCase(), k)
+    map.set(host.toLowerCase(), lowerKind)
   }
   return { map, warnings }
 }
@@ -55,8 +55,8 @@ export function ghLoggedInHosts(file = ghHostsFile()): Set<string> {
   const out = new Set<string>()
   try {
     for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-      const m = /^([A-Za-z0-9.-]+):\s*$/.exec(line)
-      if (m) out.add(m[1].toLowerCase())
+      const match = /^([A-Za-z0-9.-]+):\s*$/.exec(line)
+      if (match) out.add(match[1].toLowerCase())
     }
   } catch {
     // gh not set up
@@ -84,15 +84,15 @@ export function detectProvider(
   hosts: HostMap = new Map(),
   ghHosts: Set<string> | (() => Set<string>) = () => ghLoggedInHosts()
 ): ProviderKind | null {
-  const h = host.toLowerCase()
-  const mapped = hosts.get(h)
+  const lowerHost = host.toLowerCase()
+  const mapped = hosts.get(lowerHost)
   if (mapped) return mapped
-  if (h === 'github.com' || h === 'ssh.github.com' || h.endsWith('.ghe.com')) return 'github'
-  if (h === 'gitlab.com') return 'gitlab'
-  if (OTHER.test(h)) return null
-  const gh = typeof ghHosts === 'function' ? ghHosts() : ghHosts
-  if (gh.has(h)) return 'github'
-  if (/(^|[.-])github([.-]|$)/.test(h)) return 'github'
+  if (lowerHost === 'github.com' || lowerHost === 'ssh.github.com' || lowerHost.endsWith('.ghe.com')) return 'github'
+  if (lowerHost === 'gitlab.com') return 'gitlab'
+  if (OTHER.test(lowerHost)) return null
+  const loggedIn = typeof ghHosts === 'function' ? ghHosts() : ghHosts
+  if (loggedIn.has(lowerHost)) return 'github'
+  if (/(^|[.-])github([.-]|$)/.test(lowerHost)) return 'github'
   return 'gitlab'
 }
 
@@ -105,8 +105,8 @@ export const WORDS = {
   gitlab: { host: 'GitLab', cli: 'glab', request: 'merge request', short: 'MR', sign: '!', drafts: 'draft notes' },
   github: { host: 'GitHub', cli: 'gh', request: 'pull request', short: 'PR', sign: '#', drafts: 'a pending review' }
 } as const
-export const refText = (kind: ProviderKind | null | undefined, n: number) =>
-  `${WORDS[kind ?? 'gitlab'].short} ${WORDS[kind ?? 'gitlab'].sign}${n}`
+export const refText = (kind: ProviderKind | null | undefined, requestNumber: number) =>
+  `${WORDS[kind ?? 'gitlab'].short} ${WORDS[kind ?? 'gitlab'].sign}${requestNumber}`
 
 // ---------- the interface ----------
 
@@ -146,25 +146,25 @@ export interface Provider {
   kind: ProviderKind
   /** The open requests whose source branch is `branch` (newest first is not guaranteed). */
   openForBranch(branch: string): OpenRequest[]
-  getRequest(n: number): RequestInfo
+  getRequest(requestNumber: number): RequestInfo
   /** Fills in what `getRequest` could not know before fetching (GitHub: the merge-base). */
   finishRefs(info: RequestInfo): DiffRefs
   /** The request's diff refs right now (head check, comment positions). */
-  currentRefs(n: number): DiffRefs
+  currentRefs(requestNumber: number): DiffRefs
   /** Open requests by source branch, for the picker badges. */
   listOpen(maxPages?: number): Map<string, OpenRequest>
   fetchPlan(info: RequestInfo, remoteName: string): FetchPlan
-  listThreads(n: number): Discussion[]
-  listDrafts(n: number, threads?: Discussion[]): Draft[]
-  createDraft(n: number, d: NewDraft): { draft: Draft; warning: string | null }
-  updateDraft(n: number, id: number, note: string): Draft
-  deleteDraft(n: number, id: number): void
+  listThreads(requestNumber: number): Discussion[]
+  listDrafts(requestNumber: number, threads?: Discussion[]): Draft[]
+  createDraft(requestNumber: number, draft: NewDraft): { draft: Draft; warning: string | null }
+  updateDraft(requestNumber: number, id: number, note: string): Draft
+  deleteDraft(requestNumber: number, id: number): void
   /** Publishes every draft (GitLab: bulk publish; GitHub: submits the pending review with `event`). */
-  submit(n: number, event: SubmitEvent): { warnings: string[] }
-  setResolved(n: number, threadId: string, resolved: boolean): void
+  submit(requestNumber: number, event: SubmitEvent): { warnings: string[] }
+  setResolved(requestNumber: number, threadId: string, resolved: boolean): void
   validThreadId(id: string): boolean
   /** Which submit events this host offers. */
   events: SubmitEvent[]
   /** A readable error from a CLI failure. */
-  error(e: unknown, what: string): Error
+  error(cause: unknown, what: string): Error
 }

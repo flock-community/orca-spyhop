@@ -74,15 +74,15 @@ export function resolveRepo(dir: string, run: Run): RepoInfo {
 
 /** Parses git@host:group/proj.git, ssh://git@host:22/group/proj.git and https://host/group/proj(.git). */
 export function parseRemoteUrl(url: string): { host: string; projectPath: string } | null {
-  const u = url.trim()
-  if (!u.includes('://')) {
+  const trimmed = url.trim()
+  if (!trimmed.includes('://')) {
     // scp-like: [user@]host:group/project(.git)
-    const scp = /^(?:[^@\s]+@)?([^:\s/]+):(.+?)(?:\.git)?\/?$/.exec(u)
-    return scp ? { host: scp[1], projectPath: scp[2].replace(/^\/+/, '') } : null
+    const scpLike = /^(?:[^@\s]+@)?([^:\s/]+):(.+?)(?:\.git)?\/?$/.exec(trimmed)
+    return scpLike ? { host: scpLike[1], projectPath: scpLike[2].replace(/^\/+/, '') } : null
   }
-  let m: RegExpExecArray | null
-  m = /^(?:ssh|https?|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/.exec(u)
-  if (m) return { host: m[1], projectPath: m[2] }
+  let match: RegExpExecArray | null
+  match = /^(?:ssh|https?|git):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/.exec(trimmed)
+  if (match) return { host: match[1], projectPath: match[2] }
   return null
 }
 
@@ -93,55 +93,55 @@ export type RemoteOptions = { hosts?: HostMap; ghHosts?: Set<string> | (() => Se
  * first. On GitHub, an `upstream` remote on the same host wins (the usual fork set-up: origin is your
  * fork, upstream the repository the PR goes to) and origin's owner counts as a head owner.
  */
-export function findRemote(root: string, run: Run, opts: RemoteOptions = {}): Remote | null {
+export function findRemote(root: string, run: Run, options: RemoteOptions = {}): Remote | null {
   const names = (tryGit(run, root, 'remote') ?? '')
     .split('\n')
-    .map((s) => s.trim())
+    .map((name) => name.trim())
     .filter(Boolean)
-  const ordered = [...names.filter((n) => n === 'origin'), ...names.filter((n) => n !== 'origin')]
+  const ordered = [...names.filter((name) => name === 'origin'), ...names.filter((name) => name !== 'origin')]
   const found: Remote[] = []
   for (const name of ordered) {
     const url = tryGit(run, root, 'remote', 'get-url', name)?.trim()
     const parsed = url ? parseRemoteUrl(url) : null
-    if (parsed && url) found.push({ name, url, ...parsed, provider: detectProvider(parsed.host, opts.hosts, opts.ghHosts) })
+    if (parsed && url) found.push({ name, url, ...parsed, provider: detectProvider(parsed.host, options.hosts, options.ghHosts) })
   }
   const first = found[0]
   if (!first) return null
-  const up = found.find((r) => r.name === 'upstream')
+  const upstream = found.find((remote) => remote.name === 'upstream')
   if (
     first.provider === 'github' &&
-    up &&
-    up !== first &&
-    up.provider === 'github' &&
-    apiHost('github', up.host) === apiHost('github', first.host)
+    upstream &&
+    upstream !== first &&
+    upstream.provider === 'github' &&
+    apiHost('github', upstream.host) === apiHost('github', first.host)
   ) {
-    return { ...up, headOwners: [...new Set([first.projectPath.split('/')[0], up.projectPath.split('/')[0]])] }
+    return { ...upstream, headOwners: [...new Set([first.projectPath.split('/')[0], upstream.projectPath.split('/')[0]])] }
   }
   return first
 }
 /** The review remote (kept under its old name for callers and tests). */
-export const gitlabRemote = (root: string, run: Run, opts: RemoteOptions = {}) => findRemote(root, run, opts)
+export const gitlabRemote = (root: string, run: Run, options: RemoteOptions = {}) => findRemote(root, run, options)
 
 /** The provider for a remote; null for hosts that are neither GitLab nor GitHub. */
-export function providerFor(remote: Remote, run: Run, root: string, opts: RemoteOptions = {}): Provider | null {
-  const kind = remote.provider !== undefined ? remote.provider : detectProvider(remote.host, opts.hosts, opts.ghHosts)
+export function providerFor(remote: Remote, run: Run, root: string, options: RemoteOptions = {}): Provider | null {
+  const kind = remote.provider !== undefined ? remote.provider : detectProvider(remote.host, options.hosts, options.ghHosts)
   if (kind === 'github') return githubProvider(run, root, apiHost('github', remote.host), remote.projectPath, remote.headOwners)
   if (kind === 'gitlab') return gitlabProvider(run, root, remote.host, remote.projectPath)
   return null
 }
-export const providerKind = (remote: Remote | null, opts: RemoteOptions = {}): ProviderKind | null =>
-  remote ? (remote.provider !== undefined ? remote.provider : detectProvider(remote.host, opts.hosts, opts.ghHosts)) : null
+export const providerKind = (remote: Remote | null, options: RemoteOptions = {}): ProviderKind | null =>
+  remote ? (remote.provider !== undefined ? remote.provider : detectProvider(remote.host, options.hosts, options.ghHosts)) : null
 
-const toInfo = (r: RequestInfo, remote: Remote, provider: ProviderKind): MrInfo => ({
-  iid: r.number,
-  title: r.title,
-  url: r.url,
-  source: r.source,
-  target: r.target,
-  state: r.state,
-  draft: r.draft,
-  author: r.author,
-  projectId: r.projectId,
+const toInfo = (request: RequestInfo, remote: Remote, provider: ProviderKind): MrInfo => ({
+  iid: request.number,
+  title: request.title,
+  url: request.url,
+  source: request.source,
+  target: request.target,
+  state: request.state,
+  draft: request.draft,
+  author: request.author,
+  projectId: request.projectId,
   projectPath: remote.projectPath,
   provider
 })
@@ -151,125 +151,135 @@ function hasCommit(run: Run, root: string, sha: string) {
 }
 
 function defaultBaseRef(run: Run, root: string, remote: Remote | null): string {
-  const r = remote?.name ?? 'origin'
-  const head = tryGit(run, root, 'symbolic-ref', '--quiet', '--short', `refs/remotes/${r}/HEAD`)?.trim()
-  for (const c of [`${r}/master`, head, `${r}/main`, 'master', 'main']) {
-    if (c && tryGit(run, root, 'rev-parse', '--verify', '--quiet', `${c}^{commit}`)) return c
+  const remoteName = remote?.name ?? 'origin'
+  const head = tryGit(run, root, 'symbolic-ref', '--quiet', '--short', `refs/remotes/${remoteName}/HEAD`)?.trim()
+  for (const candidate of [`${remoteName}/master`, head, `${remoteName}/main`, 'master', 'main']) {
+    if (candidate && tryGit(run, root, 'rev-parse', '--verify', '--quiet', `${candidate}^{commit}`)) return candidate
   }
-  throw new ReviewError('no_base', `Could not find ${r}/master or ${r}/main to compare the branch with.`)
+  throw new ReviewError('no_base', `Could not find ${remoteName}/master or ${remoteName}/main to compare the branch with.`)
 }
 
 export function resolveTarget(
-  req: LoadRequest,
+  request: LoadRequest,
   repo: RepoInfo,
   remote: Remote | null,
   run: Run,
-  opts: TargetOptions & RemoteOptions = {}
+  options: TargetOptions & RemoteOptions = {}
 ): Target {
   const notes: string[] = []
   let fetched: Target['fetch']
   let alternatives: Target['alternatives'] = []
-  const mode = req.mode ?? 'auto'
-  const kind = providerKind(remote, opts)
-  const P = remote && kind ? providerFor({ ...remote, provider: kind }, run, repo.root, opts) : null
-  const W = WORDS[kind ?? 'gitlab']
+  const mode = request.mode ?? 'auto'
+  const kind = providerKind(remote, options)
+  const provider = remote && kind ? providerFor({ ...remote, provider: kind }, run, repo.root, options) : null
+  const words = WORDS[kind ?? 'gitlab']
   let info: RequestInfo | null = null
   if (mode === 'mr') {
-    if (!req.mr || !Number.isInteger(req.mr) || req.mr <= 0)
+    if (!request.mr || !Number.isInteger(request.mr) || request.mr <= 0)
       throw new ReviewError('bad_mr', `Type a${kind === 'github' ? ' PR' : 'n MR'} number, such as 42.`)
     if (!remote) throw new ReviewError('no_remote', 'This repository has no GitLab or GitHub remote to look the request up in.')
-    if (!P)
+    if (!provider)
       throw new ReviewError(
         'no_provider',
         `${remote.host} is not a GitLab or GitHub host.`,
         'If it is one, map it in Settings → Spyhop → Code hosts (for example git.example.com=github).'
       )
-    info = P.getRequest(req.mr)
+    info = provider.getRequest(request.mr)
   } else if (mode === 'auto') {
     if (!remote) notes.push('No GitLab or GitHub remote: comparing the branch with the default branch.')
-    else if (!P)
+    else if (!provider)
       notes.push(
         `${remote.host} is neither GitLab nor GitHub (map it in Settings → Spyhop → Code hosts if it is): comparing the branch with the default branch.`
       )
     else if (!repo.branch) notes.push('Detached HEAD: comparing it with the default branch.')
     else {
       try {
-        const open = P.openForBranch(repo.branch)
+        const open = provider.openForBranch(repo.branch)
         if (open.length) {
           // Prefer the newest; list the rest so the panel can offer them.
-          open.sort((a, b) => b.iid - a.iid)
-          info = P.getRequest(open[0].iid)
+          open.sort((left, right) => right.iid - left.iid)
+          info = provider.getRequest(open[0].iid)
           alternatives = open.slice(1)
-        } else notes.push(`No open ${W.short} for branch ${repo.branch}: comparing it with the default branch.`)
-      } catch (e) {
-        if ((e as ReviewError).code === 'no_diff_refs') throw e
+        } else notes.push(`No open ${words.short} for branch ${repo.branch}: comparing it with the default branch.`)
+      } catch (error) {
+        if ((error as ReviewError).code === 'no_diff_refs') throw error
         notes.push(
-          `Could not ask ${W.host} for the branch's ${W.short} (${(e as Error).message.split('\n')[0]}): comparing with the default branch.`
+          `Could not ask ${words.host} for the branch's ${words.short} (${(error as Error).message.split('\n')[0]}): comparing with the default branch.`
         )
       }
     }
   }
-  if (info && P && remote) {
-    const label = `${W.short} ${W.sign}${info.number}`
-    const shas = [...new Set([info.refs.base_sha, info.refs.start_sha, info.refs.head_sha].filter((x): x is string => !!x))]
-    if (opts.fetch) {
-      opts.onStage?.(`Fetching the ${W.short} branches`, `${remote.name}: ${info.source} → ${info.target}`)
-      const r = fetchForRequest(run, repo.root, remote.name, P.fetchPlan(info, remote.name), info.fork, shas, opts.timeoutMs)
-      fetched = { ...r, what: `${info.source}, ${info.target}` }
-      if (!r.ok) notes.push(`Could not fetch from ${remote.name} (${r.error}); showing what this clone already has.`)
+  if (info && provider && remote) {
+    const label = `${words.short} ${words.sign}${info.number}`
+    const shas = [...new Set([info.refs.base_sha, info.refs.start_sha, info.refs.head_sha].filter((sha): sha is string => !!sha))]
+    if (options.fetch) {
+      options.onStage?.(`Fetching the ${words.short} branches`, `${remote.name}: ${info.source} → ${info.target}`)
+      const fetchResult = fetchForRequest(
+        run,
+        repo.root,
+        remote.name,
+        provider.fetchPlan(info, remote.name),
+        info.fork,
+        shas,
+        options.timeoutMs
+      )
+      fetched = { ...fetchResult, what: `${info.source}, ${info.target}` }
+      if (!fetchResult.ok) notes.push(`Could not fetch from ${remote.name} (${fetchResult.error}); showing what this clone already has.`)
     }
-    const missing = shas.filter((s) => !hasCommit(run, repo.root, s))
+    const missing = shas.filter((sha) => !hasCommit(run, repo.root, sha))
     if (missing.length) {
       throw new ReviewError(
         'missing_commits',
-        `${label} points at commit${missing.length > 1 ? 's' : ''} ${missing.map((s) => s.slice(0, 10)).join(', ')} that this clone does not have${fetched && !fetched.ok ? `, and fetching failed: ${fetched.error}` : fetched ? ' even after fetching' : ''}.`,
+        `${label} points at commit${missing.length > 1 ? 's' : ''} ${missing.map((sha) => sha.slice(0, 10)).join(', ')} that this clone does not have${fetched && !fetched.ok ? `, and fetching failed: ${fetched.error}` : fetched ? ' even after fetching' : ''}.`,
         fetched && !fetched.ok
           ? 'Check the network and `git fetch` access for this remote, then refresh.'
           : `Try \`git fetch ${remote.name}\` in ${repo.root}, then refresh.`
       )
     }
-    const refs = P.finishRefs(info)
+    const refs = provider.finishRefs(info)
     if (repo.branch && info.source !== repo.branch && mode === 'mr')
       notes.push(`The workspace is on ${repo.branch}; ${label} is ${info.source}. Files open from the workspace's checkout.`)
     let checkout: CheckoutState | null = null
     if (repo.branch && repo.branch === info.source && repo.headSha !== refs.head_sha) {
       checkout = checkoutState(run, repo.root, repo.branch, refs.head_sha, !info.fork ? `${remote.name}/${info.source}` : null)
       if (!checkout)
-        notes.push(`The workspace HEAD (${repo.headSha.slice(0, 8)}) differs from the ${W.short} head (${refs.head_sha.slice(0, 8)}).`)
+        notes.push(`The workspace HEAD (${repo.headSha.slice(0, 8)}) differs from the ${words.short} head (${refs.head_sha.slice(0, 8)}).`)
     }
     return {
       mode: 'mr',
       base: refs.base_sha,
       head: refs.head_sha,
       start: refs.start_sha,
-      mr: toInfo(info, remote, P.kind),
+      mr: toInfo(info, remote, provider.kind),
       notes,
       alternatives,
       ...(fetched ? { fetch: fetched } : {}),
       ...(checkout ? { checkout } : {})
     }
   }
-  if (opts.fetch && remote) {
+  if (options.fetch && remote) {
     // the default base needs origin/master or origin/main to exist; fetch the likely one first
-    const want =
-      req.baseRef?.trim() ||
+    const wanted =
+      request.baseRef?.trim() ||
       `${remote.name}/${tryGit(run, repo.root, 'symbolic-ref', '--quiet', '--short', `refs/remotes/${remote.name}/HEAD`)?.trim().split('/').slice(1).join('/') || 'master'}`
-    opts.onStage?.('Fetching the base branch', want)
-    const r = fetchBaseRef(run, repo.root, [remote.name], want, opts.timeoutMs)
-    if (!r.skipped) {
-      fetched = { ...r, what: want }
-      if (!r.ok) notes.push(`Could not fetch ${want} (${r.error}); comparing with what this clone already has.`)
+    options.onStage?.('Fetching the base branch', wanted)
+    const fetchResult = fetchBaseRef(run, repo.root, [remote.name], wanted, options.timeoutMs)
+    if (!fetchResult.skipped) {
+      fetched = { ...fetchResult, what: wanted }
+      if (!fetchResult.ok) notes.push(`Could not fetch ${wanted} (${fetchResult.error}); comparing with what this clone already has.`)
     }
   }
-  const baseRef = req.baseRef?.trim() || defaultBaseRef(run, repo.root, remote)
+  const baseRef = request.baseRef?.trim() || defaultBaseRef(run, repo.root, remote)
   const baseSha = tryGit(run, repo.root, 'rev-parse', '--verify', '--quiet', `${baseRef}^{commit}`)?.trim()
   if (!baseSha) throw new ReviewError('no_base', `${baseRef} is not a commit in this repository.`)
-  const mb = tryGit(run, repo.root, 'merge-base', baseSha, repo.headSha)?.trim()
-  if (!mb) throw new ReviewError('no_base', `HEAD and ${baseRef} have no common ancestor.`)
-  notes.push(`Branch ${repo.branch ?? '(detached)'} vs ${baseRef} (merge-base ${mb.slice(0, 8)}). Uncommitted changes are not included.`)
+  const mergeBase = tryGit(run, repo.root, 'merge-base', baseSha, repo.headSha)?.trim()
+  if (!mergeBase) throw new ReviewError('no_base', `HEAD and ${baseRef} have no common ancestor.`)
+  notes.push(
+    `Branch ${repo.branch ?? '(detached)'} vs ${baseRef} (merge-base ${mergeBase.slice(0, 8)}). Uncommitted changes are not included.`
+  )
   return {
     mode: 'branch',
-    base: mb,
+    base: mergeBase,
     head: repo.headSha,
     start: baseSha,
     mr: null,
@@ -308,13 +318,13 @@ export function typescriptIn(nodeModules: string): { ts: unknown; version: strin
     const pkgLink = path.join(nodeModules, 'typescript', 'package.json')
     if (!fs.existsSync(pkgLink)) return null
     const pkgFile = fs.realpathSync(pkgLink)
-    const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8')) as { main?: string; version?: string }
-    let main = path.resolve(path.dirname(pkgFile), pkg.main || 'lib/typescript.js')
+    const packageJson = JSON.parse(fs.readFileSync(pkgFile, 'utf8')) as { main?: string; version?: string }
+    let main = path.resolve(path.dirname(pkgFile), packageJson.main || 'lib/typescript.js')
     if (!fs.existsSync(main) && fs.existsSync(`${main}.js`)) main = `${main}.js`
     if (!fs.existsSync(main)) return null
     const ts = createRequire(pkgFile)(main) as { version?: string; createSourceFile?: unknown }
     if (typeof ts.createSourceFile !== 'function') return null
-    return { ts, version: ts.version ?? pkg.version ?? '?', path: main }
+    return { ts, version: ts.version ?? packageJson.version ?? '?', path: main }
   } catch {
     return null
   }
@@ -322,13 +332,13 @@ export function typescriptIn(nodeModules: string): { ts: unknown; version: strin
 
 /** `dir/node_modules`, or with `walkUp` the nearest parent's, as Node would look. */
 function tryTypescriptAt(dir: string, walkUp: boolean): { ts: unknown; version: string; path: string } | null {
-  let d = path.resolve(dir)
+  let current = path.resolve(dir)
   for (;;) {
-    const hit = typescriptIn(path.join(d, 'node_modules'))
+    const hit = typescriptIn(path.join(current, 'node_modules'))
     if (hit || !walkUp) return hit
-    const up = path.dirname(d)
-    if (up === d) return null
-    d = up
+    const parent = path.dirname(current)
+    if (parent === current) return null
+    current = parent
   }
 }
 
@@ -347,17 +357,17 @@ export function findTypescript(root: string, run: Run, globalRoot?: string | nul
   }
   const trees = (tryGit(run, root, 'worktree', 'list', '--porcelain') ?? '')
     .split('\n')
-    .filter((l) => l.startsWith('worktree '))
-    .map((l) => l.slice('worktree '.length).trim())
-    .filter((p) => p && p !== root && p !== main)
-  for (const t of trees) {
-    const hit = tryTypescriptAt(t, false)
-    if (hit) return { ...hit, source: 'worktree', from: t }
+    .filter((line) => line.startsWith('worktree '))
+    .map((line) => line.slice('worktree '.length).trim())
+    .filter((treePath) => treePath && treePath !== root && treePath !== main)
+  for (const treePath of trees) {
+    const hit = tryTypescriptAt(treePath, false)
+    if (hit) return { ...hit, source: 'worktree', from: treePath }
   }
-  const g = globalRoot === undefined ? npmGlobalRoot(run, root) : globalRoot
-  if (g) {
-    const hit = typescriptIn(g)
-    if (hit) return { ...hit, source: 'global', from: g }
+  const globalModules = globalRoot === undefined ? npmGlobalRoot(run, root) : globalRoot
+  if (globalModules) {
+    const hit = typescriptIn(globalModules)
+    if (hit) return { ...hit, source: 'global', from: globalModules }
   }
   return null
 }
@@ -366,10 +376,10 @@ let globalRootMemo: string | null = null
 /** `npm root -g`; a found folder is remembered, a miss is asked again next time. */
 function npmGlobalRoot(run: Run, cwd: string): string | null {
   if (globalRootMemo) return globalRootMemo
-  const npm = findBinary('npm')
-  if (!npm) return null
+  const npmPath = findBinary('npm')
+  if (!npmPath) return null
   try {
-    globalRootMemo = run(npm, ['root', '-g'], cwd).trim().split('\n').pop()?.trim() || null
+    globalRootMemo = run(npmPath, ['root', '-g'], cwd).trim().split('\n').pop()?.trim() || null
   } catch {
     globalRootMemo = null
   }
@@ -381,20 +391,20 @@ function npmGlobalRoot(run: Run, cwd: string): string | null {
 export function cacheKey(
   remote: Remote | null,
   root: string,
-  t: Target,
+  target: Target,
   tsVersion: string | null = null,
   layoutSettings: LayoutSettings & { showBarrels?: boolean } = {}
 ) {
   const project = remote ? `${remote.host}/${remote.projectPath}` : root
   const barrels = layoutSettings.showBarrels ? '|barrels' : ''
-  const lay =
+  const layoutPart =
     layoutSettings.layout || layoutSettings.layoutRules
       ? `|L${createHash('sha256')
           .update(JSON.stringify([layoutSettings.layout ?? '', layoutSettings.layoutRules ?? '']))
           .digest('hex')
           .slice(0, 10)}`
       : ''
-  return `${project}|${t.mode}|${t.base}|${t.head}|v${MODEL_VERSION}|${tsVersion ? `ts${tsVersion}` : 'files'}${lay}${barrels}`
+  return `${project}|${target.mode}|${target.base}|${target.head}|v${MODEL_VERSION}|${tsVersion ? `ts${tsVersion}` : 'files'}${layoutPart}${barrels}`
 }
 
 export function defaultCacheDir() {
@@ -405,27 +415,27 @@ export function defaultCacheDir() {
 }
 
 export class ModelCache {
-  private mem = new Map<string, string>()
+  private memory = new Map<string, string>()
   private dir: string | null
-  private max: number
+  private maxEntries: number
   constructor(dir: string | null, max = 8) {
     this.dir = dir
-    this.max = max
+    this.maxEntries = max
   }
   private file(key: string) {
     return this.dir ? path.join(this.dir, `${createHash('sha256').update(key).digest('hex').slice(0, 32)}.json`) : null
   }
   get(key: string): string | null {
-    const hit = this.mem.get(key)
+    const hit = this.memory.get(key)
     if (hit) {
-      this.mem.delete(key)
-      this.mem.set(key, hit)
+      this.memory.delete(key)
+      this.memory.set(key, hit)
       return hit
     }
-    const f = this.file(key)
-    if (f && fs.existsSync(f)) {
+    const filePath = this.file(key)
+    if (filePath && fs.existsSync(filePath)) {
       try {
-        const text = fs.readFileSync(f, 'utf8')
+        const text = fs.readFileSync(filePath, 'utf8')
         this.remember(key, text)
         return text
       } catch {
@@ -436,49 +446,49 @@ export class ModelCache {
   }
   set(key: string, json: string) {
     this.remember(key, json)
-    const f = this.file(key)
-    if (!f) return
+    const filePath = this.file(key)
+    if (!filePath) return
     try {
-      fs.mkdirSync(path.dirname(f), { recursive: true })
-      fs.writeFileSync(f, json)
+      fs.mkdirSync(path.dirname(filePath), { recursive: true })
+      fs.writeFileSync(filePath, json)
     } catch {
       // a read-only cache folder only costs a rebuild
     }
   }
   delete(key: string) {
-    this.mem.delete(key)
-    const f = this.file(key)
-    if (f) fs.rmSync(f, { force: true })
+    this.memory.delete(key)
+    const filePath = this.file(key)
+    if (filePath) fs.rmSync(filePath, { force: true })
   }
   private remember(key: string, json: string) {
-    this.mem.delete(key)
-    this.mem.set(key, json)
-    while (this.mem.size > this.max) this.mem.delete(this.mem.keys().next().value as string)
+    this.memory.delete(key)
+    this.memory.set(key, json)
+    while (this.memory.size > this.maxEntries) this.memory.delete(this.memory.keys().next().value as string)
   }
 }
 
 export function makeModel(
   root: string,
-  t: Target,
+  target: Target,
   ts: unknown | null,
   run: Run,
   layoutSettings: LayoutSettings & { showBarrels?: boolean } = {},
   projectPath: string | null = null
 ): ReviewModel {
-  const paths = run('git', ['diff', '--name-only', '-M', `${t.base}...${t.head}`], root)
+  const paths = run('git', ['diff', '--name-only', '-M', `${target.base}...${target.head}`], root)
     .split('\n')
     .filter(Boolean)
-  const layout = chooseLayout(paths, projectPath ?? t.mr?.projectPath ?? null, layoutSettings)
+  const layout = chooseLayout(paths, projectPath ?? target.mr?.projectPath ?? null, layoutSettings)
   const tags = tagRulesFrom(layoutSettings.layoutRules)
   layout.warnings.push(...tags.warnings)
   return buildModel({
     tagRules: tags.rules,
     ts,
-    base: t.base,
-    head: t.head,
-    startSha: t.start,
-    mode: t.mode,
-    mr: t.mr,
+    base: target.base,
+    head: target.head,
+    startSha: target.start,
+    mode: target.mode,
+    mr: target.mr,
     layout,
     showBarrels: !!layoutSettings.showBarrels,
     git: (args) => run('git', args, root)

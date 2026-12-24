@@ -531,9 +531,9 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
         : findOrcaCli(typeof all.orcaCliPath === 'string' && all.orcaCliPath.trim() ? all.orcaCliPath.trim() : null)
     const res = await openInOrca({
       workspaceId: ws.id,
-      wsPath: ws.path,
-      abs: file,
-      cli,
+      workspacePath: ws.path,
+      absolutePath: file,
+      cliPath: cli,
       cliRun: c.deps.orcaCli?.run ?? defaultCliRun,
       host: (method, params) => orca.host.call(method as never, params as never) as Promise<unknown>,
       mode: all.openWith === 'plugin-api' ? 'plugin-api' : 'auto'
@@ -570,10 +570,10 @@ export function registerExtras(orca: OrcaWorkerApi, c: Ctx) {
           : findOrcaCli(typeof all.orcaCliPath === 'string' && all.orcaCliPath.trim() ? all.orcaCliPath.trim() : null)
       const res = await openInOrca({
         workspaceId: ws.id ?? workspaceId ?? '',
-        wsPath: ws.path,
-        abs: nodePath.join(root, rel),
+        workspacePath: ws.path,
+        absolutePath: nodePath.join(root, rel),
         line: line ?? null,
-        cli,
+        cliPath: cli,
         cliRun: c.deps.orcaCli?.run ?? defaultCliRun,
         host: (method, params) => orca.host.call(method as never, params as never) as Promise<unknown>,
         mode: all.openWith === 'plugin-api' ? 'plugin-api' : 'auto'

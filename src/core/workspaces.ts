@@ -30,15 +30,15 @@ export type OpenMr = { iid: number; title: string; target: string }
 
 /** Local rows whose folder is inside a Git work tree with at least one commit. Bot homes and other
  *  plain folders drop out. */
-export function gitWorkspaces(rows: WorkspaceRow[], run: Run, opts: RemoteOptions = {}): GitWorkspace[] {
+export function gitWorkspaces(rows: WorkspaceRow[], run: Run, options: RemoteOptions = {}): GitWorkspace[] {
   const out: GitWorkspace[] = []
-  for (const w of rows) {
-    if (w.hostId && w.hostId !== 'local') continue
-    if (!w.path || !fs.existsSync(w.path)) continue
+  for (const row of rows) {
+    if (row.hostId && row.hostId !== 'local') continue
+    if (!row.path || !fs.existsSync(row.path)) continue
     let lines: string[]
     try {
       // one spawn: top level, then the branch ("HEAD" when detached); fails without a commit
-      lines = run('git', ['rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD'], w.path).trim().split('\n')
+      lines = run('git', ['rev-parse', '--show-toplevel', '--abbrev-ref', 'HEAD'], row.path).trim().split('\n')
     } catch {
       continue
     }
@@ -46,18 +46,18 @@ export function gitWorkspaces(rows: WorkspaceRow[], run: Run, opts: RemoteOption
     if (!root) continue
     let remote: Remote | null = null
     try {
-      remote = findRemote(root, run, opts)
+      remote = findRemote(root, run, options)
     } catch {
       remote = null
     }
     out.push({
-      id: w.id,
-      name: w.name,
-      project: w.project || (remote ? remote.projectPath.split('/').pop()! : root.split('/').pop()!),
-      path: w.path,
+      id: row.id,
+      name: row.name,
+      project: row.project || (remote ? remote.projectPath.split('/').pop()! : root.split('/').pop()!),
+      path: row.path,
       root,
       branch: ref && ref !== 'HEAD' ? ref : null,
-      lastActivityAt: w.status?.lastActivityAt ?? null,
+      lastActivityAt: row.status?.lastActivityAt ?? null,
       remote: remote
         ? {
             host: remote.host,
@@ -82,16 +82,24 @@ export function openMrsByProject(
   const byKey = new Map<string, Map<string, OpenMr>>()
   const failed: string[] = []
   const seen = new Map<string, GitWorkspace>()
-  for (const w of list) if (w.remote?.provider && w.branch) seen.set(`${w.remote.host}/${w.remote.projectPath}`, w)
-  for (const [key, w] of seen) {
+  for (const workspace of list)
+    if (workspace.remote?.provider && workspace.branch) seen.set(`${workspace.remote.host}/${workspace.remote.projectPath}`, workspace)
+  for (const [key, workspace] of seen) {
     try {
-      const r = w.remote!
-      const p = providerFor(
-        { name: r.name ?? 'origin', url: '', host: r.host, projectPath: r.projectPath, provider: r.provider, headOwners: r.headOwners },
+      const remote = workspace.remote!
+      const provider = providerFor(
+        {
+          name: remote.name ?? 'origin',
+          url: '',
+          host: remote.host,
+          projectPath: remote.projectPath,
+          provider: remote.provider,
+          headOwners: remote.headOwners
+        },
         run,
-        w.root
+        workspace.root
       )
-      if (p) byKey.set(key, p.listOpen(maxPages))
+      if (provider) byKey.set(key, provider.listOpen(maxPages))
     } catch {
       failed.push(key)
     }
@@ -99,7 +107,7 @@ export function openMrsByProject(
   return { byKey, failed }
 }
 
-export function mrFor(w: GitWorkspace, byKey: Map<string, Map<string, OpenMr>>): OpenMr | null {
-  if (!w.remote || !w.branch) return null
-  return byKey.get(`${w.remote.host}/${w.remote.projectPath}`)?.get(w.branch) ?? null
+export function mrFor(workspace: GitWorkspace, byKey: Map<string, Map<string, OpenMr>>): OpenMr | null {
+  if (!workspace.remote || !workspace.branch) return null
+  return byKey.get(`${workspace.remote.host}/${workspace.remote.projectPath}`)?.get(workspace.branch) ?? null
 }

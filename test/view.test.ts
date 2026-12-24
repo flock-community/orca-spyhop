@@ -316,10 +316,10 @@ test('open in editor: Orca CLI at the line with focus; else shows the workspace,
     const cliArgs: string[][] = []
     const viaCli = await openInOrca({
       workspaceId: 'r::' + dir,
-      wsPath: dir,
-      abs: path.join(dir, 'src/a.ts'),
+      workspacePath: dir,
+      absolutePath: path.join(dir, 'src/a.ts'),
       line: 12,
-      cli: '/x/orca',
+      cliPath: '/x/orca',
       cliRun: (_e, a) => (cliArgs.push(a), '{"ok":true,"result":{"opened":true}}'),
       host
     })
@@ -342,10 +342,10 @@ test('open in editor: Orca CLI at the line with focus; else shows the workspace,
     // the CLI fails (exit 1 with a JSON error): the plugin API, showing the workspace first
     const fallback = await openInOrca({
       workspaceId: 'r::' + dir,
-      wsPath: dir,
-      abs: path.join(dir, 'src/a.ts'),
+      workspacePath: dir,
+      absolutePath: path.join(dir, 'src/a.ts'),
       line: 3,
-      cli: '/x/orca',
+      cliPath: '/x/orca',
       cliRun: () => {
         throw Object.assign(new Error('exit 1'), {
           stdout: '{"ok":false,"error":{"code":"runtime_error","message":"renderer_unavailable"}}'
@@ -362,15 +362,15 @@ test('open in editor: Orca CLI at the line with focus; else shows the workspace,
     )
     assert.deepEqual(hostCalls[1][1], { workspaceId: 'r::' + dir, path: 'src/a.ts' })
     // a file that is not in the checkout, a path outside the workspace, a refused host call
-    const missing = await openInOrca({ workspaceId: 'w', wsPath: dir, abs: path.join(dir, 'src/gone.ts'), cli: null, host })
+    const missing = await openInOrca({ workspaceId: 'w', workspacePath: dir, absolutePath: path.join(dir, 'src/gone.ts'), cliPath: null, host })
     assert.deepEqual([missing.opened, missing.code], [false, 'missing_in_checkout'])
-    const outside = await openInOrca({ workspaceId: 'w', wsPath: dir, abs: '/etc/hosts', cli: null, host })
+    const outside = await openInOrca({ workspaceId: 'w', workspacePath: dir, absolutePath: '/etc/hosts', cliPath: null, host })
     assert.deepEqual([outside.opened, outside.code], [false, 'outside_workspace'])
     const refused = await openInOrca({
       workspaceId: 'w',
-      wsPath: dir,
-      abs: path.join(dir, 'src/a.ts'),
-      cli: null,
+      workspacePath: dir,
+      absolutePath: path.join(dir, 'src/a.ts'),
+      cliPath: null,
       host: async (m) => {
         if (m === 'editor.open') throw Object.assign(new Error('no window'), { code: 'unavailable' })
         return {}
@@ -380,9 +380,9 @@ test('open in editor: Orca CLI at the line with focus; else shows the workspace,
     assert.match(refused.message!, /could not open src\/a\.ts: no window \(unavailable\)/)
     const plugApi = await openInOrca({
       workspaceId: 'w',
-      wsPath: dir,
-      abs: path.join(dir, 'src/a.ts'),
-      cli: '/x/orca',
+      workspacePath: dir,
+      absolutePath: path.join(dir, 'src/a.ts'),
+      cliPath: '/x/orca',
       cliRun: () => {
         throw new Error('should not run')
       },
